@@ -20,6 +20,10 @@ export const hookCommand = (port: number | string) =>
 
 const ours = (h: Hook) => typeof h.command === 'string' && h.command.endsWith(MARK);
 
+/** True when any of Bob's entries is in these settings. */
+export const hasHooks = (settings: Settings) =>
+  Object.values(settings.hooks ?? {}).some((groups) => groups.some((g) => g.hooks?.some(ours)));
+
 export function removeHooks(settings: Settings): Settings {
   const out: Settings = structuredClone(settings);
   if (!out.hooks) return out;
