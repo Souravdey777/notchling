@@ -6,7 +6,12 @@ describe('dictation style', () => {
     expect(styleFor('Mail')).toMatch(/^an email/);
     expect(styleFor('Slack')).toMatch(/^a chat message/);
     expect(styleFor('Claude')).toMatch(/^a prompt/);
-    expect(styleFor('Notes')).toMatch(/^plain/);
+    expect(styleFor('TextEdit')).toMatch(/^plain/);
+  });
+
+  it('writes notes for notes and docs apps', () => {
+    for (const app of ['Notes', 'Notion', 'Obsidian', 'Bear', 'Craft', 'Pages', 'Microsoft Word']) expect(styleFor(app)).toMatch(/^notes/);
+    expect(styleFor('WordPress')).not.toMatch(/^notes/);
   });
 
   it('types nothing for silence, without asking the model', async () => {
