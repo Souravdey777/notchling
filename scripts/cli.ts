@@ -1,13 +1,31 @@
 #!/usr/bin/env node
 // npx bob install|uninstall [--project]   Hooks Bob into Claude Code settings (user-level by default).
+// npx bob status                         Are the hooks installed (user and project), is Bob's server answering?
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { addHooks, removeHooks, type Settings } from './hooks.ts';
+import { addHooks, hasHooks, removeHooks, type Settings } from './hooks.ts';
 
 const [cmd, ...flags] = process.argv.slice(2);
+const port = process.env.BOB_PORT ?? 4848;
+if (cmd === 'status') {
+  for (const f of [path.join(os.homedir(), '.claude', 'settings.json'), path.join(process.cwd(), '.claude', 'settings.json')]) {
+    let state = 'no settings file';
+    if (fs.existsSync(f)) {
+      try {
+        const text = fs.readFileSync(f, 'utf8');
+        state = hasHooks(text.trim() ? JSON.parse(text) : {}) ? 'hooks installed' : 'no Bob hooks';
+      } catch { state = "isn't valid JSON"; }
+    }
+    console.log(`${f}: ${state}`);
+  }
+  const url = `http://127.0.0.1:${port}/`;
+  const up = await fetch(url, { signal: AbortSignal.timeout(1000) }).then(() => true, () => false);
+  console.log(`server: ${up ? 'running' : 'not answering'} at ${url}`);
+  process.exit(0);
+}
 if (cmd !== 'install' && cmd !== 'uninstall') {
-  console.error('usage: npx bob install|uninstall [--project]');
+  console.error('usage: npx bob install|uninstall|status [--project]');
   process.exit(1);
 }
 const file = flags.includes('--project')
@@ -23,7 +41,7 @@ try {
   process.exit(1);
 }
 
-const next = cmd === 'install' ? addHooks(settings, process.env.BOB_PORT ?? 4848) : removeHooks(settings);
+const next = cmd === 'install' ? addHooks(settings, port) : removeHooks(settings);
 const text = JSON.stringify(next, null, 2) + '\n';
 if (text === before || (!before && cmd === 'uninstall')) {
   console.log(`${file}: nothing to change`);

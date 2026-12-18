@@ -66,7 +66,7 @@ npm run dev              # server on 127.0.0.1:4848 + the island
 npx bob install          # hook it into Claude Code (~/.claude/settings.json)
 ```
 
-Put your key in `~/.bob/.env` as `ANTHROPIC_API_KEY=...`. `npx bob install --project` writes to `./.claude/settings.json` instead. `npx bob uninstall` removes only Bob's entries. Both back the file up to `settings.json.bak-<timestamp>` first.
+Put your key in `~/.bob/.env` as `ANTHROPIC_API_KEY=...`. `npx bob install --project` writes to `./.claude/settings.json` instead. `npx bob uninstall` removes only Bob's entries. Both back the file up to `settings.json.bak-<timestamp>` first. `npx bob status` tells you whether his hooks are in `~/.claude/settings.json` and `./.claude/settings.json`, and whether his server answers.
 
 ## How it works
 
