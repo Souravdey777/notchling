@@ -1,0 +1,27 @@
+name: Feature request
+description: Something new Bob could do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Want to build it? [CONTRIBUTING.md](https://github.com/Souravdey777/notchling/blob/main/CONTRIBUTING.md) shows how to run Bob from source and send a PR.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The situation you're in and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What Bob could do
+      description: How it would look or behave. Rough is fine.
+    validations:
+      required: true
+  - type: textarea
+    id: privacy
+    attributes:
+      label: What would leave your Mac
+      description: If the idea sends anything off the Mac, or lets his hands act without asking, say what and why.

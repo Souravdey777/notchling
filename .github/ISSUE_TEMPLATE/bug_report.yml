@@ -1,0 +1,56 @@
+name: Bug report
+description: Bob did something wrong, or didn't do something he should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. If you'd like to fix it yourself, [CONTRIBUTING.md](https://github.com/Souravdey777/notchling/blob/main/CONTRIBUTING.md) shows how to run Bob from source.
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: macOS 26.1
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac model
+      placeholder: MacBook Pro 14" M4, with a notch
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Bob version or commit
+      description: The version from the app, or `git rev-parse --short HEAD` if you run from source.
+      placeholder: 0.0.2 or 4b68eaa
+    validations:
+      required: true
+  - type: textarea
+    id: did
+    attributes:
+      label: What you did
+      placeholder: Steps, one per line.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: got
+    attributes:
+      label: What happened instead
+      description: A screenshot or short clip helps for anything on the island.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: End of ~/.bob/app.log
+      description: "`tail -50 ~/.bob/app.log`. Check it for anything private before you paste it."
+      render: text
