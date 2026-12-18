@@ -60,6 +60,8 @@ Open it from Applications: Bob starts his own server, lives in the notch with hi
 
 ## Quick start
 
+You need Node 24 or newer: the server runs its TypeScript directly with Node's built-in type stripping, and older versions fail with a syntax error. With nvm, `nvm use` picks it up from `.nvmrc`.
+
 ```bash
 npm install
 npm run dev              # server on 127.0.0.1:4848 + the island
