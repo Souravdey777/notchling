@@ -7,6 +7,11 @@ export const BRAINS = [
   ['claude', 'Claude', 'ANTHROPIC_API_KEY in ~/.bob/.env'],
   ['gemini', 'Gemini', 'GEMINI_API_KEY in ~/.bob/.env'],
   ['local', 'This Mac (private)', 'Ollama or LM Studio running'],
+  // A subscription instead of a key: Bob runs the CLI you're signed in to.
+  ['claude-code', 'Claude subscription', 'Claude Code signed in · no API key'],
+  ['codex', 'ChatGPT subscription', 'Codex CLI signed in · no API key'],
+  ['gemini-cli', 'Google subscription', 'Gemini CLI signed in · text only'],
+  ['opencode', 'OpenCode', 'Any provider signed in to OpenCode'],
 ];
 const mins = (ms) => Math.max(1, Math.round(ms / 60_000));
 
