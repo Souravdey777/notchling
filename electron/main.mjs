@@ -205,8 +205,12 @@ if (app.isPackaged) {
   const log = fs.openSync(path.join(home, 'app.log'), 'a');
   server = spawn(process.execPath, [path.join(app.getAppPath(), 'server/index.ts')], {
     cwd: app.getAppPath(), stdio: ['ignore', log, log],
-    // Opened from Finder, PATH is bare: add Homebrew's, for whisper-cli.
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH ?? '/usr/bin:/bin'}` },
+    // Opened from Finder, PATH is bare: add Homebrew's, for whisper-cli, and where the coding CLIs install
+    // themselves (claude, opencode), for the subscription brains.
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', PATH: [
+      '/opt/homebrew/bin', '/usr/local/bin', path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.opencode', 'bin'),
+      path.join(os.homedir(), '.claude', 'local'), process.env.PATH ?? '/usr/bin:/bin',
+    ].join(':') },
   });
 }
 app.on('will-quit', () => server?.kill());

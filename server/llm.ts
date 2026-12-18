@@ -1,12 +1,16 @@
-// Which model thinks for Bob: Claude (default), Gemini, or a local model (Ollama, LM Studio, llama.cpp…).
+// Which model thinks for Bob: Claude (default), Gemini, a local model (Ollama, LM Studio, llama.cpp…), or a
+// subscription you're already signed in to through its CLI (Claude Code, Codex, Gemini CLI, OpenCode: cli.ts).
 // Claude goes through its own SDK in each caller; Gemini and local models both speak the OpenAI chat format,
-// so this one small adapter covers them. With a local model nothing he hears or sees leaves this Mac.
+// so this one small adapter covers them, and the CLIs come back through it in the same shape.
+// With a local model nothing he hears or sees leaves this Mac.
 import fs from 'node:fs';
 import type Anthropic from '@anthropic-ai/sdk';
 import { env, loadEnv } from './env.ts';   // first, so BOB_PROVIDER in ~/.bob/.env counts
+import { ask, CliError, firstObject, isCli, SIGN_IN, toolPrompt, type Cli, type Piece } from './cli.ts';
 
-export type Provider = 'claude' | 'gemini' | 'local';
-interface Brain { provider?: Provider; gemini?: { fast?: string; strong?: string }; local?: { url?: string; fast?: string; strong?: string } }
+export type Provider = 'claude' | 'gemini' | 'local' | Cli;
+type Models = { fast?: string; strong?: string };
+interface Brain { provider?: Provider; gemini?: Models; local?: { url?: string } & Models; 'claude-code'?: Models; codex?: Models; 'gemini-cli'?: Models; opencode?: Models }
 
 const cfg = (JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8')) as { brain?: Brain }).brain ?? {};
 let current: Provider = (process.env.BOB_PROVIDER as Provider) || cfg.provider || 'claude';
@@ -14,7 +18,7 @@ let current: Provider = (process.env.BOB_PROVIDER as Provider) || cfg.provider |
 export const provider = () => current;
 /** The tray's Thinks with menu (POST /model). */
 export function setProvider(p: string) {
-  if (p === 'claude' || p === 'gemini' || p === 'local') current = p;
+  if (p === 'claude' || p === 'gemini' || p === 'local' || isCli(p)) current = p;
   return current;
 }
 
@@ -22,11 +26,21 @@ export function setProvider(p: string) {
 export function models(): { fast: string; strong: string } {
   if (current === 'gemini') return { fast: cfg.gemini?.fast ?? 'gemini-flash-latest', strong: cfg.gemini?.strong ?? 'gemini-pro-latest' };
   // Local: the instruct build answers directly; the plain qwen3-vl thinks first (20–80 s for a sentence).
+  // A subscription CLI: '' leaves the choice to the CLI's own default.
+  if (isCli(current)) {
+    const d = ({ 'claude-code': { fast: 'haiku', strong: 'sonnet' }, 'gemini-cli': { fast: 'flash', strong: 'pro' } } as Record<string, Models>)[current] ?? {};
+    const c = cfg[current] ?? {};
+    const fast = c.fast ?? d.fast ?? '';
+    return { fast, strong: c.strong ?? d.strong ?? fast };
+  }
   if (current === 'local') { const m = cfg.local?.fast ?? 'qwen3-vl:8b-instruct'; return { fast: m, strong: cfg.local?.strong ?? m }; }
   return { fast: process.env.BOB_HANDS_MODEL ?? 'claude-haiku-5-5', strong: 'claude-sonnet-5-5' };
 }
 
-export const NAME: Record<Provider, string> = { claude: 'Claude', gemini: 'Gemini', local: 'your local model' };
+export const NAME: Record<Provider, string> = {
+  claude: 'Claude', gemini: 'Gemini', local: 'your local model',
+  'claude-code': 'Claude Code', codex: 'Codex', 'gemini-cli': 'Gemini CLI', opencode: 'OpenCode',
+};
 
 /** A failure worth saying out loud, in one sentence for the bubble. */
 export class LLMError extends Error {}
@@ -55,6 +69,7 @@ export const asParts = (blocks: Anthropic.ContentBlockParam[]): Part[] => blocks
 
 /** One chat completion from Gemini or the local model. json: reply as a JSON object. */
 export async function complete(req: { model?: string; system: string; messages: Msg[]; tools?: Tool[]; json?: boolean; maxTokens?: number; signal?: AbortSignal }): Promise<Reply> {
+  if (isCli(current)) return completeCli(current, req);
   const gemini = current === 'gemini';
   const base = gemini ? 'https://generativelanguage.googleapis.com/v1beta/openai/' : (process.env.BOB_LOCAL_URL ?? cfg.local?.url ?? 'http://localhost:11434/v1/');
   loadEnv();
@@ -93,4 +108,58 @@ export async function complete(req: { model?: string; system: string; messages: 
     return { id: c.id || `call${i}`, name: c.function.name, input };
   });
   return { text: (message.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim(), calls, message: { role: 'assistant', content: message.content, tool_calls: message.tool_calls } };
+}
+
+/** The same turn through a subscription CLI: the conversation as one prompt, tools as a JSON reply. */
+async function completeCli(cli: Cli, req: Parameters<typeof complete>[0]): Promise<Reply> {
+  const pieces: Piece[] = [];
+  const add = (text: string) => pieces.push({ text });
+  const label = req.messages.length > 1;
+  for (const m of req.messages) {
+    if (m.role === 'tool') { add(`\n<tool_result id="${m.tool_call_id}">\n${m.content}\n</tool_result>\n`); continue; }
+    if (m.role === 'assistant') {
+      const calls = (m.tool_calls ?? []).map((c) => ({ id: c.id, name: c.function.name, input: firstObject(c.function.arguments) ?? {} }));
+      add(`\n<you>\n${calls.length ? JSON.stringify({ text: m.content ?? '', calls }) : m.content ?? ''}\n</you>\n`);
+      continue;
+    }
+    if (label) add(`\n<${m.role}>\n`);
+    for (const p of typeof m.content === 'string' ? [{ type: 'text' as const, text: m.content }] : m.content) {
+      if (p.type === 'text') { add(p.text); continue; }
+      const d = /^data:([^;]+);base64,(.*)$/s.exec(p.image_url.url);
+      if (d) pieces.push({ image: d[2], mediaType: d[1] });
+    }
+    if (label) add(`\n</${m.role}>\n`);
+  }
+  const tools = req.tools?.length ? req.tools : undefined;
+  const system = [req.system, tools && toolPrompt(tools.map((t) => t.function)), !tools && req.json && 'Reply with only one JSON object, no code fence.']
+    .filter(Boolean).join('\n\n');
+  let reply: string;
+  try {
+    reply = await ask(cli, { model: req.model || models().fast || undefined, system, pieces, signal: req.signal });
+  } catch (e) {
+    if (req.signal?.aborted || !(e instanceof CliError)) throw e;
+    console.error(`[bob] ${NAME[cli]} failed:`, e.message);
+    if (e.kind === 'missing') throw new LLMError(`I can't find ${NAME[cli]} on this Mac. Install it, or pick another brain in my menu.`);
+    if (e.kind === 'signin') throw new LLMError(`Sign in to ${NAME[cli]} first: run "${SIGN_IN[cli]}" once in a terminal.`);
+    if (e.kind === 'limit') throw new LLMError(`Your ${NAME[cli]} plan has hit its usage limit. Try me later, or pick another brain.`);
+    throw new LLMError(`Something broke in ${NAME[cli]}. The server log has details.`);
+  }
+  reply = reply.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  if (!tools) {
+    const obj = req.json ? firstObject(reply) : undefined;
+    const text = obj ? JSON.stringify(obj) : reply;
+    return { text, calls: [], message: { role: 'assistant', content: text } };
+  }
+  const obj = firstObject(reply);
+  if (!obj || !('calls' in obj || 'text' in obj)) return { text: reply, calls: [], message: { role: 'assistant', content: reply } };
+  const raw = Array.isArray(obj.calls) ? obj.calls as { name?: unknown; input?: unknown }[] : [];
+  const calls = raw.filter((c) => c && typeof c.name === 'string').map((c, i) => ({
+    id: `call${i}`, name: c.name as string,
+    input: c.input && typeof c.input === 'object' && !Array.isArray(c.input) ? c.input as Record<string, unknown> : {},
+  }));
+  const text = typeof obj.text === 'string' ? obj.text.trim() : '';
+  return {
+    text, calls,
+    message: { role: 'assistant', content: text, tool_calls: calls.length ? calls.map((c) => ({ id: c.id, type: 'function' as const, function: { name: c.name, arguments: JSON.stringify(c.input) } })) : undefined },
+  };
 }
