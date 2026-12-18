@@ -24,6 +24,8 @@ describe('menu', () => {
     const items = menuItems(base, a);
     expect(find(items, 'AI coding sessions')?.checked).toBe(true);
     expect(find(items, "Bob's brain: Gemini")).toBeDefined();
+    const brains = find(menuItems({ ...base, prefs: { ...base.prefs, provider: 'codex' } }, a), "Bob's brain: ChatGPT subscription")?.submenu ?? [];
+    expect(brains.filter((b) => b.checked).map((b) => b.label)).toEqual(['ChatGPT subscription']);
     expect(find(items, 'Sound effects')?.checked).toBe(false);   // muted
   });
   it("disables mic mute when this mic's level can't be set", () => {
