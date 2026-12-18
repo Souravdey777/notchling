@@ -14,6 +14,8 @@ describe('command lines', () => {
     const c = buildCall('claude-code', { model: 'haiku', system: 'sys', pieces, dir: tmp() });
     expect(c.cmd).toBe('claude');
     expect(c.args).toEqual(expect.arrayContaining(['-p', '--tools', '', '--strict-mcp-config', '--no-session-persistence']));
+    expect(c.args[c.args.indexOf('--input-format') + 1]).toBe('stream-json');
+    expect(c.args[c.args.indexOf('--output-format') + 1]).toBe('stream-json');
     expect(c.args[c.args.indexOf('--settings') + 1]).toBe('{"disableAllHooks":true}');
     expect(c.args[c.args.indexOf('--system-prompt') + 1]).toBe('sys');
     expect(JSON.parse(c.stdin!).message.content[1]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } });
@@ -81,6 +83,12 @@ describe('through complete()', () => {
     write('claude', `
 const fs = require('node:fs');
 let stdin = ''; process.stdin.on('data', (d) => stdin += d).on('end', () => {
+  const mode = process.env.FAKE_MODE;
+  if (mode === 'hang') return setTimeout(() => {}, 60_000);
+  if (mode === 'signin') { console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in · Please run /login' })); process.exit(1); }
+  if (mode === 'plain') { console.log(JSON.stringify({ type: 'result', is_error: false, result: 'It is {sunny} today.' })); return; }
+  if (mode === 'crash') { console.error('segfault'); process.exit(3); }
+  if (mode === 'json') { console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Here you go: {"consequential": false, "question": ""} Hope that helps.' })); return; }
   fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify({ args: process.argv.slice(2), stdin, key: process.env.ANTHROPIC_API_KEY ?? null }));
   const result = 'Sure.\\n{"text": "On it.", "calls": [{"name": "left_click", "input": {"coordinate": [10, 20]}}]}';
   console.log(JSON.stringify({ type: 'system' }));
@@ -89,7 +97,7 @@ let stdin = ''; process.stdin.on('data', (d) => stdin += d).on('end', () => {
     write('codex', `process.stdin.resume(); process.stdin.on('end', () => { console.error("ERROR: You've hit your usage limit."); process.exit(1); });`);
     process.env.PATH = `${bin}:${PATH}`;
   });
-  afterEach(() => { setProvider('claude'); delete process.env.ANTHROPIC_API_KEY; });
+  afterEach(() => { setProvider('claude'); delete process.env.ANTHROPIC_API_KEY; delete process.env.FAKE_MODE; });
 
   it('turns a subscription reply into tool calls, without passing on an API key', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-should-not-be-used';
@@ -128,5 +136,42 @@ let stdin = ''; process.stdin.on('data', (d) => stdin += d).on('end', () => {
     try {
       await expect(complete({ system: '', messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow(/can't find OpenCode/);
     } finally { process.env.PATH = `${bin}:${PATH}`; }
+  });
+
+  it('says to sign in, or that something broke, in a sentence', async () => {
+    setProvider('claude-code');
+    process.env.FAKE_MODE = 'signin';
+    await expect(complete({ system: '', messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow('Sign in to Claude Code first: run "claude" once in a terminal.');
+    process.env.FAKE_MODE = 'crash';
+    await expect(complete({ system: '', messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow('Something broke in Claude Code. The server log has details.');
+  });
+
+  it('gives back a bare JSON object when asked for one', async () => {
+    setProvider('claude-code');
+    process.env.FAKE_MODE = 'json';
+    const r = await complete({ system: 'Decide.', messages: [{ role: 'user', content: 'press Return' }], json: true });
+    expect(JSON.parse(r.text)).toEqual({ consequential: false, question: '' });
+    expect(r.calls).toEqual([]);
+    expect(r.message).toEqual({ role: 'assistant', content: r.text });
+  });
+
+  it('takes a reply that ignored the JSON format as words with no calls', async () => {
+    setProvider('claude-code');
+    process.env.FAKE_MODE = 'plain';
+    const tools = asTools([{ name: 'left_click', description: 'Click', input_schema: { type: 'object', properties: {} } }]);
+    const r = await complete({ system: '', messages: [{ role: 'user', content: 'hi' }], tools });
+    expect(r).toEqual({ text: 'It is {sunny} today.', calls: [], message: { role: 'assistant', content: 'It is {sunny} today.' } });
+  });
+
+  it('stops the CLI when the task is stopped, and says nothing about it', async () => {
+    setProvider('claude-code');
+    process.env.FAKE_MODE = 'hang';
+    const ac = new AbortController();
+    const started = Date.now();
+    setTimeout(() => ac.abort(new Error('stopped by you')), 200);
+    const err = await complete({ system: '', messages: [{ role: 'user', content: 'hi' }], signal: ac.signal }).catch((e) => e);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(err.name === 'AbortError' || /stopped by you/.test(err.message)).toBe(true);
+    expect(err.constructor.name).not.toBe('LLMError');
   });
 });
