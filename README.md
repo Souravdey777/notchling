@@ -21,7 +21,7 @@
 
 - **Your Claude Code sessions, at a glance.** He reacts as each session reads, edits, runs and finishes. Only a question breaks through; hover the island for one card per session, named by what you asked it, with the ones that finished while you weren't looking kept until you open them. PR ready, tests or a deploy failing, a meeting about to start and your focus timer get cards too.
 - **Hands.** Ask him to do something on your Mac and he does it while you watch, with his own cursor, asking **Allow / Cancel** before anything consequential.
-- **Talk and dictate.** ⇧⌘Space to talk to him hands-free. Hold **Fn** anywhere to dictate: what you say is cleaned up for the app in front (an email, a chat message, a prompt) and typed where your caret is.
+- **Talk and dictate.** ⇧⌘Space to talk to him hands-free. Hold **Fn** anywhere to dictate: what you say is cleaned up for the app in front (an email, a chat message, notes, a prompt) and typed where your caret is.
 - **Bring your own key.** Speech is transcribed on your Mac; chat, hands and dictation clean-up use your Anthropic API key with Claude Haiku, which costs a typical user a few dollars a month or less.
 
 ## A look at the island
@@ -119,7 +119,7 @@ Press **⇧⌘Space** and just talk (below), or tray → **Type to me**, type, E
 
 **By voice, hands-free.** Press **⇧⌘Space** (or the tray's *Listen hands-free*) once and just talk: an orange dot on the island shows he's listening and pulses with your voice. Each time you finish a sentence (about a second of quiet, measured against your room's own background noise) it goes to him, he answers, and he listens again; silence doesn't end it. Press **⇧⌘Space** again, or click the orange dot, to stop. The chat's mic button still asks one question at a time.
 
-**Dictation: hold Fn.** Hold **Fn** (🌐) anywhere, talk, let go: what you said is typed where your caret is. It's transcribed on your Mac (Apple speech, or Whisper if you've installed it), then a small Claude model removes the ums and false starts and formats it for the app in front: an email in Mail, a chat message in Slack or Messages, a clear prompt in Claude or a terminal. Your clipboard is put back afterwards. Fn with another key (Fn+arrow) is left alone, and a quick tap does nothing. Set *System Settings › Keyboard › Press 🌐 key to* **Do Nothing** so macOS doesn't open its own picker. `"dictation": "raw"` in `config.json` pastes exactly what was heard, without the model.
+**Dictation: hold Fn.** Hold **Fn** (🌐) anywhere, talk, let go: what you said is typed where your caret is. It's transcribed on your Mac (Apple speech, or Whisper if you've installed it), then a small Claude model removes the ums and false starts and formats it for the app in front: an email in Mail, a chat message in Slack or Messages, notes with headings and bullets in Notes, Notion, Obsidian, Bear, Craft, Pages or Word, a clear prompt in Claude or a terminal. Your clipboard is put back afterwards. Fn with another key (Fn+arrow) is left alone, and a quick tap does nothing. Set *System Settings › Keyboard › Press 🌐 key to* **Do Nothing** so macOS doesn't open its own picker. `"dictation": "raw"` in `config.json` pastes exactly what was heard, without the model.
 
 - ⇧⌘Space while he's listening: send now, don't wait for the pause. While he's talking: interrupt him and talk.
 - Start typing while he listens and it switches to text. Esc stops everything.
