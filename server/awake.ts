@@ -24,7 +24,7 @@ let caffeinate: ChildProcess | undefined;
 /** Holds the Mac awake while `on`; safe to call every tick. */
 let held = false;
 export function stayAwake(on: boolean) {
-  if (process.platform === 'win32') {   // SetThreadExecutionState, held by the helper's UI thread
+  if (process.platform === 'win32' || process.platform === 'linux') {   // Windows: SetThreadExecutionState; Linux: GNOME's session inhibit
     if (on !== held) { held = on; act('awake', { on }).catch(() => { held = false; }); }
     return;
   }

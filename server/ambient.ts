@@ -12,7 +12,7 @@ import type { BuddyEvent, Card } from './events.ts';
 const CALL = /https:\/\/(?:[\w-]+\.)?(?:zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|around\.co)\/[^\s"'<>]*/;
 export const callLink = (...texts: (string | undefined)[]) => texts.map((t) => CALL.exec(t ?? '')?.[0]).find(Boolean);
 
-const MAC = process.platform === 'darwin', WIN = process.platform === 'win32';
+const MAC = process.platform === 'darwin', WIN = process.platform === 'win32', LINUX = process.platform === 'linux';
 const MIN = 60_000;
 export const AWAY_AFTER = 3 * MIN;     // no keyboard/mouse this long -> he sits down
 export const WATER_EVERY = 45 * MIN;   // active (not away) time between water reminders
@@ -68,6 +68,8 @@ export type MusicCmd = 'play' | 'pause' | 'playpause' | 'next' | 'previous';
 const MEDIA_KEY: Record<MusicCmd, string> = { play: 'xf86audioplay', pause: 'xf86audioplay', playpause: 'xf86audioplay', next: 'xf86audionext', previous: 'xf86audioprev' };
 export function control(t: Track | null, cmd: MusicCmd) {
   // Windows: the media keys, which the player that's playing takes. play and pause only toggle when needed.
+  // Linux: MPRIS, the player's own play/pause/next over D-Bus.
+  if (LINUX) return act('media', { cmd }).then(() => '', () => '');
   if (t && WIN && !(cmd === 'pause' && !t.playing) && !(cmd === 'play' && t.playing)) return act('key', { text: MEDIA_KEY[cmd] }).then(() => '', () => '');
   if (!t || !MAC) return Promise.resolve('');
   return run('osascript', ['-e', `tell application "${t.app}" to ${cmd === 'next' ? 'next track' : cmd === 'previous' ? 'previous track' : cmd}`]);
@@ -136,7 +138,7 @@ const memoryFreePct = () => Math.round(os.freemem() / os.totalmem() * 100);
 const diskFreeGbHere = () => { try { const s = fs.statfsSync(WIN ? `${process.env.SystemDrive ?? 'C:'}\\` : '/'); return s.bavail * s.bsize / 1024 ** 3; } catch { return Infinity; } };
 /** Windows: Spotify from its window title (the helper reads it). */
 const readTrack = async (): Promise<Track | null> => {
-  if (WIN) return (await act<{ track: Track | null }>('music').catch(() => ({ track: null }))).track;
+  if (WIN || LINUX) return (await act<{ track: Track | null }>('music').catch(() => ({ track: null }))).track;
   try { return JSON.parse((await jxa(MUSIC)) || 'null'); } catch { return null; }
 };
 /** "System-wide memory free percentage: 23%" -> 23 (100 when unknown). */
@@ -171,7 +173,7 @@ export function startAmbient(send: (ev: BuddyEvent) => void) {
 
   async function system() {
     const [pct, idle] = MAC ? await Promise.all([battery(), idleMs()])
-      : WIN ? await act<{ battery: number; discharging: boolean; idleMs: number }>('sys').then((r) => [r.discharging ? r.battery : 100, r.idleMs], () => [100, 0])
+      : WIN || LINUX ? await act<{ battery: number; discharging: boolean; idleMs: number }>('sys').then((r) => [r.discharging ? r.battery : 100, r.idleMs], () => [100, 0])
       : [100, 0];
     const away = idle >= AWAY_AFTER;
     if (pct <= 10 && !s.lowBattery && prefs.health) say(`battery ${pct}%`, true);

@@ -91,6 +91,27 @@ npx bob install          # hook it into Claude Code
 - **Around you.** Battery, memory and disk warnings, a busy CPU, the Spotify song (with play/pause/next through the media keys), the focus timer, water and bedtime nudges, and keeping the PC awake while Claude Code works.
 - **Not on Windows yet:** the mic mute shortcut, ejecting disks, and code signing: the first launch shows SmartScreen's "Windows protected your PC" (More info, then Run anyway). UAC prompts themselves can never be clicked by an app, by design.
 
+## Linux (preview): Ubuntu 26.04, GNOME on Wayland
+
+Bob runs on Ubuntu 26.04 (GNOME 50, Wayland only) and other GNOME-on-Wayland desktops (Ubuntu 24.04 and later, Fedora), and thinks through your Claude subscription like on Windows. Once, install the system pieces his hands use, then run him from source:
+
+```sh
+sh scripts/linux-setup.sh   # python3-gi, AT-SPI, PipeWire for GStreamer, wl-clipboard, tesseract; turns on GNOME's accessibility bus
+npm install
+npm run dev                 # server on 127.0.0.1:4848 + the island
+npx bob install             # hook it into Claude Code
+```
+
+`npm run package:linux`, run on Ubuntu, makes a `.deb` (which pulls in those pieces itself) and an AppImage in `dist/`.
+
+- **Wayland's way.** A Wayland app can't read the screen or send clicks and keys by itself, so Bob's hands (`native/hands-linux.py`, Python with GObject, nothing to build) go through GNOME's own portals: Remote Desktop for the mouse and keyboard, Screen Cast for the screen, Global Shortcuts for his keys. The first time he looks at or uses your screen, GNOME asks **Allow remote interaction?** and which screen; allow it once and he remembers (a restore token in `~/.bob/portal-token`; tray › Permissions › **Use and see your screen** forgets it so GNOME asks again). A small orange icon shows in the top bar while he can.
+- **Keys.** **Ctrl+Super+Space** (hold) dictates into the app in front, **Ctrl+Shift+Space** talks hands-free, **Ctrl+Super+Esc** stops a task. GNOME asks you to confirm them the first time and lists them in Settings › Keyboard › Keyboard Shortcuts, where you can change them.
+- **Buttons and fields.** He reads the front window's buttons and fields through AT-SPI (the accessibility bus) and presses them by name, so a click lands even where Wayland hides window positions; for everything else he clicks from the screenshot.
+- **The island.** It runs through XWayland so it can stay on top at the top of the screen; his glow round the screen, his drop where he acts and his bubble are drawn in a see-through window over everything that never takes a click (`overlay.html`). Wayland never tells an app where your pointer is, so his drop waits in the corner until he acts.
+- **Apps.** "Open Brave" finds it among your apps' .desktop files (yours, the system's, Flatpak's and Snap's) and starts it with `gio launch`; links and folders open with `gio open`. Whisper is told those app names, like on Windows.
+- **The same as Windows:** the Claude, ChatGPT and Google subscription brains (`claude` found on your PATH, in `~/.local/bin`, npm's or nvm's folders, or the VS Code extension), naming him, his sounds and camera look, meetings from your calendar's iCal address, and the quick commands: lock (`loginctl`), display off, dark/light mode (GNOME's colour scheme), volume (`wpctl`), empty the trash (`gio`), "what's on port 3000" (`ss`), and the song from any player through MPRIS. Screen text comes from Tesseract; QR codes from jsQR.
+- **Not on Linux yet:** admin apps (a Wayland portal can't type into a password prompt), ejecting disks, KDE and other non-GNOME desktops (their portals differ), and X11-only sessions. Tested here only for its logic: the portal flow needs a real GNOME session, so please report what breaks.
+
 ## Quick start
 
 ```bash

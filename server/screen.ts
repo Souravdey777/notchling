@@ -33,7 +33,7 @@ export async function qrCodes(picture: Buffer): Promise<string[]> {
 
 /** The screen's text and QR codes. */
 export async function readScreen(): Promise<ScreenText> {
-  if (process.platform === 'win32') {
+  if (process.platform === 'win32' || process.platform === 'linux') {   // Linux: tesseract, in the helper
     const r = await act<{ text: string; png?: string; lines: ScreenText['lines'] }>('read', { png: true });
     const codes = r.png ? await qrCodes(Buffer.from(r.png, 'base64')).catch(() => []) : [];
     return { text: r.text ?? '', codes, lines: r.lines };

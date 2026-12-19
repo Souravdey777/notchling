@@ -53,7 +53,8 @@ npx(['--yes', '@electron/packager', '.', 'Bob the Notchling', '--platform=win32'
   '--ignore=^/node_modules/(\\.vitest-cache|electron|@electron-internal|typescript|@typescript|vitest|@vitest|@types|onnxruntime-web)($|/)',
   '--ignore=^/node_modules/onnxruntime-node/bin/napi-v[0-9]+/(linux|darwin)($|/)',
   '--ignore=^/node_modules/@huggingface/transformers/dist/(ort-wasm.*|transformers(\\.min)?\\.js|transformers\\.web.*)$',
-  '--ignore=^/native/\\.build($|/)']);
+  '--ignore=^/node_modules/@huggingface/transformers/\\.cache/onnx-community/whisper-(tiny|small)', // only the model config.json picks
+  '--ignore=^/native/(\\.build|__pycache__|hands-linux\\.py|hands\\.swift)($|/)', '--ignore=^/overlay\\.html$']);
 const app = path.join('dist', 'Bob the Notchling-win32-x64', 'resources', 'app');
 fs.mkdirSync(path.join(app, 'native', '.build'), { recursive: true });
 fs.copyFileSync(path.join('dist', 'bob-hands.exe'), path.join(app, 'native', '.build', 'bob-hands.exe'));

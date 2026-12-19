@@ -14,7 +14,7 @@ import { addCalendar, calendarUrlIn, upcoming } from './ics.ts';
 import { answerSetup, profile, renameIn, saveProfile, setupStage, startSetup } from './profile.ts';
 import { macCommand, runMac } from './mac.ts';
 import { watchSnap } from './hands.ts';
-import { act, answer, ask, elevate, HandsError, handsElevated, holdCursor, instant, openSetup, openSure, runTask, sayAtCursor, startHands, stop, taskApp, watchFn } from './hands.ts';
+import { act, answer, ask, elevate, HandsError, handsElevated, holdCursor, instant, open as openTarget, openSetup, openSure, runTask, sayAtCursor, startHands, stop, taskApp, watchFn, watchOverlay, watchTalk } from './hands.ts';
 import { startWhisper } from './whisper.ts';
 import { tidy } from './dictate.ts';
 import { cloneReady, speakClone, startCloneVoice, transcribe, VoiceError } from './voice.ts';
@@ -84,7 +84,7 @@ function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
       return;
     }
     // "lock the screen", "kill port 3000", "next song": done here, no model.
-    const mac = process.platform === 'darwin' || process.platform === 'win32' ? macCommand(text) : undefined;
+    const mac = macCommand(text);
     if (mac) {
       runMac(mac, { ask: (q) => ask(q, broadcast, new AbortController().signal), music: ambient.music })
         .catch((e) => { console.error('[bob] quick command failed:', e); return process.platform === 'darwin' ? "That didn't work. macOS may need to allow Bob first." : "That didn't work."; })
@@ -145,6 +145,9 @@ watchFn(async (what) => {
 
 // look_at_camera: the page (in front of you, mirror showing) takes one photo and posts it back. Never stored.
 const snaps = new Map<string, { resolve: (jpeg: string) => void; reject: (e: Error) => void }>();
+// Linux: the talk shortcut and his overlay come through the helper; the page and overlay.html act on them.
+watchTalk(() => broadcast({ talk: true }));
+watchOverlay((o) => broadcast({ overlay: o }));
 watchSnap(() => new Promise<string>((resolve, reject) => {
   const id = Math.random().toString(36).slice(2);
   const timer = setTimeout(() => { snaps.delete(id); reject(new HandsError("I couldn't get a picture from your camera.")); }, 12_000);
@@ -254,10 +257,11 @@ function claudeThread(session: string, dir = THREADS): string | undefined {
     } catch { /* half-written record: skip */ }
   }
 }
-const OPENS = process.platform === 'darwin' || process.platform === 'win32';
+const OPENS = ['darwin', 'win32', 'linux'].includes(process.platform);
 /** A checked https link, in the default browser. */
 const openUrl = (url: string) => {
   if (process.platform === 'win32') act('open', { target: url }).catch(() => {});
+  else if (process.platform === 'linux') spawn('gio', ['open', url], { stdio: 'ignore' }).on('error', () => {});
   else spawn('open', [url], { stdio: 'ignore' }).on('error', () => {});
 };
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -288,6 +292,7 @@ function handleFocus(req: http.IncomingMessage, res: http.ServerResponse) {
     // His last-task tile: bring that app forward (a name, never a path or flag).
     if (typeof app === 'string' && /^[\p{L}\p{N} .&'’()+-]{1,60}$/u.test(app) && !app.startsWith('-') && OPENS) {
       if (process.platform === 'win32') act('activate', { app }).catch(() => {});
+      else if (process.platform === 'linux') openTarget(app).catch(() => {});
       else spawn('open', ['-a', app], { stdio: 'ignore' }).on('error', () => {});
       return;
     }
@@ -505,7 +510,7 @@ server.listen(PORT, HOST, () => {
   ambient = startAmbient(broadcast);   // only once we own the port: a second server would double every reminder
   startCloneVoice();                   // same: one copy of the voice model in memory
   watchAgents(broadcast);              // Codex, Cursor, OpenCode, Copilot: no hooks, so a process scan
-  if (process.platform === 'win32' && process.env.BOB_HANDS !== '0') startHands();   // the dictation key and Esc-twice live in the helper (BOB_HANDS=0: a headless server)
+  if (process.platform !== 'darwin' && process.env.BOB_HANDS !== '0') startHands();   // the dictation key and Esc-twice live in the helper (BOB_HANDS=0: a headless server)
   if (process.platform !== 'darwin') startWhisper().catch(() => {});   // the speech model, so the first dictation doesn't wait
   warmChat();                          // the Claude subscription: Claude Code started before the first message
   console.log(`[bob] http://${HOST}:${PORT}`);

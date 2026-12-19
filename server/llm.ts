@@ -17,7 +17,7 @@ const cfg = (JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.ur
 // Windows without an API key: think through the Claude subscription Claude Code is signed in to. (The key may be
 // in ~/.bob/.env, which brain.ts loads too, but after this module has read the environment.)
 try { process.loadEnvFile(path.join(process.env.BOB_HOME ?? path.join(os.homedir(), '.bob'), '.env')); } catch { /* no file */ }
-const noKey = process.platform === 'win32' && !process.env.ANTHROPIC_API_KEY;
+const noKey = process.platform !== 'darwin' && !process.env.ANTHROPIC_API_KEY;   // Windows, Linux: the subscription
 const chosen: Provider = cfg.provider || 'claude';
 let current: Provider = (process.env.BOB_PROVIDER as Provider) || (chosen === 'claude' && noKey ? 'claude-code' : chosen);   // BOB_PROVIDER: exactly that
 

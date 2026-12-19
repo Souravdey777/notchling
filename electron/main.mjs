@@ -7,6 +7,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+const LINUX = process.platform === 'linux';
+// Linux on Wayland (Ubuntu 26.04 is Wayland only): a plain Wayland client can't stay on top or sit at a fixed spot,
+// so run through XWayland, where always-on-top, positions and click-through work, with see-through windows.
+if (LINUX) {
+  app.commandLine.appendSwitch('ozone-platform', 'x11');
+  app.commandLine.appendSwitch('enable-transparent-visuals');
+  app.commandLine.appendSwitch('disable-gpu-compositing');   // transparent XWayland windows draw black on some GPUs otherwise
+}
 const PORT = process.env.BOB_PORT ?? '4848';
 const URL = `http://127.0.0.1:${PORT}/`;
 // The single-instance lock and window.json live in userData: give each extra port its own, so a
@@ -22,7 +30,7 @@ const load = () => { try { const { demo: _, ...saved } = JSON.parse(fs.readFileS
 // The ticks the server needs (Show under the notch, Nudges and alerts, Keep Mac awake): all on by default.
 const SERVER_PREFS = ['meetings', 'music', 'water', 'bed', 'health', 'awake'];
 // Windows: no API key needed, Bob thinks through your Claude subscription (Claude Code signed in).
-const prefs = { muted: false, speak: false, sessions: true, provider: process.platform === 'win32' && !process.env.ANTHROPIC_API_KEY ? 'claude-code' : 'claude', ...Object.fromEntries(SERVER_PREFS.map((k) => [k, true])), ...load() };
+const prefs = { muted: false, speak: false, sessions: true, provider: process.platform !== 'darwin' && !process.env.ANTHROPIC_API_KEY ? 'claude-code' : 'claude', ...Object.fromEntries(SERVER_PREFS.map((k) => [k, true])), ...load() };
 // His sounds are on by default now (they tell you he heard you, is working, is done); once, for saved settings too.
 if (!prefs.soundsOn) { prefs.muted = false; prefs.soundsOn = true; }
 const save = () => fs.writeFileSync(stateFile, JSON.stringify(prefs));
@@ -57,6 +65,27 @@ function createWindow() {
   win.webContents.on('did-fail-load', () => setTimeout(() => win.loadURL(URL), 1000));
   win.once('ready-to-show', () => win.showInactive());
   win.loadURL(URL);
+  if (LINUX) createOverlay();
+}
+
+// Linux: his glow round the screen, his drop where he clicks and his bubble, in a see-through window over
+// everything that never takes a click (on Windows and macOS the hands helper draws these itself).
+let overlay;
+function createOverlay() {
+  const { bounds } = screen.getPrimaryDisplay();
+  overlay = new BrowserWindow({
+    ...bounds, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, focusable: false,
+    resizable: false, movable: false, skipTaskbar: true, alwaysOnTop: true, show: false, enableLargerThanScreen: true,
+  });
+  overlay.setIgnoreMouseEvents(true);
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  const fit = () => overlay.setBounds(screen.getPrimaryDisplay().bounds);
+  screen.on('display-metrics-changed', fit);
+  overlay.webContents.on('did-fail-load', () => setTimeout(() => overlay.loadURL(`${URL}overlay.html`), 1000));
+  overlay.once('ready-to-show', () => overlay.showInactive());
+  overlay.loadURL(`${URL}overlay.html`);
+  win.on('show', () => win.moveTop());   // the island above the overlay
 }
 
 function applyPrefs() {
@@ -175,6 +204,8 @@ const ACTIONS = {
     shell.openExternal('https://calendar.google.com/calendar/r/settings');
   },
   elevate: () => post('elevate', {}).catch(() => {}),
+  // Linux: forget GNOME's "Allow remote interaction" answer, so it asks again (another screen, or it was refused).
+  resetPortal: () => fs.rmSync(path.join(BOB_HOME, 'portal-token'), { force: true }),
   rename: () => { talk('openChat'); post('setup', {}).catch(() => {}); },
   dance: () => post('event', { hook_event_name: 'BobDance' }).catch(() => {}),
   open: (url) => shell.openExternal(url),
@@ -224,9 +255,10 @@ if (app.isPackaged) {
     cwd: app.getAppPath(), stdio: ['ignore', log, log],
     // Opened from Finder, PATH is bare: add Homebrew's, for whisper-cli, and where the coding CLIs install
     // themselves (claude, opencode), for the subscription brains.
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', PATH: [
+    // Linux: started from the dock, the same; plus npm's and snap's, and how GNOME should start Bob (its .desktop file).
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', BOB_APP_EXEC: process.env.APPIMAGE ?? process.execPath, PATH: [
       '/opt/homebrew/bin', '/usr/local/bin', path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.opencode', 'bin'),
-      path.join(os.homedir(), '.claude', 'local'), process.env.PATH ?? '/usr/bin:/bin',
+      path.join(os.homedir(), '.claude', 'local'), path.join(os.homedir(), '.npm-global', 'bin'), '/snap/bin', process.env.PATH ?? '/usr/bin:/bin',
     ].join(path.delimiter) },
   });
 }
