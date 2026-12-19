@@ -77,6 +77,15 @@ static class Native {
   [StructLayout(LayoutKind.Sequential)] public struct SECURITY_ATTRIBUTES { public int nLength; public IntPtr lpSecurityDescriptor; public bool bInheritHandle; }
 
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int W, H; }
+  [StructLayout(LayoutKind.Sequential, Pack = 1)] public struct BLEND { public byte Op, Flags, Alpha, Format; }
+  [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr dc);
+  [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr dc);
+  [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+  [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr o);
+  [DllImport("user32.dll")] public static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref POINT pos, ref SIZE size, IntPtr src, ref POINT at, int key, ref BLEND blend, int flags);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr extra; }
   [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr extra; }
@@ -628,6 +637,7 @@ static class Hands {
   // ---- his drop cursor and bubble: a click-through window on the hook thread, kept out of screenshots ----
 
   public static Overlay ui;
+  public static Glow glow;
   static void OnUi(Action a) { if (ui != null) try { ui.Invoke(a); } catch { } }
   static void Glide(Point to) {
     if (ui == null || !ui.IsUp) return;
@@ -688,6 +698,8 @@ static class Hands {
       ui = new Overlay();
       var h = ui.Handle;   // made now, so Invoke works while it's hidden
       Native.SetWindowDisplayAffinity(h, 0x11 /* WDA_EXCLUDEFROMCAPTURE: not in his own screenshots */);
+      glow = new Glow();
+      Native.SetWindowDisplayAffinity(glow.Handle, 0x11);
       hookProc = OnKey;
       Native.SetWindowsHookEx(13 /* WH_KEYBOARD_LL */, hookProc, Native.GetModuleHandle(null), 0);
       ready.Set();
@@ -835,6 +847,12 @@ static class Hands {
       case "copy": { string t = Str(cmd, "text", ""); RunSta(() => Clipboard.SetText(t == "" ? " " : t)); return OK; }
       case "display_off": Native.PostMessage((IntPtr)0xFFFF, 0x0112 /* WM_SYSCOMMAND */, (IntPtr)0xF170 /* SC_MONITORPOWER */, (IntPtr)2); return OK;
       case "lock": Native.LockWorkStation(); return OK;
+      case "glow": {   // the screen's edge lights up while he looks at it or works on it
+        bool on = cmd.ContainsKey("on") && cmd["on"] is bool && (bool)cmd["on"];
+        string mode = Str(cmd, "mode", "work");
+        if (glow != null) try { glow.Invoke((Action)(() => glow.Set(on, mode))); } catch { }
+        return OK;
+      }
       case "shot": {
         int[] region = null;
         object r;
@@ -969,5 +987,84 @@ class Overlay : Form {
     var rect = new Rectangle(2 * (R + PAD) + 6, 0, b.Width - 1, b.Height - 1);
     using (var dark = new SolidBrush(Color.FromArgb(31, 41, 55))) g.FillRectangle(dark, rect);
     TextRenderer.DrawText(g, bubble, font, new Rectangle(rect.X + 8, rect.Y + 5, rect.Width - 16, rect.Height - 10), Color.White, Color.FromArgb(31, 41, 55), TextFormatFlags.WordBreak);
+  }
+}
+
+
+// A soft glow around the edge of the screen while Bob looks at it ("look": one bright pulse) or works on it ("work":
+// breathing until he's done). Per-pixel alpha through UpdateLayeredWindow; click-through and kept out of screenshots.
+class Glow : Form {
+  IntPtr memDc = IntPtr.Zero, bmp = IntPtr.Zero, old = IntPtr.Zero;
+  string mode = "";
+  bool on;
+  double phase;
+  readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 40 };
+  const int EDGE = 26;
+
+  public Glow() {
+    FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
+    Bounds = Screen.PrimaryScreen.Bounds;
+    tick.Tick += (s, e) => Step();
+  }
+  protected override bool ShowWithoutActivation { get { return true; } }
+  protected override CreateParams CreateParams {
+    get {
+      var cp = base.CreateParams;
+      cp.ExStyle |= 0x80000 /* LAYERED */ | 0x20 /* TRANSPARENT */ | 0x80 /* TOOLWINDOW */ | 0x08000000 /* NOACTIVATE */ | 0x8 /* TOPMOST */;
+      return cp;
+    }
+  }
+
+  void Draw(Color tint) {
+    Free();
+    var area = Screen.PrimaryScreen.Bounds;
+    Bounds = area;
+    using (var art = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppArgb)) {
+      using (var g = Graphics.FromImage(art)) {
+        g.Clear(Color.FromArgb(0, 0, 0, 0));
+        for (int i = 0; i < EDGE; i++) {
+          double f = 1.0 - (double)i / EDGE;
+          using (var pen = new Pen(Color.FromArgb((int)(200 * f * f), tint), 1)) g.DrawRectangle(pen, i, i, area.Width - 1 - 2 * i, area.Height - 1 - 2 * i);
+        }
+      }
+      IntPtr screen = Native.GetDC(IntPtr.Zero);
+      memDc = Native.CreateCompatibleDC(screen);
+      Native.ReleaseDC(IntPtr.Zero, screen);
+      bmp = art.GetHbitmap(Color.FromArgb(0));
+      old = Native.SelectObject(memDc, bmp);
+    }
+  }
+  void Free() {
+    if (memDc == IntPtr.Zero) return;
+    Native.SelectObject(memDc, old); Native.DeleteObject(bmp); Native.DeleteDC(memDc);
+    memDc = bmp = IntPtr.Zero;
+  }
+  void Render(double level) {
+    if (memDc == IntPtr.Zero) return;
+    var pos = new Native.POINT { X = Left, Y = Top };
+    var size = new Native.SIZE { W = Width, H = Height };
+    var at = new Native.POINT();
+    var blend = new Native.BLEND { Op = 0, Flags = 0, Alpha = (byte)Math.Max(0, Math.Min(255, (int)(255 * level))), Format = 1 /* AC_SRC_ALPHA */ };
+    IntPtr screen = Native.GetDC(IntPtr.Zero);
+    Native.UpdateLayeredWindow(Handle, screen, ref pos, ref size, memDc, ref at, 0, ref blend, 2 /* ULW_ALPHA */);
+    Native.ReleaseDC(IntPtr.Zero, screen);
+  }
+
+  public void Set(bool turnOn, string how) {
+    if (turnOn) {
+      if (!on || how != mode) Draw(how == "look" ? Color.FromArgb(103, 232, 249) : Color.FromArgb(129, 140, 248));
+      mode = how; on = true; phase = 0;
+      Render(0);
+      if (!Visible) Show();
+      tick.Start();
+    } else if (on) { on = false; phase = 0; tick.Start(); }   // fades out in Step
+  }
+  void Step() {
+    phase += tick.Interval / 1000.0;
+    double level;
+    if (!on) { level = Math.Max(0, 0.8 - phase * 3); if (level <= 0) { tick.Stop(); Hide(); Free(); return; } }
+    else if (mode == "look") { level = phase < 0.2 ? phase / 0.2 : Math.Max(0, 1 - (phase - 0.6) / 0.5); if (phase > 1.1) { on = false; tick.Stop(); Hide(); Free(); return; } }
+    else level = Math.Min(1, phase / 0.3) * (0.65 + 0.35 * Math.Sin(phase * 3.2));   // breathing
+    Render(level);
   }
 }

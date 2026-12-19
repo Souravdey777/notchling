@@ -11,7 +11,9 @@ import { stayAwake, Work } from './awake.ts';
 import { watchAgents } from './agents.ts';
 import { chat, describeNow, HOME, isBusy, warmChat, type Activity } from './brain.ts';
 import { addCalendar, calendarUrlIn, upcoming } from './ics.ts';
+import { answerSetup, profile, renameIn, saveProfile, setupStage, startSetup } from './profile.ts';
 import { macCommand, runMac } from './mac.ts';
+import { watchSnap } from './hands.ts';
 import { act, answer, ask, elevate, HandsError, handsElevated, holdCursor, instant, openSetup, openSure, runTask, sayAtCursor, startHands, stop, taskApp, watchFn } from './hands.ts';
 import { startWhisper } from './whisper.ts';
 import { tidy } from './dictate.ts';
@@ -67,6 +69,10 @@ function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
     if (!text) return res.writeHead(400).end();
     if (isBusy()) return res.writeHead(409).end();
     res.writeHead(202, { 'Content-Type': 'application/json' }).end('{}');
+    // Naming: the first-run questions, or "call yourself Pip" any time.
+    if (setupStage()) { sayInChat(answerSetup(text)); warmChat(); return; }
+    const rename = renameIn(text);
+    if (rename) { saveProfile({ name: rename, setup: true }); sayInChat(`Okay, I'm ${rename} now!`); warmChat(); return; }
     broadcast({ session: 'bob', state: 'working', reply: { text: '' } });
     // A calendar's private iCal address pasted in: saved (never sent to the model) and checked.
     const ics = calendarUrlIn(text);
@@ -136,6 +142,31 @@ watchFn(async (what) => {
     dictateApp = (await act<{ app: string }>('target').catch(() => ({ app: '' }))).app;
   } else broadcast({ dictate: what === 'up' && Date.now() - fnAt > 300 ? 'stop' : 'cancel' });
 });
+
+// look_at_camera: the page (in front of you, mirror showing) takes one photo and posts it back. Never stored.
+const snaps = new Map<string, { resolve: (jpeg: string) => void; reject: (e: Error) => void }>();
+watchSnap(() => new Promise<string>((resolve, reject) => {
+  const id = Math.random().toString(36).slice(2);
+  const timer = setTimeout(() => { snaps.delete(id); reject(new HandsError("I couldn't get a picture from your camera.")); }, 12_000);
+  snaps.set(id, { resolve: (j) => { clearTimeout(timer); resolve(j); }, reject: (e) => { clearTimeout(timer); reject(e); } });
+  broadcast({ snap: id });
+}));
+/** POST /snap {"id", "data": base64 JPEG} or {"id", "error"}: the photo look_at_camera asked for. */
+function handleSnap(req: http.IncomingMessage, res: http.ServerResponse) {
+  let body = '';
+  req.on('data', (c: Buffer) => { if (body.length < 3_000_000) body += c; });
+  req.on('end', () => {
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}');
+    try {
+      const { id, data, error } = JSON.parse(body) as { id?: string; data?: string; error?: string };
+      const s = snaps.get(String(id));
+      if (!s) return;
+      snaps.delete(String(id));
+      if (typeof data === 'string' && data.length > 100) s.resolve(data.replace(/^data:image\/jpeg;base64,/, ''));
+      else s.reject(new HandsError(error || "I couldn't get a picture from your camera."));
+    } catch { /* malformed */ }
+  });
+}
 
 /** POST /dictate (body: 16 kHz mono WAV): transcribe, tidy for the front app, paste. -> {"text": "..."}. */
 function handleDictate(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -326,7 +357,16 @@ function refreshPerms() {
   permsAt = Date.now();
   act<{ accessibility: boolean; screen: boolean }>('info').then((i) => { perms = { accessibility: i.accessibility, screen: i.screen }; }, () => {});
 }
-const handleNow = (res: http.ServerResponse) => { refreshPerms(); sendJson(res, { ...ambient.now(), perms, elevated: handsElevated() }); };
+const handleNow = (res: http.ServerResponse) => { refreshPerms(); sendJson(res, { ...ambient.now(), perms, elevated: handsElevated(), name: profile().name, user: profile().user }); };
+
+/** He says something in the chat, as if answering (setup, renaming: no model). */
+function sayInChat(text: string) {
+  broadcast({ session: 'bob', reply: { text: '' } });
+  broadcast({ session: 'bob', reply: { text } });
+  broadcast({ session: 'bob', reply: { done: true } });
+}
+/** The first-run chat (or the tray's Rename): asks your name, then what to call him. */
+function beginSetup() { sayInChat(startSetup()); }
 
 /** POST /settings (tray): {awake, meetings, music, water, bed, health}, any subset. */
 async function handleSettings(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -361,7 +401,10 @@ function handleStream(req: http.IncomingMessage, res: http.ServerResponse) {
   if (song) res.write(`data: ${JSON.stringify({ card: song })}\n\n`);   // and with the song that's on
   clients.add(res);
   req.on('close', () => clients.delete(res));
+  // First start: once the island is up, he introduces himself and asks your name and his.
+  if (!profile().setup && !setupStage() && !greeted) { greeted = true; setTimeout(beginSetup, 2500); }
 }
+let greeted = false;
 
 const server = http.createServer();
 const vite = await createVite({
@@ -389,6 +432,7 @@ server.on('request', (req, res) => {
   if (req.method === 'POST' && path === '/settings') return void handleSettings(req, res);
   if (req.method === 'POST' && path === '/music') return void handleMusic(req, res);
   if (req.method === 'GET' && path === '/now') return handleNow(res);
+  if (req.method === 'POST' && path === '/setup') { beginSetup(); res.writeHead(204).end(); return; }   // tray › Rename
   if (req.method === 'POST' && path === '/notice') {   // the shell: a short line from Bob ("mic muted")
     readJson(req, 512).then(({ bubble }) => { if (typeof bubble === 'string' && bubble) broadcast({ session: 'ambient', bubble: bubble.slice(0, 40) }); res.writeHead(204).end(); });
     return;
@@ -431,6 +475,7 @@ server.on('request', (req, res) => {
   if (req.method === 'POST' && path === '/setup') { openSetup().catch(() => {}); return res.writeHead(204).end(); }
   if (req.method === 'POST' && path === '/chat') return handleChat(req, res);
   if (req.method === 'POST' && path === '/listen') return handleListen(req, res);
+  if (req.method === 'POST' && path === '/snap') return handleSnap(req, res);
   if (req.method === 'POST' && path === '/dictate') return handleDictate(req, res);
   if (req.method === 'POST' && path === '/speak') return handleSpeak(req, res);
   if (req.method === 'GET' && path === '/stream') return handleStream(req, res);
@@ -460,7 +505,7 @@ server.listen(PORT, HOST, () => {
   ambient = startAmbient(broadcast);   // only once we own the port: a second server would double every reminder
   startCloneVoice();                   // same: one copy of the voice model in memory
   watchAgents(broadcast);              // Codex, Cursor, OpenCode, Copilot: no hooks, so a process scan
-  if (process.platform === 'win32') startHands();   // the dictation key and Esc-twice live in the helper
+  if (process.platform === 'win32' && process.env.BOB_HANDS !== '0') startHands();   // the dictation key and Esc-twice live in the helper (BOB_HANDS=0: a headless server)
   if (process.platform !== 'darwin') startWhisper().catch(() => {});   // the speech model, so the first dictation doesn't wait
   warmChat();                          // the Claude subscription: Claude Code started before the first message
   console.log(`[bob] http://${HOST}:${PORT}`);

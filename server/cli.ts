@@ -28,6 +28,29 @@ export function claudeExe(env: NodeJS.ProcessEnv = process.env, home = os.homedi
   return 'claude';
 }
 
+/** Windows: how to run an npm-installed CLI (codex, gemini, opencode). npm makes a .cmd shim, which can't be spawned
+ *  without a shell (and a shell would mangle the prompt), so run the script it points at with node instead.
+ *  A real .exe on PATH wins. Undefined: not installed. */
+export function winCommand(name: string, env: NodeJS.ProcessEnv = process.env): { cmd: string; pre: string[] } | undefined {
+  const dirs = [...(env.PATH ?? env.Path ?? '').split(path.delimiter), env.APPDATA && path.join(env.APPDATA, 'npm')].filter(Boolean) as string[];
+  for (const dir of dirs) {
+    const exe = path.join(dir, `${name}.exe`);
+    if (fs.existsSync(exe)) return { cmd: exe, pre: [] };
+    const shim = path.join(dir, `${name}.cmd`);
+    if (!fs.existsSync(shim)) continue;
+    const text = fs.readFileSync(shim, 'utf8');
+    const js = /"%~?dp0%?\\([^"]+?\.(?:c|m)?js)"/i.exec(text)?.[1];
+    if (js) {
+      const script = path.join(dir, js);
+      const node = fs.existsSync(path.join(dir, 'node.exe')) ? path.join(dir, 'node.exe') : 'node';
+      if (fs.existsSync(script)) return { cmd: node, pre: [script] };
+    }
+    const bin = /"%~?dp0%?\\([^"]+?\.exe)"/i.exec(text)?.[1];   // a shim around a native binary
+    if (bin && fs.existsSync(path.join(dir, bin))) return { cmd: path.join(dir, bin), pre: [] };
+  }
+  return undefined;
+}
+
 export type Cli = 'claude-code' | 'codex' | 'gemini-cli' | 'opencode';
 export const CLIS: Cli[] = ['claude-code', 'codex', 'gemini-cli', 'opencode'];
 export const isCli = (p: string): p is Cli => (CLIS as string[]).includes(p);
@@ -35,6 +58,13 @@ export const isCli = (p: string): p is Cli => (CLIS as string[]).includes(p);
 export const COMMAND: Record<Cli, string> = { 'claude-code': 'claude', codex: 'codex', 'gemini-cli': 'gemini', opencode: 'opencode' };
 /** What to run once in a terminal when the CLI isn't signed in. */
 export const SIGN_IN: Record<Cli, string> = { 'claude-code': 'claude', codex: 'codex login', 'gemini-cli': 'gemini', opencode: 'opencode auth login' };
+/** How to get it, for when it isn't installed. */
+export const INSTALL: Record<Cli, string> = {
+  'claude-code': 'install Claude Code (claude.ai/download), then run "claude" once to sign in',
+  codex: 'run "npm i -g @openai/codex", then "codex login" to sign in with ChatGPT',
+  'gemini-cli': 'run "npm i -g @google/gemini-cli", then "gemini" once to sign in with Google',
+  opencode: 'run "npm i -g opencode-ai", then "opencode auth login"',
+};
 /** Gemini CLI has no documented way to pass a picture to a one-shot prompt. */
 export const SEES: Record<Cli, boolean> = { 'claude-code': true, codex: true, 'gemini-cli': false, opencode: true };
 
@@ -46,6 +76,14 @@ export interface Call { cmd: string; args: string[]; stdin?: string; outFile?: s
 /** The command line for one answer. dir: an empty folder of Bob's, for pictures and the reply file. */
 export type Effort = 'low' | 'medium' | 'high';
 export function buildCall(cli: Cli, req: { model?: string; system: string; pieces: Piece[]; dir: string; effort?: Effort }): Call {
+  const call = buildCallFor(cli, req);
+  if (WIN && cli !== 'claude-code') {
+    const w = winCommand(call.cmd);
+    if (w) return { ...call, cmd: w.cmd, args: [...w.pre, ...call.args] };
+  }
+  return call;
+}
+function buildCallFor(cli: Cli, req: { model?: string; system: string; pieces: Piece[]; dir: string; effort?: Effort }): Call {
   const files: string[] = [];
   let text = '';
   for (const p of req.pieces) {

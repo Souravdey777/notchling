@@ -12,7 +12,9 @@ import { COMPUTER, keyCap, localizeKeys } from './platform';
 
 localizeKeys();
 import { fillBubble, scrollIfLong } from './bubble';
-import { chime } from './sound';
+import { chime, sfx, type Sfx } from './sound';
+/** One of his noises, unless the tray's Sound effects is off. */
+const beep = (s: Sfx) => { if (!prefs.muted) sfx(s); };
 import { Speaker, record } from './voice';
 
 const params = new URLSearchParams(location.search);
@@ -100,9 +102,12 @@ const msgBox = document.getElementById('msg')!;
 const workBox = document.getElementById('work')!;
 let work: BuddyEvent['work'];
 workBox.querySelector<HTMLButtonElement>('.stop')!.onclick = () => { fetch('/stop', { method: 'POST' }).catch(() => {}); };
+let lastDoing = '';
 function showWork(w: BuddyEvent['work']) {
   work = w;
-  if (!w) return;
+  if (!w) { lastDoing = ''; return; }
+  if (w.doing !== lastDoing && w.step) beep('step');   // a tick per action: you hear him working
+  lastDoing = w.doing;
   workBox.querySelector('.title')!.textContent = `${w.step ? `Step ${w.step} · ` : ''}${w.task}`;
   workBox.querySelector('.text')!.textContent = w.doing;
 }
@@ -370,6 +375,7 @@ function cancelListening() {
 /** Back to rest once the current state has had its minimum show; queued sooner, the controller drops it as stale. */
 const rest = (from: State) => window.setTimeout(() => { if (!forced && anim.current === from) play('idle'); }, MIN_SHOW * 1000);
 async function send(text: string, spoken = false) {
+  beep('think');
   spokenTurn = spoken && prefs.speak;   // tray › Speak replies ("speak" in config.json without the app)
   chatHeard.textContent = text;
   handsTurn = false;   // a plain answer stays in the island, until his hands get involved
@@ -387,6 +393,7 @@ async function talkByVoice() {
   chatBox.classList.add('rec');
   chatInput.placeholder = 'Listening… (or type)';
   if (!forced) play('listening');
+  beep('listen');
   const rec: Recording = record((level) => chatBox.style.setProperty('--level', level.toFixed(2)));
   recording = rec;
   try {
@@ -394,6 +401,7 @@ async function talkByVoice() {
     if (rec.cancelled) return rest('listening');
     if (!wav) { conversing = false; return rest('listening'); }   // you stayed quiet: conversation over
     chatInput.placeholder = 'Got it…';
+    beep('heard');
     const heard: { text?: string; error?: string } = await (await fetch('/listen', { method: 'POST', body: wav })).json();
     if (heard.text) return send(heard.text, true);
     chatReply.textContent = heard.error ?? "I didn't catch that.";
@@ -425,6 +433,7 @@ function dictate(what: 'start' | 'stop' | 'cancel') {
     presence.show();
     const rec: Recording = record((l) => micDot.style.setProperty('--level', l.toFixed(2)), true);
     dictation = rec;
+    beep('listen');
     dictatingSince = performance.now();
     micDot.hidden = false;
     rec.done.then(async (wav) => {
@@ -440,6 +449,7 @@ function dictate(what: 'start' | 'stop' | 'cancel') {
   }
   if (!dictation) return;
   if (what === 'cancel') dictation.cancelled = true;
+  else beep('heard');
   dictation.stop();
 }
 // Whisper's usual guesses at silence or room noise: not worth a turn.
@@ -463,6 +473,7 @@ async function listenLoop() {
     if (voiceAnswer && text.split(/\s+/).length <= 5 && (YES.test(text) || NO.test(text))) { voiceAnswer(YES.test(text)); continue; }   // answering his question
     openChat();
     chatReply.textContent = '';
+    beep('heard');
     const done = new Promise<void>((r) => { replied = r; setTimeout(r, 60_000); });   // don't talk over his answer
     await send(text, true);
     await done;
@@ -569,6 +580,7 @@ function handle(ev: BuddyEvent) {
   const ambient = ev.session === 'ambient';      // server/ambient.ts: not a Claude Code session
   if (ev.dictate) return dictate(ev.dictate);
   if (ev.mirror) cameraCheck();
+  if (ev.snap) return void snap(ev.snap);
   if (ev.session === 'hands' && (ev.work || ev.state)) handsJoined();
   if (ev.card || ev.uncard) presence.setCard(ev);   // a meeting or the focus timer: a tile of its own
   // Tray › Show Claude Code sessions off: they never reach the island (no tiles, questions, chimes).
@@ -582,6 +594,32 @@ function handle(ev: BuddyEvent) {
   if (ev.bubble && !quiet && (waits || !presence.isWaiting)) say(ev.bubble, ev.session, false, ev.state, ev.meta, ev.icon);
   if (ev.state && !forced && (waits || !presence.isWaiting)) play(ev.state);   // keep waving until answered
   if (ev.state && !prefs.muted) chime(ev.state);
+}
+/** look_at_camera: one photo, taken in plain sight: the mirror shows under him, a flash and a shutter sound when it's
+ *  taken, and the camera goes off two seconds later. Posted to the server for that one answer; never kept. */
+async function snap(id: string) {
+  const post = (body: object) => fetch('/snap', { method: 'POST', body: JSON.stringify({ id, ...body }) }).catch(() => {});
+  const video = document.querySelector<HTMLVideoElement>('#mirror')!;
+  let stream: MediaStream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } }); }
+  catch { return post({ error: "I can't use your camera: allow it for Bob the Notchling (tray › Permissions)." }); }
+  const off = () => { stream.getTracks().forEach((t) => t.stop()); video.srcObject = null; video.hidden = true; video.classList.remove('flash'); };
+  const stopAt = setTimeout(off, 10_000);
+  try {
+    video.srcObject = stream; video.hidden = false;
+    await video.play();
+    beep('look');
+    await new Promise((r) => setTimeout(r, 900));   // the camera settles its exposure
+    const scale = Math.min(1, 1024 / Math.max(video.videoWidth, video.videoHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(video.videoWidth * scale); c.height = Math.round(video.videoHeight * scale);
+    c.getContext('2d')!.drawImage(video, 0, 0, c.width, c.height);
+    video.classList.add('flash');
+    beep('shutter');
+    await post({ data: c.toDataURL('image/jpeg', 0.8) });
+  } catch { await post({ error: "I couldn't get a picture from your camera." }); }
+  clearTimeout(stopAt);
+  setTimeout(off, 2000);
 }
 /** Before a meeting: your camera, mirrored under the island for 15 s. No camera access = just the bubble. */
 async function cameraCheck() {
@@ -597,7 +635,7 @@ async function cameraCheck() {
 new EventSource('/stream').onmessage = (m) => { if (listen) handle(JSON.parse(m.data)); };
 // Desktop shell (electron/main.mjs) sets window.bobShell from the tray and calls shell().
 type ShellPrefs = { muted: boolean; speak: boolean; sessions: boolean };
-const prefs: ShellPrefs = { muted: true, speak: config.speak === true, sessions: true };
+const prefs: ShellPrefs = { muted: false, speak: config.speak === true, sessions: true };
 function shell() {
   const next = (window as unknown as { bobShell?: ShellPrefs }).bobShell;
   if (!next) return;

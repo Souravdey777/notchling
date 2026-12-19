@@ -9,6 +9,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { HOME } from './brain.ts';
 import { act, appNames } from './hands.ts';
+import { profile } from './profile.ts';
 import { transcribeLocal } from './whisper.ts';
 
 const MODELS = path.join(HOME, 'models');
@@ -34,7 +35,7 @@ const VOCAB = ['Bob', 'Claude', 'Claude Code', 'Anthropic', 'Whisper', 'GitHub',
   'Figma', 'npm', 'API', 'Brave', 'Chrome', 'YouTube', 'WhatsApp', 'Spotify', 'Notion', 'VS Code'];
 /** The words to expect: his own, then the apps on this computer, then yours from config.json (the speech model keeps
  *  the end of a long list, so yours are never the ones cut). */
-export const hint = () => `Vocabulary: ${[...new Set([...VOCAB, ...appNames().slice(0, 80), ...(settings.vocabulary ?? [])])].join(', ')}.`;
+export const hint = () => `Vocabulary: ${[...new Set([profile().name, profile().user, ...VOCAB, ...appNames().slice(0, 80), ...(settings.vocabulary ?? [])].filter(Boolean))].join(', ')}.`;
 
 /** Whisper when a model is installed (the "more accurate" upgrade), else Apple's built-in speech on a Mac, and
  *  Whisper through transformers.js (whisper.ts, nothing to install) on Windows and Linux. */

@@ -529,9 +529,13 @@ async function setup(info: Info, report: Report, signal: AbortSignal): Promise<I
  *  `say` bubbles only show while it's up. */
 const holds = new Set<string>();
 const letGo = new Map<string, ReturnType<typeof setTimeout>>();
+/** Windows: the screen's edge glows while he looks at it ("look": one pulse) or works on it ("work": until off). */
+export const glow = (on: boolean, mode: 'look' | 'work' = 'work') => { if (WIN) act('glow', { on, mode }).catch(() => {}); };
+
 export function holdCursor(who: string, on: boolean, ms = 0) {
   clearTimeout(letGo.get(who));
   if (!on && ms > 0) { letGo.set(who, setTimeout(() => holdCursor(who, false), ms)); return; }
+  if (who === 'hands') glow(on);
   const had = holds.size > 0;
   if (on) holds.add(who); else holds.delete(who);
   if (!on && !had) return;
@@ -853,14 +857,31 @@ export const TOOLS: Anthropic.Tool[] = [
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
     strict: true,
   },
+  {
+    name: 'look_at_camera',
+    description: "Take one photo with the user's camera and see it. Only when they ask you to look at them, at the room, or at " +
+      'something they hold up ("how do I look?", "what am I holding?"). Their camera shows under you while it takes it.',
+    input_schema: { type: 'object', properties: {}, additionalProperties: false },
+    strict: true,
+  },
 ];
+
+let snapper: (() => Promise<string>) | undefined;
+/** index.ts: how to get one camera photo (the page takes it, in front of the user) as base64 JPEG. */
+export const watchSnap = (f: typeof snapper) => { snapper = f; };
 
 /** Runs one chat tool call. Never throws: a failure is an is_error result the model can talk about. */
 export async function useTool(block: Anthropic.ToolUseBlock, report: Report): Promise<Anthropic.ToolResultBlockParam> {
   const result = (content: Anthropic.ToolResultBlockParam['content'], is_error = false): Anthropic.ToolResultBlockParam =>
     ({ type: 'tool_result', tool_use_id: block.id, content, is_error });
   try {
-    if (block.name === 'look_at_screen') return result([image(await screenshot())]);
+    if (block.name === 'look_at_screen') { glow(true, 'look'); return result([image(await screenshot())]); }
+    if (block.name === 'look_at_camera') {
+      if (!snapper) return result('The camera is not available.', true);
+      report({ session: 'hands', state: 'working', bubble: 'looking at you' });
+      try { return result([image(await snapper())]); }
+      catch (e) { return result(e instanceof Error ? e.message : "I couldn't get a picture from your camera.", true); }
+    }
     if (block.name === 'use_computer') {
       const out = await runTask((block.input as { task: string }).task, report);
       report({ session: 'hands', state: out.state === 'done' ? 'done' : 'failed', ended: true, bubble: out.notes.at(-1) ?? out.state, project: taskApp || undefined,

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
-import { ask, CliError, firstObject, isCli, prewarm, SIGN_IN, toolPrompt, type Cli, type Effort, type Piece } from './cli.ts';
+import { ask, CliError, firstObject, INSTALL, isCli, prewarm, SIGN_IN, toolPrompt, type Cli, type Effort, type Piece } from './cli.ts';
 
 export type Provider = 'claude' | 'gemini' | 'local' | Cli;
 type Models = { fast?: string; strong?: string };
@@ -160,7 +160,7 @@ async function completeCli(cli: Cli, req: Parameters<typeof complete>[0]): Promi
   } catch (e) {
     if (req.signal?.aborted || !(e instanceof CliError)) throw e;
     console.error(`[bob] ${NAME[cli]} failed:`, e.message);
-    if (e.kind === 'missing') throw new LLMError(`I can't find ${NAME[cli]} on this ${process.platform === 'darwin' ? 'Mac' : 'computer'}. Install it, or pick another brain in my menu.`);
+    if (e.kind === 'missing') throw new LLMError(`I can't find ${NAME[cli]} on this ${process.platform === 'darwin' ? 'Mac' : 'computer'}. To use it, ${INSTALL[cli]}. Or pick another brain in my menu.`);
     if (e.kind === 'signin') throw new LLMError(`Sign in to ${NAME[cli]} first: run "${SIGN_IN[cli]}" once in a terminal.`);
     if (e.kind === 'limit') throw new LLMError(`Your ${NAME[cli]} plan has hit its usage limit. Try me later, or pick another brain.`);
     throw new LLMError(`Something broke in ${NAME[cli]}. The server log has details.`);

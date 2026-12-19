@@ -22,7 +22,9 @@ const load = () => { try { const { demo: _, ...saved } = JSON.parse(fs.readFileS
 // The ticks the server needs (Show under the notch, Nudges and alerts, Keep Mac awake): all on by default.
 const SERVER_PREFS = ['meetings', 'music', 'water', 'bed', 'health', 'awake'];
 // Windows: no API key needed, Bob thinks through your Claude subscription (Claude Code signed in).
-const prefs = { muted: true, speak: false, sessions: true, provider: process.platform === 'win32' && !process.env.ANTHROPIC_API_KEY ? 'claude-code' : 'claude', ...Object.fromEntries(SERVER_PREFS.map((k) => [k, true])), ...load() };
+const prefs = { muted: false, speak: false, sessions: true, provider: process.platform === 'win32' && !process.env.ANTHROPIC_API_KEY ? 'claude-code' : 'claude', ...Object.fromEntries(SERVER_PREFS.map((k) => [k, true])), ...load() };
+// His sounds are on by default now (they tell you he heard you, is working, is done); once, for saved settings too.
+if (!prefs.soundsOn) { prefs.muted = false; prefs.soundsOn = true; }
 const save = () => fs.writeFileSync(stateFile, JSON.stringify(prefs));
 const BOB_HOME = process.env.BOB_HOME ?? path.join(os.homedir(), '.bob');
 const post = (route, body) => fetch(`${URL}${route}`, { method: 'POST', body: JSON.stringify(body) });
@@ -173,6 +175,7 @@ const ACTIONS = {
     shell.openExternal('https://calendar.google.com/calendar/r/settings');
   },
   elevate: () => post('elevate', {}).catch(() => {}),
+  rename: () => { talk('openChat'); post('setup', {}).catch(() => {}); },
   dance: () => post('event', { hook_event_name: 'BobDance' }).catch(() => {}),
   open: (url) => shell.openExternal(url),
   report: () => shell.openExternal(`https://github.com/Souravdey777/notchling/issues/new?body=${encodeURIComponent(`Bob v${app.getVersion()} · ${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux'} ${os.release()} · ${process.arch}\n\nWhat happened:\n`)}`),
@@ -190,7 +193,7 @@ async function openMenu(show) {
     within(fetch(`${URL}now`).then((r) => r.json()), {}),
   ]);
   show(Menu.buildFromTemplate(menuItems({
-    version: app.getVersion(), platform: process.platform, elevated: now.elevated === true, update, listening, micMuted: mic === 0, micFixed: Number.isNaN(mic), visible: win.isVisible(),
+    version: app.getVersion(), platform: process.platform, elevated: now.elevated === true, name: now.name, user: now.user, update, listening, micMuted: mic === 0, micFixed: Number.isNaN(mic), visible: win.isVisible(),
     track: now.track ?? null, focusEnds: now.focusEnds ?? 0, prefs, perms: permissions(now.perms),
   }, ACTIONS)));
 }

@@ -127,6 +127,13 @@ describe('other agents', () => {
     expect(JSON.stringify(pc.map((i: Item) => i.submenu ?? []))).not.toContain('Accessibility');
     expect(find(menuItems(base, a), 'Let Bob use admin apps')).toBeUndefined();   // a Mac never shows it
   });
+
+  it('goes by the name you gave him', () => {
+    const named = menuItems({ ...base, platform: 'win32', name: 'Nova', user: 'Yash' }, a);
+    expect(find(named, 'Make Nova dance')).toBeDefined();
+    expect(find(named, 'Rename Nova…')?.sublabel).toBe('He calls you Yash');
+    expect(find(menuItems(base, a), 'Give Bob a name…')).toBeDefined();
+  });
 });
 
 describe('ports on Windows', () => {

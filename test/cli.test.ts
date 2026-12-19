@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { buildCall, claudeExe, classify, firstObject, readReply } from '../server/cli.ts';
+import { buildCall, claudeExe, classify, firstObject, readReply, winCommand } from '../server/cli.ts';
 import { asTools, complete, models, setProvider } from '../server/llm.ts';
 
 const PNG = Buffer.from('fake picture').toString('base64');
@@ -196,5 +196,20 @@ let stdin = ''; process.stdin.on('data', (d) => stdin += d).on('end', () => {
     expect(Date.now() - started).toBeLessThan(5000);
     expect(err.name === 'AbortError' || /stopped by you/.test(err.message)).toBe(true);
     expect(err.constructor.name).not.toBe('LLMError');
+  });
+});
+
+describe('subscription CLIs installed by npm on Windows', () => {
+  it('runs the script behind an npm .cmd shim with node, and prefers a real .exe', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-npm-'));
+    fs.mkdirSync(path.join(dir, 'node_modules', '@google', 'gemini-cli', 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'node_modules', '@google', 'gemini-cli', 'dist', 'index.js'), '');
+    fs.writeFileSync(path.join(dir, 'gemini.cmd'), '@ECHO off\r\nSETLOCAL\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@google\\gemini-cli\\dist\\index.js" %*\r\n');
+    const env = { PATH: dir };
+    expect(winCommand('gemini', env)).toEqual({ cmd: 'node', pre: [path.join(dir, 'node_modules', '@google', 'gemini-cli', 'dist', 'index.js')] });
+    fs.writeFileSync(path.join(dir, 'codex.exe'), '');
+    expect(winCommand('codex', env)).toEqual({ cmd: path.join(dir, 'codex.exe'), pre: [] });
+    expect(winCommand('opencode', env)).toBeUndefined();
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

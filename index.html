@@ -119,6 +119,8 @@
              display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
     #tiles.floating { top: calc(var(--bar) + 16px); }
     #tiles[hidden] { display: none; }   /* display: flex above would override the hidden attribute */
+    #mirror.flash { animation: flash 0.35s ease-out; }
+    @keyframes flash { from { filter: brightness(2.2); } to { filter: none; } }
     #mirror { position: fixed; top: calc(var(--below, var(--bar)) + 10px); left: 50%; transform: translateX(-50%) scaleX(-1); width: 220px; height: 150px;
               object-fit: cover; border-radius: 22px; background: #000; pointer-events: none; }
     #tiles .tile { width: 104px; box-sizing: border-box; padding: 10px 12px 11px; border: 0; border-radius: 18px; cursor: pointer;

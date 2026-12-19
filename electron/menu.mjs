@@ -27,6 +27,7 @@ export function menuItems(s, a, now = Date.now()) {
   const p = s.prefs, perms = s.perms;
   const mac = (s.platform ?? 'darwin') === 'darwin', win = s.platform === 'win32';
   const pc = mac ? 'Mac' : 'PC';
+  const bob = s.name || 'Bob';   // the name you gave him
   const known = Object.values(perms).filter((v) => v !== undefined);
   const granted = known.filter(Boolean).length;
   const tick = (label, key, sublabel) => ({ label, sublabel, type: 'checkbox', checked: !!p[key], click: () => a.toggle(key) });
@@ -39,10 +40,10 @@ export function menuItems(s, a, now = Date.now()) {
   return [
     ...(s.update ? [{ label: `Update to v${s.update.version}`, sublabel: s.update.headline || 'Click to download', click: a.update }, { type: 'separator' }] : []),
 
-    { label: 'Bob is listening', type: 'checkbox', checked: s.listening, accelerator: 'CommandOrControl+Shift+Space', click: a.listen },
-    { label: 'Type to Bob', click: a.type },
+    { label: `${bob} is listening`, type: 'checkbox', checked: s.listening, accelerator: 'CommandOrControl+Shift+Space', click: a.listen },
+    { label: `Type to ${bob}`, click: a.type },
     { label: mac ? 'Hold fn anywhere to dictate' : 'Hold Ctrl+Win anywhere to dictate', enabled: false },
-    { label: 'What can Bob do?', submenu: (mac ? ASK : ASK_PC).map((t) => ({ label: `"${t}"`, click: () => a.ask(t) })) },
+    { label: `What can ${bob} do?`, submenu: (mac ? ASK : ASK_PC).map((t) => ({ label: `"${t}"`, click: () => a.ask(t) })) },
     { type: 'separator' },
 
     ...(s.track ? [{ label: `${s.track.name} · ${s.track.artist}`, submenu: [
@@ -71,7 +72,7 @@ export function menuItems(s, a, now = Date.now()) {
       tick('Go to bed', 'bed', 'After midnight'),
       { label: 'Sound effects', type: 'checkbox', checked: !p.muted, click: () => a.toggle('muted') },
     ] },
-    { label: `Bob's brain: ${brain[1]}`, submenu: [
+    { label: `${bob}'s brain: ${brain[1]}`, submenu: [
       ...BRAINS.map(([id, label, sublabel]) => ({ label, sublabel, type: 'radio', checked: p.provider === id, click: () => a.brain(id) })),
       { type: 'separator' },
       { label: 'Add an API key…', click: a.keys },
@@ -85,11 +86,12 @@ export function menuItems(s, a, now = Date.now()) {
       perm('Camera (meeting check)', 'camera', () => a.allow('camera')),
     ] },
     // Windows: an app running as administrator ignores a normal process's clicks and keys (UIPI).
-    ...(win ? [{ label: 'Let Bob use admin apps', type: 'checkbox', checked: !!s.elevated, enabled: !s.elevated,
+    ...(win ? [{ label: `Let ${bob} use admin apps`, type: 'checkbox', checked: !!s.elevated, enabled: !s.elevated,
       sublabel: s.elevated ? 'His hands run as administrator until you quit' : 'Asks Windows once (UAC)', click: a.elevate }] : []),
     { type: 'separator' },
 
-    { label: 'Make Bob dance', click: a.dance },
+    { label: `Make ${bob} dance`, click: a.dance },
+    { label: s.name && s.name !== 'Bob' ? `Rename ${bob}…` : 'Give Bob a name…', sublabel: s.user ? `He calls you ${s.user}` : undefined, click: a.rename },
     { label: 'Help and more', submenu: [
       { label: 'Website', click: () => a.open('https://notchling.souravdey.space') },
       { label: 'GitHub', click: () => a.open('https://github.com/Souravdey777/notchling') },
@@ -99,7 +101,7 @@ export function menuItems(s, a, now = Date.now()) {
       { label: 'Open the test lab', click: a.lab },
     ] },
     { type: 'separator' },
-    { label: s.visible ? 'Hide Bob' : 'Show Bob', sublabel: s.visible ? (mac ? 'The menu bar icon brings him back' : 'The tray icon brings him back') : undefined, click: a.hide },
-    { label: `Quit Bob (v${s.version})`, role: 'quit' },
+    { label: s.visible ? `Hide ${bob}` : `Show ${bob}`, sublabel: s.visible ? (mac ? 'The menu bar icon brings him back' : 'The tray icon brings him back') : undefined, click: a.hide },
+    { label: `Quit ${bob} (v${s.version})`, role: 'quit' },
   ];
 }

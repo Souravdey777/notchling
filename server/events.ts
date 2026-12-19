@@ -22,6 +22,7 @@ export interface BuddyEvent {
   card?: Card;                // a tile that isn't a Claude Code session: a meeting, the focus timer (ambient.ts)
   uncard?: string;            // that tile's id: gone
   mirror?: boolean;          // before a meeting: the page shows your camera for a few seconds
+  snap?: string;             // look_at_camera: the page takes one photo and posts it to /snap with this id
   dictate?: 'start' | 'stop' | 'cancel';   // hold-Fn dictation: the page records while it's held
 }
 
