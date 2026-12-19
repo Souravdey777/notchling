@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docs · Bob the Notchling</title>
+<meta name="description" content="How to install, set up and use Bob the Notchling: permissions, models, Claude Code and other AI coding sessions, talking, dictation, instant commands, the menu bar, settings, privacy and troubleshooting.">
+<link rel="canonical" href="https://notchling.souravdey.space/docs/">
+<link rel="icon" href="/media/icon.webp">
+<meta property="og:title" content="Bob the Notchling · Docs">
+<meta property="og:description" content="Install, set up and use Bob, the helper in your Mac's notch.">
+<meta property="og:image" content="https://notchling.souravdey.space/media/og.jpg">
+<meta property="og:url" content="https://notchling.souravdey.space/docs/">
+<meta name="twitter:card" content="summary_large_image">
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-BJ96LSKFFB"></script>
+<script>window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-BJ96LSKFFB');</script>
+<style>
+  :root { --ink: #1d1d1f; --mute: #6e6e73; --line: #e5e5ea; --soft: #f5f5f7; --blue: #0071e3; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+  body { margin: 0; color: var(--ink); background: #fff; font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: var(--blue); text-decoration: none; } a:hover { text-decoration: underline; }
+  nav { position: sticky; top: 0; z-index: 10; background: rgba(255,255,255,.8); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid rgba(0,0,0,.06); }
+  nav .in { max-width: 1180px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; gap: 28px; height: 52px; font-size: 14px; }
+  nav .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ink); margin-right: auto; }
+  nav .brand img { width: 24px; height: 24px; } nav a { color: var(--ink); }
+  nav .cta { background: var(--blue); color: #fff; padding: 5px 14px; border-radius: 980px; }
+  .layout { max-width: 1180px; margin: 0 auto; padding: 0 24px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; }
+  aside { position: sticky; top: 76px; align-self: start; padding: 32px 0; font-size: 14px; max-height: calc(100vh - 76px); overflow: auto; }
+  aside b { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--mute); margin-bottom: 10px; }
+  aside a { display: block; color: var(--ink); padding: 5px 10px; border-radius: 8px; }
+  aside a:hover { background: var(--soft); text-decoration: none; } aside a.on { background: var(--soft); color: var(--blue); font-weight: 600; }
+  main { padding: 32px 0 96px; max-width: 760px; }
+  h1 { font-size: 44px; line-height: 1.1; letter-spacing: -.02em; margin: 8px 0 12px; }
+  .lede { font-size: 20px; color: var(--mute); margin: 0 0 24px; }
+  section { padding-top: 40px; border-top: 1px solid var(--line); margin-top: 40px; }
+  h2 { font-size: 30px; letter-spacing: -.015em; margin: 0 0 14px; } h3 { font-size: 19px; margin: 28px 0 8px; }
+  p, li { color: #3a3a3c; } ul, ol { padding-left: 22px; } li { margin: 6px 0; }
+  code { font: 14px/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--soft); padding: 2px 6px; border-radius: 6px; }
+  .k { display: inline-block; font: 600 13px/1 -apple-system, sans-serif; background: #fff; border: 1px solid #d2d2d7; border-bottom-width: 2px; border-radius: 6px; padding: 3px 7px; }
+  .cmd { display: flex; gap: 12px; align-items: center; background: #1d1d1f; border-radius: 12px; padding: 12px 12px 12px 16px; margin: 12px 0; }
+  .cmd code { flex: 1; min-width: 0; background: none; color: #f5f5f7; padding: 0; font-size: 13px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .copy { border: 0; border-radius: 8px; background: #3a3a3c; color: #fff; font: 500 13px -apple-system, sans-serif; padding: 6px 12px; cursor: pointer; }
+  figure { margin: 20px 0; } figure img { width: 100%; height: auto; display: block; border-radius: 14px; background: var(--soft); }
+  .cap { font-size: 14px; color: var(--mute); text-align: center; margin: 8px 0 0; }
+  figcaption { font-size: 14px; color: var(--mute); margin-top: 8px; text-align: center; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; margin: 12px 0; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; } th { color: var(--mute); font-weight: 600; }
+  .note { background: var(--soft); border-radius: 12px; padding: 14px 18px; font-size: 15px; margin: 14px 0; }
+  /* Drawn diagrams (not screenshots): drag to Applications, the Open Anyway path, the menu. */
+  .diagram { background: var(--soft); border-radius: 16px; padding: 28px; display: flex; align-items: center; justify-content: center; gap: 28px; flex-wrap: wrap; margin: 20px 0 6px; }
+  .diagram .item { text-align: center; font-size: 13px; color: var(--mute); } .diagram .item img, .diagram .item svg { width: 88px; height: 88px; display: block; margin: 0 auto 6px; }
+  .diagram .arrow { font-size: 34px; color: var(--blue); }
+  .path { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+  .path span { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font-size: 14px; } .path i { font-style: normal; color: var(--mute); }
+  .path span.btn { background: var(--blue); color: #fff; border-color: var(--blue); }
+  .menu { width: 320px; background: rgba(246,246,246,.97); border: 1px solid #d6d6d6; border-radius: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.16); padding: 5px; font: 13px/1 -apple-system, sans-serif; color: #1d1d1f; text-align: left; }
+  .menu div { padding: 4px 10px; border-radius: 5px; display: flex; justify-content: space-between; gap: 12px; line-height: 1.35; } .menu div small { color: #8a8a8e; }
+  .menu hr { border: 0; border-top: 1px solid #dcdcdc; margin: 5px 10px; } .menu .sub small { font-size: 11px; }
+  @media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); gap: 0; } aside { display: none; } h1 { font-size: 34px; } }
+</style>
+</head>
+<body>
+<nav><div class="in">
+  <a class="brand" href="/"><img src="/media/icon.webp" alt="">Bob the Notchling</a>
+  <a href="/">Home</a><a href="/#faq">FAQ</a><a href="https://github.com/Souravdey777/notchling">GitHub</a>
+  <a class="cta" href="/#download">Download</a>
+</div></nav>
+
+<div class="layout">
+<aside>
+  <b>Docs</b>
+  <a href="#install">Install</a>
+  <a href="#setup">Set up</a>
+  <a href="#sessions">AI coding sessions</a>
+  <a href="#talk">Talk and dictate</a>
+  <a href="#hands">Hands</a>
+  <a href="#commands">Instant commands</a>
+  <a href="#notch">The notch</a>
+  <a href="#menu">The menu bar</a>
+  <a href="#privacy">Privacy</a>
+  <a href="#trouble">Troubleshooting</a>
+  <a href="#dev">For developers</a>
+</aside>
+
+<main>
+<h1>Bob docs</h1>
+<p class="lede">Install him, set him up, and get the most out of the little helper in your notch. Written for version 0.0.3.</p>
+
+<section id="install">
+  <h2>Install</h2>
+  <p>Bob runs on Macs with Apple silicon (M1 and later). Pick one way:</p>
+  <h3>Download the .dmg</h3>
+  <ol>
+    <li>Download the latest <a href="https://github.com/Souravdey777/notchling/releases/latest">Bob-the-Notchling .dmg</a> (about 210 MB).</li>
+    <li>Open it and drag <b>Bob the Notchling</b> into <b>Applications</b>.</li>
+  </ol>
+  <div class="diagram" role="img" aria-label="Drag the Bob the Notchling app onto the Applications folder">
+    <div class="item"><img src="/media/icon.webp" alt="">Bob the Notchling</div>
+    <div class="arrow">→</div>
+    <div class="item"><svg viewBox="0 0 88 88" aria-hidden="true"><path d="M8 22a6 6 0 0 1 6-6h20l7 8h33a6 6 0 0 1 6 6v40a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6z" fill="#5fb0f5"/><path d="M8 32h72v38a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6z" fill="#7cc2fa"/><path d="M44 40 31 63h6.5l2.2-4.4h8.6L50.5 63H57zm-2.3 13.6L44 48.8l2.3 4.8z" fill="#3a8ad8"/></svg>Applications</div>
+  </div>
+  <p class="cap">A drawing of the step, not a screenshot.</p>
+  <h3>Or with Homebrew</h3>
+  <div class="cmd"><code id="brew">brew tap souravdey777/tap &amp;&amp; brew trust souravdey777/tap &amp;&amp; brew install --cask bob-the-notchling</code><button class="copy" data-copy="brew">Copy</button></div>
+  <p><code>brew trust</code> is Homebrew 7's one-time okay for a tap outside Homebrew's own.</p>
+
+  <h3 id="first-open">The first time you open him</h3>
+  <p>Bob isn't notarized by Apple yet, so macOS blocks a normal double-click the first time. Do one of these, once:</p>
+  <ul>
+    <li>Right-click <b>Bob the Notchling</b> in Applications and choose <b>Open</b>, then <b>Open</b> again.</li>
+    <li>Or try to open him, then go to:</li>
+  </ul>
+  <div class="diagram"><div class="path"><span>System Settings</span><i>›</i><span>Privacy &amp; Security</span><i>›</i><span class="btn">Open Anyway</span></div></div>
+
+  <h3>Updates</h3>
+  <p>Bob tells you himself when a new version is out: a bubble once, and a tile under the notch that downloads the new .dmg in one click. Drag it over the old app. With Homebrew, run <code>brew upgrade --cask bob-the-notchling</code>.</p>
+  <figure><img src="/media/docs/update.webp" width="2040" height="796" alt="An update tile under the island: Bob v0.0.3, Watches Codex and Cursor too, Download" loading="lazy"><figcaption>The update tile. Click it to download.</figcaption></figure>
+
+  <h3>Uninstall</h3>
+  <ol>
+    <li>Take his hooks out of Claude Code: run the <a href="#claude-code">connect command</a> with <code>uninstall</code> in place of <code>install</code>.</li>
+    <li>Quit him from the menu bar, then drag the app to the Trash (or <code>brew uninstall --cask bob-the-notchling</code>).</li>
+    <li>Optional: delete <code>~/.bob</code>, where his settings, key and log live. <code>brew uninstall --zap --cask bob-the-notchling</code> does this for you.</li>
+  </ol>
+</section>
+
+<section id="setup">
+  <h2>Set up</h2>
+  <h3>Permissions</h3>
+  <p>The first time he needs them, Bob lists the permissions his hands use, opens the right Settings pane, and ticks each one off as you allow it.</p>
+  <figure><img src="/media/setup.webp" width="1980" height="796" alt="Setup checklist: Accessibility and Screen Recording, with an Open Settings button" loading="lazy"><figcaption>The setup checklist under the island.</figcaption></figure>
+  <table>
+    <tr><th>Permission</th><th>What it's for</th><th>Needed?</th></tr>
+    <tr><td>Accessibility</td><td>Pressing buttons and typing for you, and dictation</td><td>For hands and dictation</td></tr>
+    <tr><td>Screen Recording</td><td>Looking at the screen during a task, reading text and QR codes</td><td>For hands</td></tr>
+    <tr><td>Microphone</td><td>Talking to him and dictation</td><td>For voice</td></tr>
+    <tr><td>Camera</td><td>The quick camera check before a meeting</td><td>Optional</td></tr>
+    <tr><td>Calendar</td><td>Meeting tiles</td><td>Optional</td></tr>
+    <tr><td>Automation (Spotify or Music)</td><td>The song tile and music commands</td><td>Optional</td></tr>
+  </table>
+  <p>Say no to an optional one and that feature just stays quiet. <b>Permissions</b> in the menu bar shows what's allowed and opens the pane for anything that isn't.</p>
+
+  <h3 id="model">Pick his brain</h3>
+  <p>Chat, tasks and dictation clean-up need a model. Choose one under <b>Bob's brain</b> in the menu bar:</p>
+  <table>
+    <tr><th>Brain</th><th>How</th><th>Cost</th></tr>
+    <tr><td>Claude</td><td><code>ANTHROPIC_API_KEY=…</code> in <code>~/.bob/.env</code>, or <b>Add an API key…</b> in the menu</td><td>Haiku: a few dollars a month or less for most people</td></tr>
+    <tr><td>Gemini</td><td><code>GEMINI_API_KEY=…</code> in <code>~/.bob/.env</code></td><td>Your Gemini plan</td></tr>
+    <tr><td>This Mac (private)</td><td>Run Ollama or LM Studio with a model such as Llama or Qwen</td><td>Free, and nothing leaves your Mac</td></tr>
+  </table>
+  <p>Without a model he still handles <a href="#commands">instant commands</a> and simple things like “open Safari”.</p>
+
+  <h3 id="claude-code">Connect Claude Code</h3>
+  <p>Paste this into Terminal once. It adds Bob's hooks to <code>~/.claude/settings.json</code> and backs the file up first (<code>settings.json.bak-&lt;time&gt;</code>). The hooks run in the background and never slow Claude Code down, even when Bob isn't running.</p>
+  <div class="cmd"><code id="cmd">ELECTRON_RUN_AS_NODE=1 &quot;/Applications/Bob the Notchling.app/Contents/MacOS/Bob the Notchling&quot; &quot;/Applications/Bob the Notchling.app/Contents/Resources/app/scripts/cli.ts&quot; install</code><button class="copy" data-copy="cmd">Copy</button></div>
+  <p>Swap <code>install</code> for <code>uninstall</code> to take them out again; it removes only Bob's entries.</p>
+</section>
+
+<section id="sessions">
+  <h2>AI coding sessions</h2>
+  <p>Bob reacts as each session reads, edits, runs and finishes. Hover the island for one tile per session, in its project's colour, with the one that needs you first. Click a tile to jump to it, or its <b>×</b> to dismiss it. Tiles fold away 5 seconds after you leave the notch.</p>
+  <figure><img src="/media/docs/states.webp" width="2040" height="886" alt="Session tiles: one needs you, two working (one of them Codex), one stopped on an error" loading="lazy"><figcaption>A question breaks through; the rest wait under the island.</figcaption></figure>
+  <ul>
+    <li><b>Claude Code:</b> through the hooks from <a href="#claude-code">Connect Claude Code</a>.</li>
+    <li><b>Codex, Cursor, OpenCode and Copilot CLI:</b> found on their own, with no setup. Bob sees their processes and shows them working or idle.</li>
+  </ul>
+  <table>
+    <tr><th>When</th><th>Bob</th><th>He says</th></tr>
+    <tr><td>You send a prompt</td><td>listens, with a little hop</td><td>on it</td></tr>
+    <tr><td>A tool runs</td><td>works away</td><td>reading Header.tsx, running npm test…</td></tr>
+    <tr><td>One tool fails</td><td>keeps working</td><td>that didn't work</td></tr>
+    <tr><td>It needs your OK or an answer</td><td>hops and waves</td><td>needs your OK: …</td></tr>
+    <tr><td>The turn finishes</td><td>two happy hops</td><td>done</td></tr>
+    <tr><td>The turn ends in an error</td><td>a startled wobble; the tile says Stopped</td><td>hit an error</td></tr>
+    <tr><td>5 minutes of quiet</td><td>dozes</td><td>zzz</td></tr>
+  </table>
+  <p>Tiles also show a PR that's ready (it clears itself once <code>gh pr merge</code> runs), a failing build or deploy, and meetings.</p>
+  <figure><img src="/media/sessions.webp" width="2040" height="886" alt="Session tiles: a PR ready, two sessions working, and a meeting in 5 minutes" loading="lazy"></figure>
+</section>
+
+<section id="talk">
+  <h2>Talk and dictate</h2>
+  <h3>Talk to him</h3>
+  <p>Press <span class="k">⇧</span> <span class="k">⌘</span> <span class="k">Space</span> once and just talk. An orange dot on the island shows he's listening. Each time you finish a sentence he answers and listens again. Press it again, or click the dot, to stop. You can also click the island, or choose <b>Type to Bob</b> in the menu bar.</p>
+  <h3>Dictate anywhere</h3>
+  <p>Hold <span class="k">fn</span>, talk, let go. What you said is cleaned up for the app in front (an email in Mail, a message in Slack, a prompt in a terminal) and typed where your caret is. Your clipboard is put back afterwards.</p>
+  <p class="note">Set <b>System Settings › Keyboard › Press 🌐 key to</b> to <b>Do Nothing</b>, so macOS doesn't open its emoji picker when you hold fn.</p>
+  <h3>Listening and speaking</h3>
+  <ul>
+    <li>Speech is transcribed on your Mac with Apple's speech recognition (macOS 26+). For more accuracy, install Whisper (<code>brew install whisper-cpp</code>) and put a model in <code>~/.bob/models</code>.</li>
+    <li><b>Read replies out loud</b> in the menu bar turns his voice on. It runs on your Mac.</li>
+    <li><span class="k">⌥</span> <span class="k">⇧</span> <span class="k">M</span> mutes and unmutes your mic for every app.</li>
+  </ul>
+</section>
+
+<section id="hands">
+  <h2>Hands: he uses your Mac</h2>
+  <p>Ask him to do something (“text Jev that I'm on my way”, “move standup to 3”) and he does it while you watch, with his own blue cursor and each step shown on the island.</p>
+  <figure><img src="/media/working.webp" width="1980" height="676" alt="The island showing Pressing Search in Contacts, step 3, with a Stop button" loading="lazy"><figcaption>Each step, with a Stop button.</figcaption></figure>
+  <h3>He asks before it matters</h3>
+  <p>Sending, posting, deleting, paying, accepting or installing: he asks first. <span class="k">↩</span> allows and <span class="k">esc</span> cancels, from any app; no answer in two minutes counts as Cancel. This check runs in code before every action, not only when the model remembers.</p>
+  <figure><img src="/media/asking.webp" width="1980" height="796" alt="Bob asks: Send “On your way, see you at 6!” to Jev in Messages? with Cancel and Allow buttons" loading="lazy"></figure>
+  <h3>Limits</h3>
+  <ul>
+    <li>One task at a time. A task stops after 5 minutes or 30 steps, or if he goes in circles. <span class="k">esc</span> twice stops him.</li>
+    <li>Main display only. When he clicks by pixel he uses your real pointer, so leave the mouse alone while he works.</li>
+    <li>He never types passwords, card numbers or one-time codes: he stops and leaves those to you.</li>
+  </ul>
+</section>
+
+<section id="commands">
+  <h2>Instant commands</h2>
+  <p>These run on the spot, with no model, so they're free and fast. Say them or type them.</p>
+  <table>
+    <tr><th>Say</th><th>He</th></tr>
+    <tr><td>“Lock the screen”</td><td>locks your Mac</td></tr>
+    <tr><td>“Turn off the display”</td><td>sleeps the display</td></tr>
+    <tr><td>“Dark mode”, “light mode”, “toggle dark mode”</td><td>switches the appearance</td></tr>
+    <tr><td>“Hide desktop icons”, “show desktop icons”</td><td>clears or brings back your desktop</td></tr>
+    <tr><td>“Empty the trash”</td><td>asks first, then empties it</td></tr>
+    <tr><td>“Eject all”</td><td>ejects your disks</td></tr>
+    <tr><td>“Copy the text on screen”</td><td>reads the screen with Apple's Vision and copies the text</td></tr>
+    <tr><td>“Read the QR code”</td><td>finds a QR code or barcode on screen and copies what it says</td></tr>
+    <tr><td>“Pause”, “play”, “next song”, “previous”</td><td>controls Spotify or Music</td></tr>
+    <tr><td>“What's on port 3000?”</td><td>tells you which app is listening there</td></tr>
+    <tr><td>“Kill port 3000”</td><td>asks first, then stops it (only your own processes)</td></tr>
+    <tr><td>“Open Safari”, “open the Downloads folder”</td><td>opens any app or folder by name</td></tr>
+  </table>
+  <p>“Hey Bob”, “please” and a trailing full stop are fine. Anything else goes to his brain.</p>
+</section>
+
+<section id="notch">
+  <h2>The notch</h2>
+  <p>Bob lives in the black island around the notch, on every desktop and Space, with no Dock icon. On a Mac without a notch he lives in a small pill at the top of the screen. Clicks pass through everywhere except the island and its tiles.</p>
+  <p>The right side of the notch keeps what lasts, in this order: <b>Dictating</b> with a running time while you hold fn, a meeting starting now or soon, the focus timer, then the song playing. A new message takes the spot for 4 seconds, then gives it back.</p>
+  <figure><img src="/media/docs/music.webp" width="2322" height="796" alt="The song in the notch, and its tile under the island: Midnight City, Playing, M83" loading="lazy"><figcaption>The song tile: ▶ Playing in pink, ❚❚ Paused in grey. Click it to play or pause.</figcaption></figure>
+  <h3>Moods and nudges</h3>
+  <table>
+    <tr><th>When</th><th>Bob</th></tr>
+    <tr><td>A meeting starts within 5 minutes</td><td>taps his watch; about 2 minutes before, shows your camera for 15 seconds</td></tr>
+    <tr><td>Focus session (25 min, then a 5 min break)</td><td>works alongside you, then stretches</td></tr>
+    <tr><td>Every 45 active minutes</td><td>takes a sip of water</td></tr>
+    <tr><td>Battery at 10% and falling</td><td>wrings his hands</td></tr>
+    <tr><td>Your Mac is working flat out</td><td>fans his face</td></tr>
+    <tr><td>Midnight to 5am</td><td>yawns every 20 minutes</td></tr>
+    <tr><td>3 minutes away</td><td>sits down to wait</td></tr>
+  </table>
+  <p>Turn any of these off under <b>Nudges and alerts</b> or <b>Show under the notch</b> in the menu bar.</p>
+</section>
+
+<section id="menu">
+  <h2>The menu bar</h2>
+  <p>Click Bob's face in the menu bar. The rows are live: the song, the focus timer and the permissions update each time you open it.</p>
+  <div class="diagram">
+    <div class="menu" role="img" aria-label="Bob's menu bar menu">
+      <div>Bob is listening <small>⇧⌘Space</small></div><div>Type to Bob</div><div class="sub"><small>Hold fn anywhere to dictate</small></div><div>What can Bob do? <small>›</small></div>
+      <hr><div>Midnight City · M83 <small>›</small></div><div>Mute my mic <small>⌥⇧M</small></div><div>Start a focus session</div><div>✓ Keep Mac awake while AI works</div>
+      <hr><div>Show under the notch <small>›</small></div><div>Nudges and alerts <small>›</small></div><div>Bob's brain: Claude <small>›</small></div><div>Read replies out loud</div><div>Permissions <small>4 of 4 allowed ›</small></div>
+      <hr><div>Make Bob dance</div><div>Help and more <small>›</small></div><div>Hide Bob</div><div>Quit Bob (v0.0.3)</div>
+    </div>
+  </div>
+  <p class="cap">A drawing of the menu in 0.0.3, with sample values.</p>
+  <table>
+    <tr><th>Row</th><th>What it does</th></tr>
+    <tr><td>Bob is listening</td><td>Talk hands-free (same as ⇧⌘Space)</td></tr>
+    <tr><td>What can Bob do?</td><td>Examples you can click to try</td></tr>
+    <tr><td>The song</td><td>Play or pause, next, previous</td></tr>
+    <tr><td>Keep Mac awake while AI works</td><td>Stops your Mac sleeping while a coding session is busy, and lets it sleep 10 minutes after they go quiet</td></tr>
+    <tr><td>Show under the notch</td><td>AI coding sessions, meetings, what's playing</td></tr>
+    <tr><td>Nudges and alerts</td><td>Health (battery, a hot Mac, low memory, low disk), water, bed time, sound effects</td></tr>
+    <tr><td>Help and more</td><td>Website, GitHub, report a problem, show the log, open the test lab</td></tr>
+  </table>
+</section>
+
+<section id="privacy">
+  <h2>Privacy</h2>
+  <ul>
+    <li><b>Your voice stays on your Mac.</b> Speech is transcribed locally and the audio is deleted; only the text goes on.</li>
+    <li><b>Chat, tasks and dictation clean-up</b> go to the brain you picked. With <b>This Mac (private)</b>, nothing leaves your Mac at all.</li>
+    <li><b>During a task</b>, each step sends the buttons, fields and labels of the app he's using (never other apps, password fields or password managers) and at most one screenshot of your main display, deleted right after it's sent.</li>
+    <li><b>Coding sessions</b> are seen only by Bob's local server on <code>127.0.0.1</code>, which never writes them to disk. Bubbles mask anything that looks like a token or password.</li>
+  </ul>
+</section>
+
+<section id="trouble">
+  <h2>Troubleshooting</h2>
+  <h3>He won't open</h3><p>See <a href="#first-open">the first time you open him</a>.</p>
+  <h3>My Claude Code sessions don't show up</h3><p>Run the <a href="#claude-code">connect command</a> again, then start a new Claude Code session. Check that <b>AI coding sessions</b> is ticked under <b>Show under the notch</b>.</p>
+  <h3>Holding fn opens the emoji picker</h3><p>Set <b>System Settings › Keyboard › Press 🌐 key to</b> to <b>Do Nothing</b>.</p>
+  <h3>He says a permission is missing, but I allowed it</h3><p>Open <b>Permissions</b> in the menu bar, take Bob out of the list in System Settings and add him back, then quit and reopen him.</p>
+  <h3>He doesn't answer</h3><p>Check <b>Bob's brain</b> in the menu bar: a key in <code>~/.bob/.env</code>, or Ollama or LM Studio running.</p>
+  <h3>Something else</h3><p>His log is at <code>~/.bob/app.log</code> (<b>Help and more › Show the log</b>). <a href="https://github.com/Souravdey777/notchling/issues/new/choose">Report a problem</a> and attach the last lines.</p>
+</section>
+
+<section id="dev">
+  <h2>For developers</h2>
+  <p>Bob is open source under the MIT licence. To run him from source:</p>
+  <div class="cmd"><code id="src">git clone https://github.com/Souravdey777/notchling &amp;&amp; cd notchling &amp;&amp; npm install &amp;&amp; npm run dev</code><button class="copy" data-copy="src">Copy</button></div>
+  <h3>config.json</h3>
+  <p>When you run from source, <code>config.json</code> in the repo holds a few more settings. Keys go in <code>~/.bob/.env</code> either way.</p>
+  <table>
+    <tr><th>Key</th><th>Example</th><th>What it does</th></tr>
+    <tr><td><code>dictation</code></td><td><code>"raw"</code></td><td>Paste exactly what was heard, without the model's clean-up</td></tr>
+    <tr><td><code>vocabulary</code></td><td><code>["Notchling", "Jev"]</code></td><td>Names and terms Whisper should spell right</td></tr>
+    <tr><td><code>voice</code></td><td><code>"Rishi"</code></td><td>The macOS voice he falls back to (any name from <code>say -v '?'</code>)</td></tr>
+    <tr><td><code>kokoro</code></td><td><code>{ "voice": "am_puck", "pitch": 1.12 }</code></td><td>Shapes his own voice</td></tr>
+    <tr><td><code>voiceClone</code></td><td><code>"~/me.wav"</code></td><td>Clones a voice from a 10–30 s recording, on your Mac</td></tr>
+  </table>
+  <p>Open <code>http://127.0.0.1:4848/?lab</code> for the test lab: every feature of the notch on a button, without touching your real Bob. The <a href="https://github.com/Souravdey777/notchling#readme">README</a> covers how it works, and <a href="https://github.com/Souravdey777/notchling/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> how to send a change.</p>
+</section>
+</main>
+</div>
+
+<script>
+  const track = (name, params) => { if (window.gtag) gtag('event', name, params); };
+  document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
+    track('docs_copy', { which: b.dataset.copy });
+    const el = document.getElementById(b.dataset.copy);
+    try { await navigator.clipboard.writeText(el.textContent); b.textContent = 'Copied'; }
+    catch { getSelection().selectAllChildren(el); b.textContent = 'Press ⌘C'; }
+    setTimeout(() => b.textContent = 'Copy', 1600);
+  }));
+  // Highlight the section you're reading in the side list.
+  const links = new Map([...document.querySelectorAll('aside a')].map(a => [a.hash.slice(1), a]));
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { links.forEach(a => a.classList.remove('on')); links.get(e.target.id)?.classList.add('on'); } }),
+    { rootMargin: '-40% 0px -55% 0px' });
+  document.querySelectorAll('main section').forEach(s => io.observe(s));
+</script>
+</body>
+</html>

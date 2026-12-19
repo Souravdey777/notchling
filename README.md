@@ -50,6 +50,16 @@
 
 ## Install the app
 
+Download the .dmg from [Releases](https://github.com/Souravdey777/notchling/releases/latest), or install it with Homebrew:
+
+```bash
+brew tap souravdey777/tap && brew trust souravdey777/tap && brew install --cask bob-the-notchling
+```
+
+Bob isn't notarized by Apple yet, so the first time, right-click him in Applications and choose Open. `brew upgrade --cask bob-the-notchling` updates him.
+
+To build it yourself:
+
 ```bash
 npm install
 npm run package -- --install   # builds "Bob the Notchling.app" and puts it in /Applications
