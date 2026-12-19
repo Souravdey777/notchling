@@ -240,7 +240,8 @@ function musicWidget(a: DeckActions): Widget {
   let playing: boolean | undefined;
   // Says which it means, as the button shows it: a stale "Play" never pauses music that's already playing.
   const play = button('pb play', 'Play', () => a.music(playing ? 'pause' : 'play'), icon(ICONS.play));
-  ctl.append(button('pb skip', 'Previous track', () => a.music('previous'), icon(ICONS.prev)), play, button('pb skip', 'Next track', () => a.music('next'), icon(ICONS.next)));
+  const prev = button('pb skip', 'Previous track', () => a.music('previous'), icon(ICONS.prev)), next = button('pb skip', 'Next track', () => a.music('next'), icon(ICONS.next));
+  ctl.append(prev, play, next);
   // Volume (the Mac's), in the medium and wide layouts (the Now page's music too): read when it shows, set as you drag.
   const volume = volumeControl(), vol = volume.el;
   meta.append(titles, prog, ctl, web, vol);
@@ -259,6 +260,7 @@ function musicWidget(a: DeckActions): Widget {
       source.hidden = !c.source;
       artist.hidden = !!c.source && !!c.note && c.source.startsWith(c.note);   // no artist from the site: "YouTube in Chrome" says it once
       const blocked = c.controls === false;   // a browser tab without JavaScript from Apple Events
+      prev.hidden = next.hidden = c.skips === false;   // play/pause only: next/previous can't reach that video
       root.classList.toggle('blocked', blocked);
       webHint.hidden = true;   // how to get the controls is in the menu (Show under the notch › Videos and music in browser tabs)
       length = c.duration ?? 0;

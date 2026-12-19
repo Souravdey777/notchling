@@ -40,6 +40,7 @@ export interface Card {
   source?: string;                              // music in a browser tab: "YouTube in Chrome"
   controls?: boolean;                           // music in a browser tab: false = no player access; call: the mic can be muted from Bob
   muted?: boolean;                              // call: the Mac's microphone is muted
+  skips?: boolean;                              // music: false = no next/previous (a browser tab Bob can only play and pause)
   leave?: boolean;                              // call: Bob can leave it (a meeting in a browser tab)
   link?: string;                                // call: the meeting's address (Meet, Teams), for Copy link
 }

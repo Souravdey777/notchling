@@ -74,7 +74,7 @@ export const musicCard = (t: Track | null, art?: string, at = Date.now()): Card 
   if (!t) return null;
   const card: Card = { id: 'music', kind: 'music', title: t.name || t.app, note: t.artist, playing: t.playing, url: t.app };
   card.player = t.web ? t.web.browser : t.app === 'Spotify' ? 'com.spotify.client' : 'com.apple.Music';
-  if (t.web) Object.assign(card, { source: t.web.site === t.web.browserName ? t.web.browserName : `${t.web.site} in ${t.web.browserName}`, controls: t.web.controls || !!t.web.keys });   // keys: play/pause by the Mac's media keys
+  if (t.web) Object.assign(card, { source: t.web.site === t.web.browserName ? t.web.browserName : `${t.web.site} in ${t.web.browserName}`, controls: t.web.controls || !!t.web.keys, skips: t.web.controls });   // keys: play/pause by the Mac's media keys (next/previous don't reach a video)
   if (art) card.art = art;
   else if (t.web) card.art = `/appicon?id=${encodeURIComponent(t.web.browser)}`;   // no cover from the page: the browser's own icon
   if (t.duration && t.duration > 0) Object.assign(card, { duration: Math.round(t.duration), position: Math.max(0, t.position ?? 0), sampled: at });

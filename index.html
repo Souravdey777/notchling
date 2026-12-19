@@ -339,6 +339,7 @@
     .w-music .pb { width: 38px; height: 38px; padding: 0; border: 0; border-radius: 17px; background: transparent; cursor: pointer; display: grid; place-items: center;
               transition: background .15s, transform .1s; }
     .w-music .pb:hover { background: rgba(255,255,255,.12); }
+    .w-music .pb[hidden] { display: none; }   /* next/previous a browser video can't take */
     .w-music .pb:active { transform: scale(.9); }
     .w-music .pb svg { width: 19px; height: 19px; }
     .w-music .pb.skip svg path { fill: rgba(255,255,255,.88); }
