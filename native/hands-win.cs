@@ -21,7 +21,9 @@ using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Reflection;
 using System.Text;
+using System.Threading.Tasks;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Automation;
@@ -48,6 +50,7 @@ static class Native {
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool LockWorkStation();
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int v, int size);
   [DllImport("user32.dll")] public static extern IntPtr SetWindowsHookEx(int id, HookProc fn, IntPtr mod, uint thread);
   [DllImport("user32.dll")] public static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr w, IntPtr l);
@@ -484,6 +487,71 @@ static class Hands {
     }
   }
 
+  // ---- reading the screen: Windows' own OCR (Windows.Media.Ocr), on this PC, nothing to install ----
+  // Reached through reflection: the csc that ships with Windows can't reference the split WinRT metadata,
+  // but the runtime projects these types fine (PowerShell does the same).
+
+  static Type WinRT(string name, string asm) { return Type.GetType(name + ", " + asm + ", ContentType=WindowsRuntime", true); }
+  static MethodInfo asTask;
+  static object Await(object op, Type result) {
+    if (asTask == null) asTask = Assembly.Load("System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")
+      .GetType("System.WindowsRuntimeSystemExtensions").GetMethods()
+      .First(m => m.Name == "AsTask" && m.GetParameters().Length == 1 && m.GetParameters()[0].ParameterType.Name == "IAsyncOperation`1");
+    var task = (Task)asTask.MakeGenericMethod(result).Invoke(null, new[] { op });
+    if (!task.Wait(15000)) throw new Fail("reading the screen took too long");
+    return task.GetType().GetProperty("Result").GetValue(task, null);
+  }
+  static object Prop(object o, string name) { return o.GetType().GetProperty(name).GetValue(o, null); }
+
+  /** The text in a picture file: every line with its box (screen pixels when it is a screenshot). */
+  static Dictionary<string, object> Ocr(string file) {
+    Type SF = WinRT("Windows.Storage.StorageFile", "Windows.Storage"), RAS = WinRT("Windows.Storage.Streams.IRandomAccessStream", "Windows.Storage"),
+      FAM = WinRT("Windows.Storage.FileAccessMode", "Windows.Storage"), BD = WinRT("Windows.Graphics.Imaging.BitmapDecoder", "Windows.Graphics"),
+      SB = WinRT("Windows.Graphics.Imaging.SoftwareBitmap", "Windows.Graphics"), OE = WinRT("Windows.Media.Ocr.OcrEngine", "Windows.Foundation"),
+      OR = WinRT("Windows.Media.Ocr.OcrResult", "Windows.Foundation");
+    var engine = OE.GetMethod("TryCreateFromUserProfileLanguages").Invoke(null, null);
+    if (engine == null) throw new Fail("Windows has no OCR language installed: add one in Settings > Time & language > Language");
+    var sf = Await(SF.GetMethod("GetFileFromPathAsync").Invoke(null, new object[] { Path.GetFullPath(file) }), SF);
+    var stream = Await(SF.GetMethod("OpenAsync", new[] { FAM }).Invoke(sf, new[] { Enum.ToObject(FAM, 0) }), RAS);
+    try {
+      var decoder = Await(BD.GetMethod("CreateAsync", new[] { RAS }).Invoke(null, new[] { stream }), BD);
+      var bitmap = Await(BD.GetMethod("GetSoftwareBitmapAsync", Type.EmptyTypes).Invoke(decoder, null), SB);
+      var result = Await(OE.GetMethod("RecognizeAsync").Invoke(engine, new[] { bitmap }), OR);
+      var lines = new List<object>();
+      var text = new StringBuilder();
+      foreach (var line in (IEnumerable)Prop(result, "Lines")) {
+        string t = (string)Prop(line, "Text");
+        double x0 = double.MaxValue, y0 = double.MaxValue, x1 = 0, y1 = 0;
+        foreach (var word in (IEnumerable)Prop(line, "Words")) {
+          var r = Prop(word, "BoundingRect");
+          double x = Convert.ToDouble(Prop(r, "X")), y = Convert.ToDouble(Prop(r, "Y"));
+          x0 = Math.Min(x0, x); y0 = Math.Min(y0, y);
+          x1 = Math.Max(x1, x + Convert.ToDouble(Prop(r, "Width"))); y1 = Math.Max(y1, y + Convert.ToDouble(Prop(r, "Height")));
+        }
+        text.AppendLine(t);
+        if (x0 != double.MaxValue) lines.Add(new Dictionary<string, object> { { "text", t }, { "x", (int)x0 }, { "y", (int)y0 }, { "w", (int)(x1 - x0) }, { "h", (int)(y1 - y0) } });
+      }
+      ((IDisposable)bitmap).Dispose();
+      return new Dictionary<string, object> { { "text", text.ToString().TrimEnd() }, { "lines", lines } };
+    } finally { ((IDisposable)stream).Dispose(); }
+  }
+
+  /** The screen (or a picture file) read: its text, and with png the screenshot itself (lossless, for QR codes). */
+  static Dictionary<string, object> Read(string file, bool png) {
+    if (file != "") return Ocr(file);
+    var area = Screen.PrimaryScreen.Bounds;
+    string tmp = Path.Combine(Path.GetTempPath(), "bob-read-" + Process.GetCurrentProcess().Id + ".png");
+    try {
+      using (var bmp = new Bitmap(area.Width, area.Height, PixelFormat.Format24bppRgb)) {
+        using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(area.X, area.Y, 0, 0, area.Size, CopyPixelOperation.SourceCopy);
+        bmp.Save(tmp, ImageFormat.Png);
+      }
+      var out_ = Ocr(tmp);
+      if (png) out_["png"] = Convert.ToBase64String(File.ReadAllBytes(tmp));
+      return out_;
+    } finally { try { File.Delete(tmp); } catch { } }
+  }
+
   // ---- apps ----
 
   static void Open(string target) {
@@ -764,6 +832,9 @@ static class Hands {
         return null;   // answered by the timer
       }
       case "paste": Paste(Str(cmd, "text", "")); return OK;
+      case "copy": { string t = Str(cmd, "text", ""); RunSta(() => Clipboard.SetText(t == "" ? " " : t)); return OK; }
+      case "display_off": Native.PostMessage((IntPtr)0xFFFF, 0x0112 /* WM_SYSCOMMAND */, (IntPtr)0xF170 /* SC_MONITORPOWER */, (IntPtr)2); return OK;
+      case "lock": Native.LockWorkStation(); return OK;
       case "shot": {
         int[] region = null;
         object r;
@@ -783,7 +854,7 @@ static class Hands {
       }
       case "whoami":
         return new Dictionary<string, object> { { "sid", WindowsIdentity.GetCurrent().User.Value }, { "elevated", selfElevated } };
-      case "read": throw new Fail("reading text from pictures isn't on Windows yet");
+      case "read": return Read(Str(cmd, "file", ""), cmd.ContainsKey("png") && cmd["png"] is bool && (bool)cmd["png"]);
       case "transcribe": throw new Fail("on-device speech isn't on Windows yet; set up Whisper instead");
       default: throw new Fail("unknown op " + op);
     }

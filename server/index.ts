@@ -9,9 +9,10 @@ import { mapHook, RELEASE_URL, updateCard, type BuddyEvent, type Card } from './
 import { callLink, startAmbient, type MusicCmd } from './ambient.ts';
 import { stayAwake, Work } from './awake.ts';
 import { watchAgents } from './agents.ts';
-import { chat, describeNow, isBusy, type Activity } from './brain.ts';
+import { chat, describeNow, HOME, isBusy, warmChat, type Activity } from './brain.ts';
+import { addCalendar, calendarUrlIn, upcoming } from './ics.ts';
 import { macCommand, runMac } from './mac.ts';
-import { act, answer, ask, elevate, HandsError, handsElevated, holdCursor, instant, openSetup, runTask, sayAtCursor, startHands, stop, taskApp, watchFn } from './hands.ts';
+import { act, answer, ask, elevate, HandsError, handsElevated, holdCursor, instant, openSetup, openSure, runTask, sayAtCursor, startHands, stop, taskApp, watchFn } from './hands.ts';
 import { startWhisper } from './whisper.ts';
 import { tidy } from './dictate.ts';
 import { cloneReady, speakClone, startCloneVoice, transcribe, VoiceError } from './voice.ts';
@@ -61,22 +62,33 @@ function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
   let body = '';
   req.on('data', (c: Buffer) => { if (body.length < 16_384) body += c; });
   req.on('end', () => {
-    let text = '';
-    try { text = String(JSON.parse(body).text ?? '').trim().slice(0, 4000); } catch { /* empty: rejected below */ }
+    let text = '', spoken = false;
+    try { const b = JSON.parse(body); text = String(b.text ?? '').trim().slice(0, 4000); spoken = b.spoken === true; } catch { /* empty: rejected below */ }
     if (!text) return res.writeHead(400).end();
     if (isBusy()) return res.writeHead(409).end();
     res.writeHead(202, { 'Content-Type': 'application/json' }).end('{}');
     broadcast({ session: 'bob', state: 'working', reply: { text: '' } });
+    // A calendar's private iCal address pasted in: saved (never sent to the model) and checked.
+    const ics = calendarUrlIn(text);
+    if (ics) {
+      addCalendar(HOME, ics).catch(() => "I couldn't save that calendar.").then((t) => {
+        broadcast({ session: 'bob', reply: { text: t } });
+        broadcast({ session: 'bob', reply: { done: true } });
+      });
+      return;
+    }
     // "lock the screen", "kill port 3000", "next song": done here, no model.
-    const mac = process.platform === 'darwin' ? macCommand(text) : undefined;   // its commands are macOS's
+    const mac = process.platform === 'darwin' || process.platform === 'win32' ? macCommand(text) : undefined;
     if (mac) {
       runMac(mac, { ask: (q) => ask(q, broadcast, new AbortController().signal), music: ambient.music })
-        .catch(() => "That didn't work. macOS may need to allow Bob first.")
+        .catch((e) => { console.error('[bob] quick command failed:', e); return process.platform === 'darwin' ? "That didn't work. macOS may need to allow Bob first." : "That didn't work."; })
         .then((t) => { broadcast({ session: 'bob', reply: { text: t } }); broadcast({ session: 'bob', reply: { done: true } }); });
       return;
     }
-    // "open Safari", "scroll down", "next tab": straight to his hands, no model at all.
-    if (instant(text)) {
+    // "open Safari", "scroll down", "next tab": straight to his hands, no model at all. Only when it's sure what
+    // to open: "open room" (a misheard "open Brave") goes to the model, which works out what was meant.
+    const quick = instant(text);
+    if (quick && (quick.name !== 'open' || openSure(String(quick.input.target)))) {
       const reply = (t: string) => {
         broadcast({ session: 'bob', reply: { text: t } });
         broadcast({ session: 'bob', reply: { done: true } });
@@ -87,9 +99,12 @@ function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
       );
       return;
     }
-    const now = describeNow([...activity.values()], ambient.mood(), new Date());
-    chat(text, now, (t) => broadcast({ session: 'bob', reply: { text: t } }), broadcast)
-      .then(() => broadcast({ session: 'bob', reply: { done: true } }));
+    // Today's calendar for "what's next?" (fetched every 5 min at most; never waits more than a second for it).
+    const t0 = Date.now();
+    Promise.race([upcoming(HOME, t0, t0 + 24 * 3600_000).catch(() => []), new Promise<[]>((r) => setTimeout(() => r([]), 1000))]).then((cal) => {
+      const now = describeNow([...activity.values()], ambient.mood(), new Date(), cal);
+      return chat(text, now, (t) => broadcast({ session: 'bob', reply: { text: t } }), broadcast, spoken);
+    }).then(() => broadcast({ session: 'bob', reply: { done: true } }));
   });
 }
 
@@ -386,6 +401,7 @@ server.on('request', (req, res) => {
       let p = provider();
       try { p = setProvider(JSON.parse(body).provider); } catch { /* keep it */ }
       console.log(`[bob] thinking with ${p}`);
+      warmChat();
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ provider: p }));
     });
     return;
@@ -446,6 +462,7 @@ server.listen(PORT, HOST, () => {
   watchAgents(broadcast);              // Codex, Cursor, OpenCode, Copilot: no hooks, so a process scan
   if (process.platform === 'win32') startHands();   // the dictation key and Esc-twice live in the helper
   if (process.platform !== 'darwin') startWhisper().catch(() => {});   // the speech model, so the first dictation doesn't wait
+  warmChat();                          // the Claude subscription: Claude Code started before the first message
   console.log(`[bob] http://${HOST}:${PORT}`);
   if (APP) openApp();
 });

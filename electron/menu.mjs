@@ -3,7 +3,7 @@
 // extras, hide/quit. Rows that only matter sometimes (the update, the song) only appear then.
 
 // Windows: no macOS shortcuts behind these, so things his hands and brain do well there.
-export const ASK_PC = ['Open Notepad and write a haiku', 'Search YouTube for lo-fi music', "What's on my screen?", 'Turn on dark mode', 'Empty the Recycle Bin', 'Open my Downloads folder'];
+export const ASK_PC = ['Open Notepad and write a haiku', 'Search YouTube for lo-fi music', 'Copy the text on screen', 'Read the QR code on screen', "What's next on my calendar?", 'Turn on dark mode', 'Empty the Recycle Bin', "What's on port 3000?"];
 export const ASK = ['Lock the screen', 'Turn on dark mode', "What's on port 3000?", 'Copy the text on screen', 'Read the QR code on screen', 'Empty the trash'];
 export const BRAINS = [
   ['claude', 'Claude', 'ANTHROPIC_API_KEY in ~/.bob/.env'],
@@ -62,6 +62,7 @@ export function menuItems(s, a, now = Date.now()) {
     { label: mac ? 'Show under the notch' : 'Show under the island', submenu: [
       tick('AI coding sessions', 'sessions', 'Claude Code, Codex, Cursor, OpenCode, Copilot'),
       tick('Meetings', 'meetings', 'With a camera check before calls'),
+      { label: mac ? 'Add Google Calendar…' : 'Connect Google Calendar…', sublabel: 'Or Outlook, iCloud: its private iCal address', click: a.calendar },
       tick("What's playing", 'music'),
     ] },
     { label: 'Nudges and alerts', submenu: [

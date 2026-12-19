@@ -374,7 +374,7 @@ async function send(text: string, spoken = false) {
   chatHeard.textContent = text;
   handsTurn = false;   // a plain answer stays in the island, until his hands get involved
   document.body.classList.remove('replies-at-cursor');
-  const res = await fetch('/chat', { method: 'POST', body: JSON.stringify({ text }) }).catch(() => undefined);
+  const res = await fetch('/chat', { method: 'POST', body: JSON.stringify({ text, spoken }) }).catch(() => undefined);
   if (res?.status === 409) chatReply.textContent = 'Still thinking about the last one…';
   else if (!res?.ok) chatReply.textContent = "I can't reach my server.";
 }

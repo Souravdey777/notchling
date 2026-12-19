@@ -3,7 +3,9 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { act } from './hands.ts';
+import { upcoming } from './ics.ts';
 import type { BuddyEvent, Card } from './events.ts';
 
 // The call link in a calendar event (its URL, location or notes): the meeting tile's click joins it.
@@ -91,6 +93,20 @@ function run() {
   }
   return JSON.stringify(out);
 }`;
+
+type Ev = { title: string; start: number; url?: string; location?: string; notes?: string };
+const BOB_HOME = process.env.BOB_HOME ?? path.join(os.homedir(), '.bob');
+/** Timed events starting in the next few minutes: the Mac's Calendar, and any iCal address in ~/.bob/calendars.txt
+ *  (Google Calendar, Outlook, iCloud: how Windows and Linux get meetings). Same meeting in both: shown once. */
+async function meetingsSoon(): Promise<Ev[]> {
+  const out: Ev[] = [];
+  if (MAC) try { out.push(...JSON.parse((await jxa(CALENDAR)) || '[]') as Ev[]); } catch { /* no calendar access */ }
+  const now = Date.now();
+  for (const e of await upcoming(BOB_HOME, now, now + MEETING_LEAD).catch(() => [])) {
+    if (!e.allDay && !out.some((o) => o.title === e.title && Math.abs(o.start - e.start) < 60_000)) out.push(e);
+  }
+  return out;
+}
 
 async function battery() {
   const m = (await run('pmset', ['-g', 'batt'])).match(/(\d+)%;\s*discharging/);
@@ -182,8 +198,7 @@ export function startAmbient(send: (ev: BuddyEvent) => void) {
     else if (now - lastWater >= WATER_EVERY) { lastWater = now; if (prefs.water) say('water break', false, 'glass'); }
     if (!s.away && h < 5 && now - lastYawn >= NIGHT_YAWN_EVERY) { lastYawn = now; if (prefs.bed) say(`it's ${hourLabel(h)}… bed?`, false, 'moon'); }
     if (prefs.meetings) try {
-      type Ev = { title: string; start: number; url?: string; location?: string; notes?: string };
-      for (const e of JSON.parse((await jxa(CALENDAR)) || '[]') as Ev[]) {
+      for (const e of await meetingsSoon()) {
         const key = `${e.title}@${e.start}`;
         // About 2 minutes out: a look at yourself before the call (the page shows the camera for a few seconds).
         if (!checked.has(key) && e.start - Date.now() <= CAMERA_CHECK) { checked.add(key); send({ mirror: true, bubble: 'camera check', session }); }

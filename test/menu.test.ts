@@ -72,10 +72,14 @@ describe('keep awake', () => {
   });
 });
 
-import { listeners, macCommand } from '../server/mac';
+import { listeners, macCommand, netstatPids } from '../server/mac';
 describe('quick mac commands', () => {
   it('understands plain requests and leaves the rest to the model', () => {
     expect(macCommand('Lock the screen')).toEqual({ cmd: 'lock' });
+    expect(macCommand('lock my PC')).toEqual({ cmd: 'lock' });
+    expect(macCommand('Volume up.')).toEqual({ cmd: 'volume', arg: 'up' });
+    expect(macCommand('mute')).toEqual({ cmd: 'volume', arg: 'mute' });
+    expect(macCommand('empty the recycle bin')).toEqual({ cmd: 'empty_trash' });
     expect(macCommand('Hey Bob, turn on dark mode please')).toEqual({ cmd: 'dark' });
     expect(macCommand("What's on port 3000?")).toEqual({ cmd: 'port', port: 3000 });
     expect(macCommand('kill port 5173')).toEqual({ cmd: 'kill_port', port: 5173 });
@@ -122,5 +126,19 @@ describe('other agents', () => {
     expect(find(menuItems({ ...base, platform: 'win32', elevated: true }, a), 'Let Bob use admin apps')?.enabled).toBe(false);
     expect(JSON.stringify(pc.map((i: Item) => i.submenu ?? []))).not.toContain('Accessibility');
     expect(find(menuItems(base, a), 'Let Bob use admin apps')).toBeUndefined();   // a Mac never shows it
+  });
+});
+
+describe('ports on Windows', () => {
+  it('reads the listening pids from netstat, IPv4 and IPv6', () => {
+    const out = [
+      '  Proto  Local Address          Foreign Address        State           PID',
+      '  TCP    0.0.0.0:3000           0.0.0.0:0              LISTENING       4120',
+      '  TCP    127.0.0.1:30000        0.0.0.0:0              LISTENING       77',
+      '  TCP    127.0.0.1:3000         127.0.0.1:51234        ESTABLISHED     4120',
+      '  TCP    [::]:3000              [::]:0                 LISTENING       4120',
+      '  TCP    [::1]:3000             [::]:0                 LISTENING       5000',
+    ].join('\r\n');
+    expect(netstatPids(out, 3000)).toEqual([4120, 5000]);
   });
 });

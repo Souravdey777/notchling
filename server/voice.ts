@@ -8,7 +8,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { HOME } from './brain.ts';
-import { act } from './hands.ts';
+import { act, appNames } from './hands.ts';
 import { transcribeLocal } from './whisper.ts';
 
 const MODELS = path.join(HOME, 'models');
@@ -30,16 +30,21 @@ export class VoiceError extends Error {}
 // Whisper spells names it was told about: your apps and words go here ("vocabulary" in config.json adds yours).
 // "language" in config.json (e.g. "en") stops it guessing the language on every short clip.
 const settings: { language?: string; vocabulary?: string[] } = JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8'));
-const VOCAB = ['Bob', 'Claude', 'Claude Code', 'Anthropic', 'Fn key', 'Whisper', 'Wispr Flow', 'GitHub', 'Slack',
-  'Photoshop', 'Premiere', 'DaVinci Resolve', 'Figma', 'npm', 'API', ...(settings.vocabulary ?? [])];
-export const hint = () => `Vocabulary: ${VOCAB.join(', ')}.`;
+const VOCAB = ['Bob', 'Claude', 'Claude Code', 'Anthropic', 'Whisper', 'GitHub', 'Slack', 'Photoshop', 'Premiere', 'DaVinci Resolve',
+  'Figma', 'npm', 'API', 'Brave', 'Chrome', 'YouTube', 'WhatsApp', 'Spotify', 'Notion', 'VS Code'];
+/** The words to expect: his own, then the apps on this computer, then yours from config.json (the speech model keeps
+ *  the end of a long list, so yours are never the ones cut). */
+export const hint = () => `Vocabulary: ${[...new Set([...VOCAB, ...appNames().slice(0, 80), ...(settings.vocabulary ?? [])])].join(', ')}.`;
 
 /** Whisper when a model is installed (the "more accurate" upgrade), else Apple's built-in speech on a Mac, and
  *  Whisper through transformers.js (whisper.ts, nothing to install) on Windows and Linux. */
 export async function transcribe(wav: Buffer): Promise<string> {
   const model = modelPath();
   if (!model && process.platform !== 'darwin') {
-    try { return await transcribeLocal(wav); }
+    try {
+      const text = await transcribeLocal(wav, hint());
+      return /^\W*vocabulary\b/i.test(text) ? '' : text;   // on silence it can read the hint back
+    }
     catch (e) { console.error('[bob] whisper failed:', e); throw new VoiceError("I couldn't listen: my speech model didn't load (it downloads once, about 100 MB)."); }
   }
   const file = path.join(os.tmpdir(), `bob-${crypto.randomUUID()}.wav`);

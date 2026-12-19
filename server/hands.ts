@@ -6,7 +6,7 @@
 // ponytail: whether to ask is the model's call (ask_user); a code-level gate on risky keys would add a
 // second check if the model ever skips one.
 import Anthropic from '@anthropic-ai/sdk';
-import { asParts, asTools, complete, models, provider } from './llm.ts';
+import { asParts, asTools, complete, warmUp, models, provider } from './llm.ts';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -370,6 +370,30 @@ async function openWin(t: string) {
   return act('open', { target: lnk ?? t }).catch(() => { throw new HandsError(`I couldn't find an app called ${t}.`); });
 }
 
+/** Would open() find this without guessing? A link, a folder, a known Windows name, or an installed app it matches.
+ *  A spoken "open room" (for "open Brave") isn't: that goes to the model, which can tell what was meant. */
+export function openSure(target: string): boolean {
+  const t = target.trim().replace(/^["']|["']$/g, '');
+  const flat = t.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (/^[a-z][\w+.-]*:/i.test(t) || /^www\./i.test(t) || /^~|^\/|^[a-z]:[\\/]/i.test(t) || FOLDERS.test(t)) return true;
+  if (WIN && (WIN_SAID[flat] || WIN_FOLDERS[flat])) return true;
+  return pickApp(t, WIN ? startMenuApps() : installedApps()) !== undefined;
+}
+
+let names: { at: number; list: string[] } | undefined;
+/** The apps on this computer by name, for the speech model's vocabulary and the brain's context ("Brave", "Notion").
+ *  Read at most once a minute; helpers, uninstallers and duplicates left out. */
+export function appNames(): string[] {
+  if (names && Date.now() - names.at < 60_000) return names.list;
+  let list: string[] = [];
+  try { list = [...(WIN ? startMenuApps() : process.platform === 'darwin' ? installedApps() : new Map()).keys()]; } catch { /* none */ }
+  list = [...new Set(list.map((n) => n.replace(/\s*\((?:x86|x64|64-bit|32-bit|user|preview)\)\s*/gi, ' ').trim())
+    .filter((n) => n && n.split(/\s+/).length <= 4 && !/setup|installer|updater|helper|readme|license|release notes|manual|support|feedback|debug|crash|safe mode|command line/i.test(n)))]
+    .sort((a, b) => a.length - b.length || a.localeCompare(b)).slice(0, 250);
+  names = { at: Date.now(), list };
+  return list;
+}
+
 /** Start Menu shortcuts, yours and everyone's: name -> path of the .lnk. Uninstallers and help files left out. */
 function startMenuApps(): Map<string, string> {
   const apps = new Map<string, string>();
@@ -566,7 +590,8 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     const history = new History();
     const granted = { n: 0 };
     let plan = '';
-    let model = STRONG, needShot = true, zoom: string | undefined, fails = 0, same = 0, last = '';
+    let model = STRONG, needShot = true, zoom: string | undefined, fails = 0, same = 0, last = '', escalated = false;
+    if (!claude) warmUp({ model, system: SYSTEM, tools: PLAIN_TOOLS, effort: 'low' });   // starts while it looks at the screen
     for (let step = 1; step <= MAX_STEPS; step++) {
       stepsTaken = step;
       const front = await act<{ app: string; elevated?: boolean }>('target');
@@ -603,7 +628,8 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       const ctx: Ctx = { scale, report, signal: ac.signal, task, app: front.app, history, elements, windows, granted, step };
       const did: Did[] = [];
       if (!claude) {   // Gemini or the local model: one reply, then its actions in order
-        const r = await complete({ model, system: SYSTEM, messages: [{ role: 'user', content: asParts(content) }], tools: PLAIN_TOOLS, maxTokens: 2048, signal: ac.signal });
+        // Low effort answers each step in ~1–2 s; once it has stalled and switched, it thinks harder.
+        const r = await complete({ model, system: SYSTEM, messages: [{ role: 'user', content: asParts(content) }], tools: PLAIN_TOOLS, maxTokens: 2048, effort: escalated ? 'medium' : 'low', signal: ac.signal });
         if (r.text) { const t = keepPlan(r.text); if (t) { notes.push(t); say('working', t); } }
         console.log(`[bob] hands step ${step} ${model}: ${r.calls.length} actions, ${needShot ? 'screenshot' : 'no screenshot'}, ${elements.length} elements`);
         if (!r.calls.length) return { state: 'done', notes };
@@ -640,7 +666,12 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       same = sig === last ? same + 1 : 0;
       last = sig;
       fails = did.some((d) => d.failed) ? fails + 1 : 0;
-      if ((fails >= 2 || same >= 2) && model !== STRONG) {
+      if ((fails >= 2 || same >= 2) && !claude && !escalated) {
+        escalated = true;   // the subscription path: same model, more thought, a fresh look
+        history.did(step, '(thinking harder)', 'thinking harder');
+        fails = same = 0;
+        needShot = true;
+      } else if ((fails >= 2 || same >= 2) && model !== STRONG) {
         model = STRONG;   // stalled: hand over, with a fresh look
         history.did(step, '(switched to a stronger model)', 'switched to a stronger model');
         fails = same = 0;

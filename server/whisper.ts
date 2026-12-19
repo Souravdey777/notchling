@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import { pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 
 const settings: { language?: string; whisper?: string } = JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8'));
-const SIZE = /^(tiny|base|small)$/.test(settings.whisper ?? '') ? settings.whisper! : 'base';
+const want = process.env.BOB_WHISPER_SIZE ?? settings.whisper ?? '';
+const SIZE = /^(tiny|base|small)$/.test(want) ? want : 'base';
+// With a vocabulary prompt (below) the base model spells your app names right; "small" hears better still, ~2.5x slower.
 const ENGLISH = (settings.language ?? 'en') === 'en';
 export const MODEL = `onnx-community/whisper-${SIZE}${ENGLISH ? '.en' : ''}`;
 
@@ -56,12 +58,33 @@ export function wavSamples(wav: Buffer): Float32Array {
   return out;
 }
 
-/** What was said in the WAV, as one line. Silence and noise markers ("[BLANK_AUDIO]", "(wind)") come back as ''. */
-export async function transcribeLocal(wav: Buffer): Promise<string> {
+const clean = (text: string) => text.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+
+type Tok = { encode(t: string, o?: object): number[]; decode(ids: number[], o?: object): string; model: { tokens_to_ids: Map<string, number> } };
+type Asr = AutomaticSpeechRecognitionPipeline & { processor: (s: Float32Array) => Promise<{ input_features: unknown }>; tokenizer: Tok;
+  model: { generate(o: object): Promise<{ tolist(): bigint[][] }> } };
+
+/** What was said in the WAV, as one line. Silence and noise markers ("[BLANK_AUDIO]", "(wind)") come back as ''.
+ *  prompt: words it should expect (your app names): Whisper's "previous text", which is how it is told how names are
+ *  spelled, so "open Brave" stops coming back as "open rave" or "open room". */
+export async function transcribeLocal(wav: Buffer, prompt = ''): Promise<string> {
   const samples = wavSamples(wav);
   if (samples.length < 16000 * 0.3) return '';
-  const run = await startWhisper();
+  const run = await startWhisper() as Asr;
+  if (prompt && ENGLISH && samples.length <= 16000 * 29) {   // one 30 s window: past that the pipeline chunks it
+    try {
+      const tok = run.tokenizer, id = (t: string) => tok.model.tokens_to_ids.get(t);
+      const [prev, sot, nots] = [id('<|startofprev|>'), id('<|startoftranscript|>'), id('<|notimestamps|>')];
+      if (prev !== undefined && sot !== undefined && nots !== undefined) {
+        const words = tok.encode(' ' + prompt.trim(), { add_special_tokens: false }).slice(-150);   // Whisper reads up to 223
+        const init = [prev, ...words, sot, nots];
+        const { input_features } = await run.processor(samples);
+        const out = await run.model.generate({ inputs: input_features, decoder_input_ids: init, max_new_tokens: 200 });
+        const ids = out.tolist()[0].map(Number).slice(init.length);
+        return clean(tok.decode(ids, { skip_special_tokens: true }));
+      }
+    } catch (e) { console.error('[bob] whisper with a prompt failed, listening without one:', e instanceof Error ? e.message : e); }
+  }
   const out = await run(samples, ENGLISH ? {} : { task: 'transcribe', ...(settings.language && settings.language !== 'auto' ? { language: settings.language } : {}) });
-  const text = (Array.isArray(out) ? out[0] : out).text ?? '';
-  return text.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  return clean((Array.isArray(out) ? out[0] : out).text ?? '');
 }

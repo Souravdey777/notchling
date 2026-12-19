@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
-import { ask, CliError, firstObject, isCli, SIGN_IN, toolPrompt, type Cli, type Piece } from './cli.ts';
+import { ask, CliError, firstObject, isCli, prewarm, SIGN_IN, toolPrompt, type Cli, type Effort, type Piece } from './cli.ts';
 
 export type Provider = 'claude' | 'gemini' | 'local' | Cli;
 type Models = { fast?: string; strong?: string };
@@ -32,9 +32,10 @@ export function setProvider(p: string) {
 export function models(): { fast: string; strong: string } {
   if (current === 'gemini') return { fast: cfg.gemini?.fast ?? 'gemini-flash-latest', strong: cfg.gemini?.strong ?? 'gemini-pro-latest' };
   // Local: the instruct build answers directly; the plain qwen3-vl thinks first (20–80 s for a sentence).
-  // A subscription CLI: '' leaves the choice to the CLI's own default.
+  // A subscription CLI: '' leaves the choice to the CLI's own default. Claude Code: Sonnet at low effort answers as
+  // fast as Haiku (~1 s) and is far better at working out what a misheard voice command meant.
   if (isCli(current)) {
-    const d = ({ 'claude-code': { fast: 'haiku', strong: 'sonnet' }, 'gemini-cli': { fast: 'flash', strong: 'pro' } } as Record<string, Models>)[current] ?? {};
+    const d = ({ 'claude-code': { fast: 'sonnet', strong: 'sonnet' }, 'gemini-cli': { fast: 'flash', strong: 'pro' } } as Record<string, Models>)[current] ?? {};
     const c = cfg[current] ?? {};
     const fast = c.fast ?? d.fast ?? '';
     return { fast, strong: c.strong ?? d.strong ?? fast };
@@ -74,7 +75,8 @@ export const asParts = (blocks: Anthropic.ContentBlockParam[]): Part[] => blocks
 });
 
 /** One chat completion from Gemini or the local model. json: reply as a JSON object. */
-export async function complete(req: { model?: string; system: string; messages: Msg[]; tools?: Tool[]; json?: boolean; maxTokens?: number; signal?: AbortSignal }): Promise<Reply> {
+/** effort: how long a subscription CLI thinks first (Claude Code; default low). */
+export async function complete(req: { model?: string; system: string; messages: Msg[]; tools?: Tool[]; json?: boolean; maxTokens?: number; effort?: Effort; signal?: AbortSignal }): Promise<Reply> {
   if (isCli(current)) return completeCli(current, req);
   const gemini = current === 'gemini';
   const base = gemini ? 'https://generativelanguage.googleapis.com/v1beta/openai/' : (process.env.BOB_LOCAL_URL ?? cfg.local?.url ?? 'http://localhost:11434/v1/');
@@ -115,6 +117,21 @@ export async function complete(req: { model?: string; system: string; messages: 
   return { text: (message.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim(), calls, message: { role: 'assistant', content: message.content, tool_calls: message.tool_calls } };
 }
 
+/** The system prompt a CLI gets: the caller's, then the tools as text. The same string every time for the same tools,
+ *  so a prewarmed process (warmUp) matches. */
+function cliSystem(req: { system: string; tools?: Tool[]; json?: boolean }): string {
+  const tools = req.tools?.length ? req.tools : undefined;
+  return [req.system, tools && toolPrompt(tools.map((t) => t.function)), !tools && req.json && 'Reply with only one JSON object, no code fence.']
+    .filter(Boolean).join('\n\n');
+}
+
+/** Through Claude Code: start the process for this kind of answer now, so the next one is ~1 s faster. slot: keep one
+ *  ready for it from now on. Nothing is sent and nothing is used from your plan until a real answer is asked for. */
+export function warmUp(req: { model?: string; system: string; tools?: Tool[]; json?: boolean; effort?: Effort }, slot?: string) {
+  if (current !== 'claude-code') return;
+  prewarm({ model: req.model || models().fast || undefined, system: cliSystem(req), effort: req.effort ?? 'low' }, slot);
+}
+
 /** The same turn through a subscription CLI: the conversation as one prompt, tools as a JSON reply. */
 async function completeCli(cli: Cli, req: Parameters<typeof complete>[0]): Promise<Reply> {
   const pieces: Piece[] = [];
@@ -136,15 +153,14 @@ async function completeCli(cli: Cli, req: Parameters<typeof complete>[0]): Promi
     if (label) add(`\n</${m.role}>\n`);
   }
   const tools = req.tools?.length ? req.tools : undefined;
-  const system = [req.system, tools && toolPrompt(tools.map((t) => t.function)), !tools && req.json && 'Reply with only one JSON object, no code fence.']
-    .filter(Boolean).join('\n\n');
+  const system = cliSystem(req);
   let reply: string;
   try {
-    reply = await ask(cli, { model: req.model || models().fast || undefined, system, pieces, signal: req.signal });
+    reply = await ask(cli, { model: req.model || models().fast || undefined, system, pieces, effort: req.effort ?? 'low', signal: req.signal });
   } catch (e) {
     if (req.signal?.aborted || !(e instanceof CliError)) throw e;
     console.error(`[bob] ${NAME[cli]} failed:`, e.message);
-    if (e.kind === 'missing') throw new LLMError(`I can't find ${NAME[cli]} on this Mac. Install it, or pick another brain in my menu.`);
+    if (e.kind === 'missing') throw new LLMError(`I can't find ${NAME[cli]} on this ${process.platform === 'darwin' ? 'Mac' : 'computer'}. Install it, or pick another brain in my menu.`);
     if (e.kind === 'signin') throw new LLMError(`Sign in to ${NAME[cli]} first: run "${SIGN_IN[cli]}" once in a terminal.`);
     if (e.kind === 'limit') throw new LLMError(`Your ${NAME[cli]} plan has hit its usage limit. Try me later, or pick another brain.`);
     throw new LLMError(`Something broke in ${NAME[cli]}. The server log has details.`);

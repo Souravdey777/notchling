@@ -44,7 +44,8 @@ export type Piece = { text: string } | { image: string; mediaType: string };
 export interface Call { cmd: string; args: string[]; stdin?: string; outFile?: string }
 
 /** The command line for one answer. dir: an empty folder of Bob's, for pictures and the reply file. */
-export function buildCall(cli: Cli, req: { model?: string; system: string; pieces: Piece[]; dir: string }): Call {
+export type Effort = 'low' | 'medium' | 'high';
+export function buildCall(cli: Cli, req: { model?: string; system: string; pieces: Piece[]; dir: string; effort?: Effort }): Call {
   const files: string[] = [];
   let text = '';
   for (const p of req.pieces) {
@@ -67,7 +68,8 @@ export function buildCall(cli: Cli, req: { model?: string; system: string; piece
       fs.writeFileSync(systemFile, req.system);
       return {
         cmd: claudeExe(),
-        args: ['-p', ...model, '--system-prompt-file', systemFile, '--tools', '', '--settings', '{"disableAllHooks":true}', '--strict-mcp-config',
+        // --effort: how long it thinks first. Low answers a short request in ~1 s instead of ~3 s.
+        args: ['-p', ...model, ...(req.effort ? ['--effort', req.effort] : []), '--system-prompt-file', systemFile, '--tools', '', '--settings', '{"disableAllHooks":true}', '--strict-mcp-config',
           '--disable-slash-commands', '--no-session-persistence', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
         stdin: JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n',
       };
@@ -138,11 +140,16 @@ function start(cmd: string, args: string[], dir: string, env: NodeJS.ProcessEnv)
   return { child, dir, done, cmd };
 }
 
-// Speed: Claude Code takes ~3 s to start, more than many answers take. Each answer leaves the next process for
-// the same model and system prompt already started, waiting on stdin, so a hands task's next step skips that.
-// Still one process per answer: nothing carries over between them. Two at most, each gone after 90 s unused.
+// Speed: Claude Code takes 1–3 s to start, more than many answers take. Each answer leaves the next process for
+// the same model, effort and system prompt already started, waiting on stdin, so a hands task's next step skips
+// that. Still one process per answer: nothing carries over between them. Three at most, each gone after 90 s
+// unused, except the chat one (prewarm with keep), which is always ready: ~100 MB, and no usage until asked.
 const WARM = process.env.BOB_WARM !== '0' && !process.env.VITEST;
+type WarmReq = { model?: string; system: string; effort?: Effort };
 const warm = new Map<string, { s: Started; timer: NodeJS.Timeout }>();
+const slots = new Map<string, string>();   // a kept kind of answer ("chat") -> its key
+const kept = { has: (key: string) => [...slots.values()].includes(key) };
+const keyOf = (req: WarmReq) => `${req.model ?? ''}\0${req.effort ?? ''}\0${req.system}`;
 const drop = (key: string) => {
   const w = warm.get(key);
   if (!w) return;
@@ -157,19 +164,32 @@ const claudeEnv = () => {
   delete env.ANTHROPIC_API_KEY; delete env.CLAUDECODE;   // CLAUDECODE: Bob may start from inside a session
   return env;
 };
-function prestart(req: { model?: string; system: string }) {
+function prestart(req: WarmReq) {
   if (!WARM) return;
-  const key = `${req.model ?? ''}\0${req.system}`;
+  const key = keyOf(req);
   if (warm.get(key)?.s.child.exitCode === null) return;
   drop(key);
-  while (warm.size >= 2) drop(warm.keys().next().value!);
+  while (warm.size >= 3) drop([...warm.keys()].find((k) => !kept.has(k)) ?? warm.keys().next().value!);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-cli-'));
   const call = buildCall('claude-code', { ...req, pieces: [], dir });
   const s = start(call.cmd, call.args, dir, claudeEnv());
-  warm.set(key, { s, timer: setTimeout(() => drop(key), 90_000) });
+  // A kept one is renewed every 10 minutes, so a sign-in refresh or an update to claude.exe is picked up.
+  const timer = setTimeout(() => { drop(key); if (kept.has(key)) prestart(req); }, kept.has(key) ? 10 * 60_000 : 90_000);
+  timer.unref();
+  warm.set(key, { s, timer });
 }
-function takeWarm(req: { model?: string; system: string }): Started | undefined {
-  const key = `${req.model ?? ''}\0${req.system}`;
+/** Starts Claude Code for this kind of answer now, so the first one doesn't wait for it. slot: keep one ready for
+ *  it from now on ("chat"); a new prompt for the same slot (an app installed, soul.md edited) replaces the old one. */
+export function prewarm(req: WarmReq, slot?: string) {
+  if (slot) {
+    const old = slots.get(slot), key = keyOf(req);
+    slots.set(slot, key);
+    if (old && old !== key && !kept.has(old)) drop(old);
+  }
+  prestart(req);
+}
+function takeWarm(req: WarmReq): Started | undefined {
+  const key = keyOf(req);
   const w = warm.get(key);
   if (!w) return;
   warm.delete(key);
@@ -179,7 +199,7 @@ function takeWarm(req: { model?: string; system: string }): Started | undefined 
 }
 
 /** One answer from the CLI, as text. Throws CliError. */
-export async function ask(cli: Cli, req: { model?: string; system: string; pieces: Piece[]; signal?: AbortSignal; timeoutMs?: number }): Promise<string> {
+export async function ask(cli: Cli, req: { model?: string; system: string; pieces: Piece[]; effort?: Effort; signal?: AbortSignal; timeoutMs?: number }): Promise<string> {
   let started = cli === 'claude-code' ? takeWarm(req) : undefined;
   const dir = started?.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'bob-cli-'));
   try {

@@ -157,6 +157,21 @@ const ACTIONS = {
   brain: (id) => { prefs.provider = id; save(); sendProvider(); },
   keys: () => { const env = path.join(BOB_HOME, '.env'); fs.mkdirSync(BOB_HOME, { recursive: true }); if (!fs.existsSync(env)) fs.writeFileSync(env, '# ANTHROPIC_API_KEY=\n# GEMINI_API_KEY=\n'); shell.openPath(env); },
   allow,
+  // Meetings from Google Calendar (or Outlook, iCloud): its private iCal address, one per line in ~/.bob/calendars.txt.
+  calendar: () => {
+    const file = path.join(BOB_HOME, 'calendars.txt');
+    fs.mkdirSync(BOB_HOME, { recursive: true });
+    if (!fs.existsSync(file)) fs.writeFileSync(file, [
+      '# Bob reminds you before meetings in these calendars. Paste one address per line, then save. (Or paste it into Bob\'s chat.)',
+      '#',
+      '# Google Calendar: Settings > (your calendar, left) > Integrate calendar > "Secret address in iCal format".',
+      '# Outlook.com / Microsoft 365: Settings > Calendar > Shared calendars > Publish a calendar > ICS link.',
+      '# The address works like a password: it only lives in this file on this computer.',
+      '',
+    ].join(process.platform === 'win32' ? '\r\n' : '\n'));
+    shell.openPath(file);
+    shell.openExternal('https://calendar.google.com/calendar/r/settings');
+  },
   elevate: () => post('elevate', {}).catch(() => {}),
   dance: () => post('event', { hook_event_name: 'BobDance' }).catch(() => {}),
   open: (url) => shell.openExternal(url),
