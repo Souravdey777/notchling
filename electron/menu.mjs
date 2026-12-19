@@ -8,11 +8,21 @@ export const BRAINS = [
   ['gemini', 'Gemini', 'GEMINI_API_KEY in ~/.bob/.env'],
   ['local', 'This Mac (private)', 'Ollama or LM Studio running'],
 ];
+/** The panel's widgets (web/panel.ts), in the order they show. */
+export const WIDGETS = [
+  ['sessions', 'Claude Code sessions'],
+  ['bob', 'Bob (talk, and what he held back)'],
+  ['music', 'Media'],
+  ['calendar', 'Calendar'],
+  ['apps', 'Apps and browser tabs'],
+];
+/** On until you choose: the first four. Apps reads your browser's tabs, so it waits to be ticked. */
+export const DEFAULT_WIDGETS = ['music', 'calendar', 'sessions', 'bob'];
 const mins = (ms) => Math.max(1, Math.round(ms / 60_000));
 
 /**
  * s: { version, update?: {version, headline}, listening, micMuted, micFixed (no level to mute), visible, track?: {name, artist, playing},
- *      focusEnds (0 = off), prefs: {sessions, meetings, music, water, bed, health, muted, speak, awake, provider},
+ *      focusEnds (0 = off), prefs: {sessions, meetings, music, water, bed, health, muted, speak, awake, provider, widgets: string[], cols: 1-4},
  *      perms: {microphone, accessibility, screen, camera} (true, false, or undefined = unknown) }
  * a: the actions, by name (see main.mjs).
  */
@@ -27,6 +37,9 @@ export function menuItems(s, a, now = Date.now()) {
     click: allow,
   });
   const brain = BRAINS.find(([id]) => id === p.provider) ?? BRAINS[0];
+  const usable = (Array.isArray(p.widgets) ? p.widgets : DEFAULT_WIDGETS).filter((id) => WIDGETS.some(([w]) => w === id));
+  const shown = usable.length ? usable : DEFAULT_WIDGETS, cols = p.cols ?? 4, home = p.home ?? 'now';   // nothing usable saved: the defaults, as the panel shows
+  const nameOf = (id) => WIDGETS.find(([w]) => w === id)?.[1] ?? id;
   return [
     ...(s.update ? [{ label: `Update to v${s.update.version}`, sublabel: s.update.headline || 'Click to download', click: a.update }, { type: 'separator' }] : []),
 
@@ -36,7 +49,8 @@ export function menuItems(s, a, now = Date.now()) {
     { label: 'What can Bob do?', submenu: ASK.map((t) => ({ label: `"${t}"`, click: () => a.ask(t) })) },
     { type: 'separator' },
 
-    ...(s.track ? [{ label: `${s.track.name} · ${s.track.artist}`, submenu: [
+    ...(s.track?.web && !s.track.web.controls ? [{ label: `${s.track.name} · ${s.track.web.site} in ${s.track.web.browserName}`, enabled: false }] : []),
+    ...(s.track && !(s.track.web && !s.track.web.controls) ? [{ label: `${s.track.name} · ${s.track.artist}`, submenu: [
       { label: s.track.playing ? 'Pause' : 'Play', click: () => a.music('playpause') },
       { label: 'Next', click: () => a.music('next') },
       { label: 'Previous', click: () => a.music('previous') },
@@ -54,6 +68,25 @@ export function menuItems(s, a, now = Date.now()) {
       tick('AI coding sessions', 'sessions', 'Claude Code, Codex, Cursor, OpenCode, Copilot'),
       tick('Meetings', 'meetings', 'With a camera check before calls'),
       tick("What's playing", 'music'),
+      tick('Videos and music in browser tabs', 'webmedia', 'Play/pause too: Chrome › View › Developer › Allow JavaScript from Apple Events'),
+      tick('Calls', 'calls', 'Zoom, Meet, Teams, FaceTime, WhatsApp… with a timer and mute'),
+      tick('Pause music during calls', 'callpause', 'And play it again after'),
+    ] },
+    { label: 'Panel', sublabel: `${shown.length} widget${shown.length === 1 ? '' : 's'} · ${Math.min(cols, shown.length)} side by side`, submenu: [
+      { label: 'Show when you hover the notch', enabled: false },
+      ...WIDGETS.map(([id, label]) => ({
+        label, type: 'checkbox', checked: shown.includes(id),
+        enabled: !(shown.length === 1 && shown.includes(id)),   // at least one stays
+        click: () => a.widget(id),
+      })),
+      { label: `First: ${nameOf(shown[0])}`, submenu: shown.map((id, i) => ({ label: nameOf(id), type: 'radio', checked: i === 0, click: () => a.first(id) })) },
+      { type: 'separator' },
+      { label: 'Side by side', enabled: false },
+      ...[1, 2, 3, 4].map((n) => ({ label: n === 1 ? '1 column' : `${n} columns`, type: 'radio', checked: cols === n, click: () => a.columns(n) })),
+      { type: 'separator' },
+      { label: 'Opens on', enabled: false },
+      ...[['now', "What you're doing", 'The song playing and the app you\'re in (needs Apps on for the app)'], ['smart', 'What needs you', 'Claude Code when a session needs you, else the song playing'], ['first', 'The first page'], ['last', 'Where I left off']]
+        .map(([id, label, sublabel]) => ({ label, sublabel, type: 'radio', checked: home === id, click: () => a.home(id) })),
     ] },
     { label: 'Nudges and alerts', submenu: [
       tick('Battery, memory and disk warnings', 'health'),

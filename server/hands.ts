@@ -92,6 +92,20 @@ export async function act<T = Record<string, unknown>>(op: string, args: Record<
 
 interface Info { width: number; height: number; accessibility: boolean; screen: boolean }
 
+let trusted: { ok: boolean; at: number } | undefined;
+/** Can Bob press the Mac's media keys (Accessibility)? Asked at most once a minute; never prompts. */
+export async function canPressMediaKeys() {
+  if (process.platform !== 'darwin') return false;
+  if (trusted && Date.now() - trusted.at < 60_000) return trusted.ok;
+  try { trusted = { ok: (await act<Info>('info')).accessibility, at: Date.now() }; } catch { trusted = { ok: false, at: Date.now() }; }
+  return trusted.ok;
+}
+/** Press a media key: what's playing (Spotify, a browser tab...) gets it, as if you'd pressed it. */
+export async function mediaKey(key: 'playpause' | 'next' | 'previous') {
+  if (!(await canPressMediaKeys())) return false;
+  try { await act('media', { key }); return true; } catch { return false; }
+}
+
 /** The main display, or a region of it in points, as a JPEG at most SHOT px on its long edge. */
 export async function screenshot(region?: number[]): Promise<string> {
   const file = path.join(os.tmpdir(), `bob-shot-${process.pid}-${++seq}.jpg`);

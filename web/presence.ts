@@ -10,6 +10,12 @@ const DONE_FOR = 10 * 60;  // s a finished session keeps its tile once you've op
 const UNSEEN_FOR = 24 * 3600;   // ...and until you do, up to a day
 const QUIET_FOR = 30 * 60; // s without events before a session's tile goes
 
+/** One session in the panel's Claude Code widget. */
+export interface SessionRow {
+  id: string; title: string; status: string; color: string; open: () => void;
+  kind: 'approval' | 'waiting' | 'task' | 'pr' | 'fail' | 'build' | 'done' | 'failed' | 'working';
+}
+
 interface Session {
   project?: string; title?: string; activity: string; since: number; last: number; state?: string;
   badge?: NonNullable<BuddyEvent['badge']>;                     // a PR it opened, its tests or build failing
@@ -30,6 +36,7 @@ const ICON = {
   update: 'M8 2v8.5M4.5 7L8 10.5 11.5 7M3 13.5h10',
   playing: 'M5 2.5l8 5.5-8 5.5z',
   paused: 'M5.5 3v10M10.5 3v10',
+  call: 'M5.2 2.5 3 3.4c-.6 2.9 1.6 6.8 4.4 8.9l1.6.9 2.2-1.6-1.8-2-1.5.8c-1-.7-2-1.9-2.4-3.1l1.2-1.1-.9-2.5z',
 };
 const SVG = 'http://www.w3.org/2000/svg';
 function icon(d: string) {
@@ -66,6 +73,9 @@ export class Presence {
   set autoHide(on: boolean) { this.auto = on; if (on && this.showing) this.show(); }   // the 5 s start over, so they do go
   /** Tray › Show Claude Code sessions. Off: only his own hands' tile and questions show. */
   sessionsOn = true;
+  /** Off when the panel (web/panel.ts) shows sessions and cards instead of the tiles under the island. */
+  tilesOn = true;
+
 
   constructor(
     private readonly target: HTMLElement,      // click: open the terminal that needs you
@@ -182,19 +192,43 @@ export class Presence {
   }
 
   /** Hover: one black square per live session, under the island; the one waiting for you first. Click: its thread in Claude. */
+  /** Sessions worth showing now, newest first: real sessions (a project folder) and his hands. Dance, the demo and the timer carry no project. */
+  private live(now: number) {
+    return [...this.sessions.entries()].reverse().filter(([id, s]) => (id === 'hands' || (this.sessionsOn && s.project)) &&
+      now - s.last < (s.unseen ? UNSEEN_FOR : s.state === 'done' || s.state === 'failed' ? DONE_FOR : QUIET_FOR));
+  }
+  /** Needs you → failed → PR ready → working → done; newest first within each (the sort is stable). */
+  private rank = ([id, s]: [string, Session]) => id === this.waiting ? 0 : s.badge && s.badge.kind !== 'pr' ? 1 : s.badge?.kind === 'pr' ? 2
+    : s.state === 'done' || s.state === 'idle' || s.state === 'failed' ? 5 : 3;
+
+  /** For the panel's Claude Code widget: one row per session, the one that needs you first. */
+  sessionRows(): SessionRow[] {
+    const now = clock();
+    return this.live(now).sort((a, b) => this.rank(a) - this.rank(b)).map(([id, s]) => {
+      const d = this.describe(id, s, now);
+      return { id, kind: d.kind, title: d.title, status: d.status, color: this.color(s.project ?? id), open: d.click };
+    });
+  }
+  /** Meetings, the focus timer and the update: the cards you haven't put away. */
+  cardList(): Card[] { return [...this.cards.values()].filter((c) => !this.dismissed.has(c.id)); }
+  /** Put a card away (the panel's ×): the "held back" list once read goes for good, others until news about them. */
+  dismiss(id: string) {
+    const c = this.cards.get(id);
+    if (c?.kind === 'focus' && !c.at) this.cards.delete(id); else this.dismissed.add(id);
+  }
+  /** The song in the player (playing or paused), whether or not its tile was put away. */
+  get music(): Card | undefined { return this.cards.get('music'); }
+
   private render() {
     this.target.style.cursor = this.active() ? 'pointer' : '';
     const now = (this.renderedAt = clock());
-    // Only real sessions (a project folder) and his hands: Dance, the demo and the timer carry no project.
-    const live = [...this.sessions.entries()].reverse().filter(([id, s]) => (id === 'hands' || (this.sessionsOn && s.project)) &&
-      now - s.last < (s.unseen ? UNSEEN_FOR : s.state === 'done' || s.state === 'failed' ? DONE_FOR : QUIET_FOR));
+    const live = this.live(now);
     const ms = now * 1000, MIN = 60_000;
     // A meeting counts from 5 min before until 10 min after it starts; then it's gone.
     for (const c of this.cards.values()) if (c.kind === 'meeting' && ms >= (c.at ?? 0) + 10 * MIN) { this.cards.delete(c.id); this.dismissed.delete(c.id); }
+    if (!this.tilesOn) { this.card.hidden = true; return; }
     const cards = [...this.cards.values()].filter((c) => !this.dismissed.has(c.id));
-    // Needs you → a meeting about to start → failed → PR ready → working → coming up → done; newest first within each.
-    const rank = ([id, s]: [string, Session]) => id === this.waiting ? 0 : s.badge && s.badge.kind !== 'pr' ? 1 : s.badge?.kind === 'pr' ? 2
-      : s.state === 'done' || s.state === 'idle' || s.state === 'failed' ? 5 : 3;
+    const rank = this.rank;
     const cardRank = (c: Card) => c.kind === 'meeting' ? ((c.at ?? 0) - ms < 2 * MIN ? 0.5 : 4) : c.kind === 'update' ? 4.5 : c.kind === 'music' ? 5.5 : 6;
     type Tile = { rank: number; make: (i: number) => HTMLButtonElement };
     const tiles: Tile[] = [
@@ -275,27 +309,34 @@ export class Presence {
     return tile;
   }
 
-  private sessionTile(id: string, s: Session, now: number, i: number) {
+  /** What a session's tile or panel row says, and what clicking it does. */
+  private describe(id: string, s: Session, now: number) {
     const mins = Math.max(0, Math.round((now - s.since) / 60));
     const waiting = id === this.waiting, done = s.state === 'done' || s.state === 'idle';
     const hands = id === 'hands';
     // His hands, finished: the "last task" tile, named by the app it ended in; click brings that app forward.
     const task = hands && !waiting && (done || s.state === 'failed') && !!s.project;
-    const kind = waiting ? (s.confirm ? 'approval' : 'waiting') : task ? 'task' : s.badge?.kind ?? (done ? 'done' : 'working');
-    const mark = { approval: ICON.shield, waiting: ICON.ask, pr: ICON.pr, fail: ICON.fail, build: ICON.build, task: ICON.task }[kind as string]
-      ?? this.color(s.project ?? id);   // one colour per project, the same in every session of it
+    const kind: SessionRow['kind'] = waiting ? (s.confirm ? 'approval' : 'waiting') : task ? 'task' : s.badge?.kind ?? (done ? 'done' : s.state === 'failed' ? 'failed' : 'working');
     const seen = (t: string) => (s.unseen ? `${t} · not seen` : t);
     const status = kind === 'approval' ? 'Allow / Cancel' : waiting ? 'Needs you' : task ? s.activity : s.badge ? s.badge.text
       : done ? seen('Done') : s.state === 'failed' ? seen('Stopped') : `Working${mins ? ` · ${mins}m` : ''}`;
     const title = hands ? (task ? s.project! : 'On your Mac') : s.title ?? s.project!;
-    const tile = this.tile(kind, i, mark, title, status, !hands && s.title ? s.project : '',
-      [s.title, s.project, s.activity].filter(Boolean).join(' · '));
-    tile.onclick = () => {
+    const click = () => {
       s.unseen = false; this.save();
       if (task) fetch('/focus', { method: 'POST', body: JSON.stringify({ app: s.project }) }).catch(() => {});
       else this.open(id, true, kind === 'pr' ? s.badge?.url : undefined);
       this.render();
     };
+    return { kind, status, title, task, waiting, hands, click };
+  }
+
+  private sessionTile(id: string, s: Session, now: number, i: number) {
+    const { kind, status, title, waiting, hands, click } = this.describe(id, s, now);
+    const mark = { approval: ICON.shield, waiting: ICON.ask, pr: ICON.pr, fail: ICON.fail, build: ICON.build, task: ICON.task }[kind as string]
+      ?? this.color(s.project ?? id);   // one colour per project, the same in every session of it
+    const tile = this.tile(kind === 'failed' ? 'working' : kind, i, mark, title, status, !hands && s.title ? s.project : '',
+      [s.title, s.project, s.activity].filter(Boolean).join(' · '));
+    tile.onclick = click;
     // A question still waiting keeps its tile: putting it away wouldn't answer it.
     return waiting ? tile : this.closable(tile, () => { this.sessions.delete(id); if (this.latest === id) this.latest = undefined; this.save(); });
   }

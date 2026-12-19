@@ -115,7 +115,7 @@ The server also watches a few things on your Mac (`server/ambient.ts`, all local
 | battery ≤ 10% and discharging | battery 9% |
 | CPU load above 90% of your cores | |
 | tray **Focus timer** on: 25 min, then 5 off | focus · 25 min / break · 5 min |
-| Spotify or Apple Music playing | ♪ track — artist |
+| Spotify, Apple Music or a browser tab playing | no bubble: the cover beside the notch, the time left on the right |
 | a timed calendar event starts within 5 min | Standup in 5 |
 | every 45 active minutes | water break |
 | midnight to 5am, every 20 min | it's 1am… bed? |
@@ -166,6 +166,16 @@ Ask him to do something ("open my calendar and move standup to 3", "what's on my
 ## The island
 
 Bob lives in a black island around the notch (or a small pill at the top of the screen on Macs without one), on every desktop, with no Dock icon. Clicks pass through everywhere except the island. Hover it for the cards; click a card to land on that session, PR, meeting link or app. A card stays until you dismiss it with its **×**; a PR's card clears itself once `gh pr merge` runs in any session.
+
+### The panel
+
+Hover the island and it opens into a panel of widgets you pick in the menu bar (**Panel**): **Media**, **Calendar**, **Claude Code sessions**, **Bob** (talk, type, what focus held back) and **Apps and browser tabs**, 1 to 4 side by side. More widgets than fit go on pages: swipe with two fingers, the dots show where you are. It opens on **What you're doing** by default: the call you're on, what's playing and the app you're in, with that app's icon and name in the top bar.
+
+- **Media**: whatever is playing, in Spotify, Apple Music or a browser (YouTube, Netflix, SoundCloud... in Safari, Chrome, Firefox, Brave, Edge, Arc, Vivaldi, Opera). Bob hears which app is sending sound out (Core Audio, no permission), so the browser you just pressed play in wins. Cover, title, progress and seek, play/pause/next, volume; click the cover to open the player or the tab. For a tab he can't look into, play/pause goes as the Mac's media keys (needs Accessibility). A tab's player, its time and its cover need the browser's **Allow JavaScript from Apple Events** (Chrome: View › Developer; Safari: Develop). Untick **Videos and music in browser tabs** to keep him out of your browsers.
+- **Calls**: Zoom, FaceTime and iPhone calls, WhatsApp, Teams, Slack, Discord, Webex, Skype, and Google Meet or Teams in a browser. Bob asks Core Audio which apps are using the microphone (macOS 14.2+, nothing recorded); apps with voice notes count after 8 s. The island shows the app and a green timer; the panel a call card with mute, volume, pause music, a camera check, copy link and leave. Music pauses for the call and plays on after (**Pause music during calls**).
+- **Apps and browser tabs**: recent apps (magnified like the Dock as you hover), the front browser's tabs with switch and close, and every running app under **+N**.
+
+Collapsed, the island is the notch's height: on the left the call app, a message or the cover; on the right the music's time left or the call's timer.
 
 The right side of the notch keeps what lasts, in this order: **Dictating** with a running time while you hold fn, a meeting starting now or soon, the focus timer, then the song that's playing. A new message takes that spot for 4 s and then gives it back. Text too long for the space scrolls. The tray menu has **Listen hands-free**, **Type to me**, **Focus timer**, **Speak replies**, **Show Claude Code sessions** (their tiles and questions; off leaves only his own), **Mute** (on by default), **Dance!**, **Show/Hide** and **Quit**.
 

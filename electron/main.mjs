@@ -2,7 +2,7 @@
 // (the island), a tray menu, and the same menu on right-click.
 import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, systemPreferences } from 'electron';
 import { execFile, spawn } from 'node:child_process';
-import { menuItems } from './menu.mjs';
+import { DEFAULT_WIDGETS, menuItems, WIDGETS } from './menu.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,14 +14,14 @@ const URL = `http://127.0.0.1:${PORT}/`;
 if (PORT !== '4848') app.setPath('userData', `${app.getPath('userData')}-${PORT}`);
 // The island lives at the top centre of the main screen, over the menu bar and the notch. The window is
 // big enough for the island fully open; everything outside the island is click-through (see 'hover').
-const WIN = { width: 460, height: 760 };   // tall enough for a long reply plus two rows of cards; click-through outside them
+const WIN = { width: 1120, height: 760 };   // wide enough for the panel's 4 columns, tall enough for a long reply; click-through outside them
 const stateFile = path.join(app.getPath('userData'), 'window.json');
 
 // demo: the tray's old Demo mode tick, dropped so it isn't saved back forever.
 const load = () => { try { const { demo: _, ...saved } = JSON.parse(fs.readFileSync(stateFile, 'utf8')); return saved; } catch { return {}; } };
 // The ticks the server needs (Show under the notch, Nudges and alerts, Keep Mac awake): all on by default.
-const SERVER_PREFS = ['meetings', 'music', 'water', 'bed', 'health', 'awake'];
-const prefs = { muted: true, speak: false, sessions: true, provider: 'claude', ...Object.fromEntries(SERVER_PREFS.map((k) => [k, true])), ...load() };
+const SERVER_PREFS = ['meetings', 'music', 'webmedia', 'calls', 'callpause', 'water', 'bed', 'health', 'awake'];
+const prefs = { muted: true, speak: false, sessions: true, provider: 'claude', widgets: DEFAULT_WIDGETS, cols: 4, home: 'now', ...Object.fromEntries(SERVER_PREFS.map((k) => [k, true])), ...load() };   // browser media on too: the Media widget shows what's playing anywhere (macOS asks once to let Bob see each browser)
 const save = () => fs.writeFileSync(stateFile, JSON.stringify(prefs));
 const BOB_HOME = process.env.BOB_HOME ?? path.join(os.homedir(), '.bob');
 const post = (route, body) => fetch(`${URL}${route}`, { method: 'POST', body: JSON.stringify(body) });
@@ -60,12 +60,12 @@ function applyPrefs() {
   win.setIgnoreMouseEvents(true, { forward: true });   // the page turns it off while the pointer is on the island
   // The page loads the model asynchronously; bob.shell() runs once it's ready.
   win.webContents.executeJavaScript(
-    `(window.bobShell = ${JSON.stringify({ muted: prefs.muted, speak: prefs.speak, sessions: prefs.sessions })}, window.bob?.shell?.())`,
+    `(window.bobShell = ${JSON.stringify({ muted: prefs.muted, speak: prefs.speak, sessions: prefs.sessions, widgets: prefs.widgets, cols: prefs.cols, home: prefs.home })}, window.bob?.shell?.())`,
   ).catch(() => {});
 }
 /** The server's half of the ticks (it may still be starting, so retry a few times). */
 function sendSettings(tries = 20) {
-  post('settings', Object.fromEntries(SERVER_PREFS.map((k) => [k, prefs[k]])))
+  post('settings', { ...Object.fromEntries(SERVER_PREFS.map((k) => [k, prefs[k]])), apps: knownWidgets().includes('apps') })
     .catch(() => { if (tries > 0) setTimeout(() => sendSettings(tries - 1), 1000); });
 }
 
@@ -75,6 +75,19 @@ function sendProvider(tries = 20) {
     .catch(() => { if (tries > 0) setTimeout(() => sendProvider(tries - 1), 1000); });
 }
 function toggle(key) { prefs[key] = !prefs[key]; save(); applyPrefs(); if (SERVER_PREFS.includes(key)) sendSettings(); }
+/** Menu bar › Panel: a widget on or off (never the last one), in your order; which comes first; how many side by side; where it opens. */
+const knownWidgets = () => {
+  const known = (Array.isArray(prefs.widgets) ? prefs.widgets : DEFAULT_WIDGETS).filter((w) => WIDGETS.some(([x]) => x === w));
+  return known.length ? known : [...DEFAULT_WIDGETS];
+};
+function widget(id) {   // your order is kept: one turned on goes last
+  const list = knownWidgets();
+  prefs.widgets = list.includes(id) ? (list.length > 1 ? list.filter((w) => w !== id) : list) : [...list, id];
+  save(); applyPrefs(); sendSettings();   // the server follows the front app only while Apps is on
+}
+function first(id) { prefs.widgets = [id, ...knownWidgets().filter((w) => w !== id)]; save(); applyPrefs(); }
+function columns(n) { prefs.cols = n; save(); applyPrefs(); }
+function home(how) { prefs.home = how; save(); applyPrefs(); }
 
 /** ⇧⌘Space: hands-free listening on/off (web/main.ts). Tray: the same, or type instead. */
 const TALK = 'CommandOrControl+Shift+Space';
@@ -153,6 +166,10 @@ const ACTIONS = {
   mic: toggleMic,
   focus: (on) => post('pomodoro', { on }).catch(() => {}),
   toggle,
+  widget,
+  first,
+  columns,
+  home,
   brain: (id) => { prefs.provider = id; save(); sendProvider(); },
   keys: () => { const env = path.join(BOB_HOME, '.env'); fs.mkdirSync(BOB_HOME, { recursive: true }); if (!fs.existsSync(env)) fs.writeFileSync(env, '# ANTHROPIC_API_KEY=\n# GEMINI_API_KEY=\n'); shell.openPath(env); },
   allow,

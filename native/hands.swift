@@ -527,6 +527,14 @@ func handle(_ cmd: [String: Any], reply: @escaping ([String: Any]) -> Void) thro
       })
       reply([:])
     }
+  case "media":   // the Mac's own media keys (play/pause, next, previous): reach whatever is playing, a browser included
+    let code: Int = ["playpause": 16, "next": 17, "previous": 18][cmd["key"] as? String ?? ""] ?? 16
+    for down in [true, false] {
+      let data1 = (code << 16) | ((down ? 0xa : 0xb) << 8)
+      NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: down ? 0xa00 : 0xb00),
+                         timestamp: 0, windowNumber: 0, context: nil, subtype: 8, data1: data1, data2: -1)?.cgEvent?.post(tap: .cghidEventTap)
+    }
+    reply(["accessibility": AXIsProcessTrusted()])
   case "key":
     try press(cmd["text"] as? String ?? "", repeats: cmd["repeat"] as? Int ?? 1)
     reply([:])

@@ -9,6 +9,7 @@ M=node_modules/@huggingface/transformers/.cache/onnx-community/Kokoro-82M-v1.0-O
 [ -f "$M" ] || node -e "import('./server/kokoro.ts').then(async (k) => { k.startKokoro(); while (!k.kokoroReady()) await new Promise((r) => setTimeout(r, 500)); process.exit(0) })" || true   # onnxruntime may crash on exit
 [ -f "$M" ] || { echo "couldn't fetch Bob's voice model"; exit 1; }
 mkdir -p native/.build && swiftc -O native/hands.swift -o native/.build/bob-hands   # ship the helper built
+swiftc -O native/micwatch.swift -o native/.build/bob-micwatch   # and the call detector's mic watcher
 npx --yes @electron/packager . "Bob the Notchling" --platform=darwin --arch=arm64 --out=dist --overwrite \
   --icon=assets/icon/bob.icns --app-bundle-id=com.notchling.bob --app-category-type=public.app-category.productivity \
   --extend-info=scripts/Info.extra.plist --no-prune --no-asar \
@@ -30,7 +31,7 @@ ID=$(security find-identity -p codesigning | grep -q '"Bob the Notchling Local"'
 OPTS=""
 if [ -n "$BOB_SIGN_IDENTITY" ]; then ID=$BOB_SIGN_IDENTITY; OPTS="--options runtime --timestamp --entitlements scripts/entitlements.plist"; fi
 # --deep skips Resources: sign the helper and every native addon/library there first, then the app.
-find "$APP/Contents/Resources/app" -type f \( -name '*.node' -o -name '*.dylib' -o -path '*/native/.build/bob-hands' \) \
+find "$APP/Contents/Resources/app" -type f \( -name '*.node' -o -name '*.dylib' -o -path '*/native/.build/bob-hands' -o -path '*/native/.build/bob-micwatch' \) \
   -exec codesign --force $OPTS --sign "$ID" {} \;
 codesign --force --deep $OPTS --sign "$ID" "$APP"
 codesign --verify --deep --strict "$APP"

@@ -13,9 +13,9 @@
     :root { --bar: 32px; --notch: 0px; --w: 120px; --h: 32px; --spring: cubic-bezier(.32,.72,0,1);
             --label2: rgba(235,235,245,.6); --fill: rgba(118,118,128,.24); --tint: #0a84ff;
             font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
-    #island { position: fixed; top: 0; left: 50%; transform: translateX(-50%); width: var(--w); height: var(--h);
+    #island { position: fixed; top: 0; left: 50%; transform: translateX(calc(-50% - var(--shift, 0px))); width: var(--w); height: var(--h);
               background: #000; color: #fff; overflow: hidden; border-radius: 0 0 calc(var(--bar) / 2 + 4px) calc(var(--bar) / 2 + 4px);
-              transition: width .5s var(--spring), height .5s var(--spring), border-radius .5s var(--spring), box-shadow .4s; }
+              transition: width .26s var(--spring), height .26s var(--spring), transform .26s var(--spring), border-radius .26s var(--spring), box-shadow .2s; }   /* quick to fold away. transform: the slot's shift moves with the width, so the notch side never pokes out */
     #island.floating { top: 6px; border-radius: calc(var(--bar) / 2); }
     #island.tall { border-radius: 0 0 28px 28px; box-shadow: 0 0 0 1px rgba(255,255,255,.09); }   /* a hairline, not a blur: blurred black turns into a grey wash in a transparent window */
     #island.floating.tall { border-radius: 28px; }
@@ -27,14 +27,14 @@
     /* Him: his head, rendered live, in a circle that grows from the left ear into the expanded card. */
     #island .face { position: absolute; left: 7px; top: 4px; width: calc(var(--bar) - 8px); height: calc(var(--bar) - 8px);
               border-radius: 50%; overflow: hidden; background: radial-gradient(circle at 50% 35%, #3a3a3c, #1c1c1e 70%);
-              transition: all .5s var(--spring); }
+              transition: all .26s var(--spring); }
     #island.tall .face { left: 16px; top: calc(var(--bar) + 6px); width: 58px; height: 58px; }
     #island .face canvas { width: 100%; height: 100%; display: block; }
     body.inspect #island .face canvas:not(.notch-view) { position: fixed; left: 0; top: 0; width: 100%; height: 100%; }
     /* Bar: left ear | the notch | right ear. Content never sits under the notch, where the camera is. */
     #island .bar { position: absolute; top: 0; left: 0; right: 0; height: var(--bar); display: flex; }
     #island .ear { flex: 1; min-width: 0; display: flex; align-items: center; }
-    #island .ear.left { flex: none; width: var(--left, var(--bar)); transition: width .5s var(--spring); }
+    #island .ear.left { flex: none; width: var(--left, var(--bar)); transition: width .26s var(--spring); }
     #island .right { padding: 0 12px 0 6px; }
     #island .notch { flex: none; width: var(--notch); }
     /* Hands-free listening: the orange dot macOS uses for a live mic; it pulses with your voice. Click to stop. */
@@ -188,18 +188,249 @@
     #chat.rec .mic { background: #ff453a; box-shadow: 0 0 0 calc(2px + var(--level, 0) * 8px) rgba(255,69,58,.3); transition: box-shadow .08s; }
     #debug { position: fixed; left: 6px; right: 6px; bottom: 6px; margin: 0; padding: 6px; max-height: 50%; overflow: hidden;
              background: rgba(0,0,0,.75); color: #cfe; border-radius: 6px; font-size: 10px; white-space: pre; pointer-events: none; }
-    @media (prefers-reduced-motion: reduce) { #island, #island .face { transition-duration: .01s; } #chat.rec .mic { transition: none; } #work .busy i { animation: none; width: 100%; opacity: .5; } #tiles .tile { animation: none; } #island .live .tx.scroll > span { animation: none; } #tiles.leaving .tile { animation-duration: .01s !important; } }
+
+    /* ── Collapsed: the slot left of the notch. One thing at a time: mic › message icon › cover. ── */
+    #island .ear.left { justify-content: center; }
+    #island .ear.left .art { flex: none; width: calc(var(--bar) - 10px); height: calc(var(--bar) - 10px); border-radius: 7px; object-fit: cover; }
+    #island .ear.left .art[hidden], #island.live .ear.left .art, #island.listening .ear.left .art,
+    #island.tall .ear.left .art, #island.open .ear.left .art { display: none; }
+    #island .ear.left .live { justify-content: center; }
+    #island .ear.left .live .tx, #island .ear.left .live .meta { display: none; }
+    #island:not(.live) .ear.left .live { display: none; }   /* gone, not just faded: the cover stays centred */   /* the icon only: the words are in the panel */
+    #island.listening .ear.left .live, #island.tall .ear.left .live, #island.open .ear.left .live { display: none; }
+    #island .ear.left .live .badge { width: 20px; height: 20px; }
+    #island .ear.left .live .badge svg { width: 20px; height: 20px; }
+    #island .ear.left .micdot { margin: 0; }
+    /* Right of the notch, while a song plays: the time left. A few characters, never a title. */
+    #island .ear.right { justify-content: center; }
+    #island .ear.right .time { font: 600 12px/1 -apple-system, system-ui, sans-serif; color: rgba(235,235,245,.85); font-variant-numeric: tabular-nums; }
+    #island .ear.right .time[hidden], #island.tall .ear.right .time, #island.open .ear.right .time { display: none; }
+    #island .ear.left .art.app { border-radius: 0; object-fit: contain; }   /* an app's icon has its own shape */
+    #island.on-call .ear.right .time { color: #30d158; }   /* on a call: the timer in green, like the iPhone's */
+    #island:not(.tall):not(.open) .face { opacity: 0; transform: scale(.5); pointer-events: none; }   /* collapsed: no face, just the slot */
+    #island.open .micdot { position: absolute; z-index: 2; left: 112px; top: calc((var(--bar) - 9px) / 2); margin: 0; }   /* after "Bob", in the left ear */
+    #island .face { cursor: pointer; }
+    /* ── Open: the island grows into the panel. ── */
+    /* Opening: like a lid hinged at the notch. The island springs out a touch past its size and settles (--pop), the
+       widgets swing down from the notch and unfold from the middle outward. Closing is quicker and doesn't bounce. */
+    :root { --pop: cubic-bezier(.34, 1.3, .55, 1); }
+    #island.open { border-radius: 0 0 30px 30px; box-shadow: 0 0 0 1px rgba(255,255,255,.09), 0 18px 40px rgba(0,0,0,.35); }
+    #island.open.opening { transition: width .46s var(--pop), height .46s var(--pop), transform .46s var(--pop), border-radius .46s var(--pop), box-shadow .3s; }   /* only the opening springs; later resizes (a swipe) don't */
+    @keyframes unfold { from { opacity: 0; transform: perspective(700px) rotateX(-32deg) translateY(-12px) scale(.95); filter: blur(4px); } }
+    @keyframes unfold-head { from { opacity: 0; transform: translateY(-6px); } }
+    .deck.unfold .deck-page .w { transform-origin: 50% 0; animation: unfold .5s var(--pop) backwards; animation-delay: calc(70ms + var(--d, 0) * 60ms); }
+    .deck.unfold .deck-head > * { animation: unfold-head .3s ease-out backwards; animation-delay: 40ms; }
+    #island.floating.open { border-radius: 30px; }
+    #island.open .face { left: 18px; top: calc((var(--bar) - 28px) / 2); width: 28px; height: 28px; box-shadow: 0 0 0 1.5px var(--tint); }
+    #island .deck { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: var(--deck-w, 1080px); box-sizing: border-box;
+              padding: 0 18px 16px; opacity: 0; pointer-events: none; transition: opacity .12s; }
+    #island.open .deck { opacity: 1; pointer-events: auto; transition: opacity .2s .06s; }
+    #island:not(.open) .deck { transition: opacity .08s; }   /* closing: gone at once */
+    .deck-head { height: var(--bar); display: flex; align-items: center; padding-left: 38px; }
+    .deck-name { border: 0; background: transparent; color: #fff; font: 650 14px/1 inherit; font-family: inherit; cursor: pointer; padding: 6px 8px; border-radius: 8px; }
+    .deck-name:hover { background: rgba(255,255,255,.1); }
+    /* The app you're in, top left, in place of Bob (Apps widget on). */
+    .deck-app { display: flex; align-items: center; gap: 8px; margin-left: -38px; min-width: 0; max-width: 40%; }
+    .deck-app[hidden] { display: none; }
+    .deck-app img { width: 26px; height: 26px; flex: none; }
+    .deck-app b { font: 650 14px/1.2 inherit; font-family: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #island.front-known.open .face, #island.front-known .deck-name { opacity: 0; pointer-events: none; }
+    #island.front-known .deck-name { display: none; }
+    /* The Now page's app widget: its own header (icon, name, Hide), tabs with ×, then the other apps. */
+    .w-apps .app-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; min-width: 0; }
+    .w-apps .app-head[hidden] { display: none; }
+    .w-apps .app-head img { width: 22px; height: 22px; flex: none; }
+    .w-apps .app-head b { flex: 1; min-width: 0; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--label2); }
+    .w-apps .app-head img[hidden] { display: none; }
+    .w-apps .tab-x { flex: none; width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; font-size: 14px; line-height: 1;
+              color: rgba(235,235,245,.7); opacity: 0; }
+    .w-apps .tab:hover .tab-x, .w-apps .tab-x:focus-visible { opacity: 1; }
+    .w-apps .tab.closing { opacity: .35; pointer-events: none; }   /* closing: no second click on it */
+    .w-apps .tab-x:hover { background: rgba(255,255,255,.16); color: #fff; }
+    .deck-notes { margin-left: auto; display: flex; gap: 6px; min-width: 0; max-width: calc(var(--ear, 180px) - 64px); }   /* the right ear only: never under the notch */
+    .deck-notes .pill { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+    .deck-notes { overflow: hidden; }
+    .deck-notes .pill .one { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .deck-close { margin-left: 8px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 14px; background: transparent; cursor: pointer; display: grid; place-items: center; }
+    .deck-close:hover { background: rgba(255,255,255,.12); }
+    .deck-close svg { width: 15px; height: 15px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .deck-grid { margin-top: 10px; overflow: hidden; transition: height .38s var(--spring); }   /* the window onto the pages; .38 s like the slide, so no edge is clipped as a page leaves */
+    #island.opening .deck-grid { transition: none; }   /* opening: already its full height, so nothing (the cover's corners) is cut off */
+    /* Pages side by side with a gutter between them (--page-gap), so neighbours never touch as they slide past. */
+    .deck-strip { --page-gap: 40px; display: flex; gap: var(--page-gap); align-items: flex-start; width: calc(var(--pages, 1) * 100% + (var(--pages, 1) - 1) * var(--page-gap)); will-change: transform; }
+    .deck-strip.snap { transition: transform .38s var(--spring); }
+    .deck-page { flex: none; width: calc((100% - (var(--pages, 1) - 1) * var(--page-gap)) / var(--pages, 1)); display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); }
+    .deck-dots { display: flex; justify-content: center; gap: 6px; padding-top: 12px; }
+    .deck-dots[hidden] { display: none; }
+    .deck-dots button { width: 6px; height: 6px; padding: 0; border: 0; border-radius: 3px; background: rgba(255,255,255,.35); cursor: pointer; transition: width .25s, background .25s; }
+    .deck-dots button.on { width: 18px; background: #fff; }
+    .w { min-width: 0; padding: 0 16px; border-left: 1px solid rgba(255,255,255,.1); }
+    .w:first-child { border-left: 0; padding-left: 0; }
+    .deck-page:not(:only-child) .w:last-child { padding-right: 0; }
+    .w:last-child { padding-right: 0; }
+    .w .lbl { margin: 0 0 9px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--label2); }
+    .w .one { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .w .empty { margin: 0; font-size: 12.5px; color: var(--label2); line-height: 1.4; }
+    .w small, .w .sub { font-size: 11.5px; color: var(--label2); }
+    .w .rows { display: flex; flex-direction: column; gap: 4px; }
+    .w .row { display: flex; gap: 9px; align-items: flex-start; width: 100%; padding: 5px 6px; margin-left: -6px; border: 0; border-radius: 9px; background: transparent;
+              color: #fff; font: inherit; text-align: left; cursor: pointer; }
+    .w .row:hover { background: rgba(255,255,255,.08); }
+    .w .row i { flex: none; width: 8px; height: 8px; margin-top: 4px; border-radius: 50%; }
+    .w .row .txt, .w .ev .txt { min-width: 0; flex: 1; }
+    .w .row b, .w .ev b { font-size: 13px; font-weight: 600; }
+    .w .row.k-waiting small, .w .row.k-approval small { color: #ffb340; }
+    .w .row.k-fail small, .w .row.k-build small { color: #ff6961; }
+    .w .ev { display: flex; gap: 10px; align-items: center; padding: 4px 0; }
+    .w .ev > i { flex: none; width: 3px; align-self: stretch; border-radius: 2px; }
+    .pill { flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: 14px; background: var(--fill); color: #fff; font: 600 12.5px/1 inherit;
+            font-family: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+    .pill.primary { background: #0a84ff; }
+    .pill:hover { filter: brightness(1.15); }
+    .pill svg { width: 13px; height: 13px; }
+    .w svg path { fill: #fff; } .w svg path.stroke { fill: none; stroke: #fff; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+    .w-bob .doing { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.3; }
+    .w-bob .sub { margin-top: 4px; }
+    .w-bob .sub:empty { display: none; }
+    .w-bob .held { margin: 6px 0 0; padding: 0 0 0 16px; font-size: 12px; color: var(--label2); line-height: 1.5; }
+    .w-bob .held[hidden] { display: none; }
+    .w-bob .acts { display: flex; gap: 6px; margin-top: 10px; }
+    /* Music: the cover leads, as tall as the title, artist and controls beside it. Bigger as the column gets wider. */
+    .w-music { display: flex; gap: 12px; align-items: flex-start; --art: 84px; }
+    [data-size=M] .w-music { --art: 124px; gap: 14px; }   /* room under the controls for the volume */
+    [data-size=L] .w-music { --art: 150px; gap: 18px; }
+    .w-music .art { flex: none; width: var(--art); height: var(--art); border-radius: 12px; overflow: hidden; position: relative; display: grid; place-items: center;
+              background: linear-gradient(135deg, #3a3a3c, #1c1c1e); box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+    .w-music .art { isolation: isolate; cursor: pointer; }
+    .w-music .prog i { cursor: pointer; position: relative; overflow: visible; }
+    .w-music .prog i::after { content: ''; position: absolute; left: 0; right: 0; top: -7px; bottom: -7px; }   /* a bigger target than it looks */
+    .w-music .prog i b { border-radius: 2px; }
+    .w-music .vol, .w-call .vol { display: none; align-items: center; gap: 8px; }
+    .deck-page:not([data-size=S]) .w-music .vol:not([hidden]), .w-call .vol:not([hidden]) { display: flex; }
+    .w-music .vol svg, .w-call .vol svg { width: 13px; height: 13px; flex: none; opacity: .7; }
+    .w-music .vol input, .w-call .vol input { flex: 1; min-width: 0; height: 4px; margin: 0; -webkit-appearance: none; appearance: none; border-radius: 2px; cursor: pointer;
+              background: linear-gradient(90deg, #fff var(--v, 50%), rgba(255,255,255,.18) var(--v, 50%)); }
+    .w-music .vol input::-webkit-slider-thumb, .w-call .vol input::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 6px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+    .w-music .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }   /* rounded itself: stays round while the page slides */
+    .w-music .art img[hidden] { display: none; }
+    .w-music .art svg { width: 30%; height: 30%; opacity: .45; }
+    .w-music .meta { flex: 1; min-width: 0; min-height: var(--art); display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }   /* at least as tall as the cover; taller when the volume needs room (never cut off) */
+    .w-music .titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .w-music .mq { font-size: 14px; font-weight: 650; line-height: 1.3; }
+    [data-size=L] .w-music .mq { font-size: 19px; }
+    .w-music .mq.wrap { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
+    .w-music .artist { font-size: 12.5px; color: var(--label2); }
+    .w-music .source { font-size: 11px; color: var(--label2); opacity: .8; }
+    .w-music .source[hidden] { display: none; }
+    .w-music .web-note { display: none; flex-direction: column; align-items: flex-start; gap: 6px; }
+    .w-music.blocked .web-note { display: flex; }
+    .w-music.blocked .ctl, .w-music.blocked .vol { display: none !important; }
+    .w-music .artist[hidden] { display: none; }
+    .w-music .web-note .hint { font-size: 11px; line-height: 1.35; color: var(--label2); }
+    [data-size=L] .w-music .artist { font-size: 14px; }
+    .w-music .prog { display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; color: var(--label2); font-variant-numeric: tabular-nums; }
+    .w-music .prog .times { display: flex; justify-content: space-between; }
+    .w-music .prog[hidden], [data-size=S] .w-music .prog { display: none; }
+    .w-music .prog i { display: block; height: 4px; border-radius: 2px; background: rgba(255,255,255,.18); overflow: hidden; }
+    .w-music .prog b { display: block; height: 100%; background: #fff; border-radius: 2px; }
+    /* Transport: plain glyphs, no chips; play/pause the biggest. A soft circle only under the pointer. */
+    /* The controls: one centred row spread across the column, play/pause the biggest, like Control Center's. */
+    .w-music .ctl { display: flex; align-items: center; justify-content: space-evenly; }
+    .w-music .pb { width: 38px; height: 38px; padding: 0; border: 0; border-radius: 17px; background: transparent; cursor: pointer; display: grid; place-items: center;
+              transition: background .15s, transform .1s; }
+    .w-music .pb:hover { background: rgba(255,255,255,.12); }
+    .w-music .pb:active { transform: scale(.9); }
+    .w-music .pb svg { width: 19px; height: 19px; }
+    .w-music .pb.skip svg path { fill: rgba(255,255,255,.88); }
+    .w-music .pb.play { width: 44px; height: 44px; border-radius: 22px; }
+    [data-size=S] .w-music .pb { width: 34px; height: 34px; } [data-size=S] .w-music .pb.play { width: 40px; height: 40px; }   /* fits the 84 px cover */
+    .w-music .pb.play svg { width: 25px; height: 25px; }
+    [data-size=L] .w-music .pb svg { width: 22px; height: 22px; }
+    [data-size=L] .w-music .pb.play svg { width: 30px; height: 30px; }
+    .w-music .empty { display: none; }
+    .w-music.none .art, .w-music.none .meta { display: none; }
+    .w-music.none .empty { display: block; }
+    /* Apps: the browser's tabs (the active one marked), then the running apps' icons to jump to. */
+    .w-apps .tabs { display: flex; flex-direction: column; gap: 1px; margin-bottom: 10px; }
+    .w-apps .tabs[hidden] { display: none; }
+    .w-apps .tab { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 3px 6px; margin-left: -6px; border: 0; border-radius: 8px;
+              background: transparent; color: rgba(255,255,255,.82); font: 12.5px/1.3 inherit; font-family: inherit; text-align: left; cursor: pointer; }
+    .w-apps .tab:hover { background: rgba(255,255,255,.08); color: #fff; }
+    .w-apps .tab i { flex: none; width: 5px; height: 5px; border-radius: 50%; background: transparent; }
+    .w-apps .tab.on { color: #fff; font-weight: 600; }
+    .w-apps .tab.on i { background: #0a84ff; }
+    .w-apps .tab .one { min-width: 0; flex: 1; }
+    .w-apps .tab small { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--label2); font-weight: 400; }
+    /* One row that fills the column (--ico from panel.ts); room above it for the magnified icons. */
+    .w-apps .icons { display: flex; flex-direction: column; gap: calc(var(--ico, 40px) * .6); padding: calc(var(--ico, 40px) * .6) 0 5px; }   /* room above each row to magnify, below for the front app's dot */
+    .w-apps .irow { display: flex; align-items: flex-end; justify-content: center; gap: 8px; height: var(--ico, 40px); overflow: visible; }   /* fixed height: magnified icons grow up into the room, the panel never bounces */
+    .w-apps .irow.wrap { height: auto; }
+    .w-apps .irow.wrap { flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+    .w-apps .icons.grid { gap: calc(var(--ico, 34px) * .5); }
+    .w-apps .icons.grid .irow { justify-content: flex-start; }
+    .w-apps .ico.more { border-radius: 10px; background: var(--fill); color: #fff; font: 600 12px/1 inherit; font-family: inherit; }
+    .w-apps .ico.more:hover { background: rgba(255,255,255,.2); }
+    .w-apps .all-head:empty { display: none; }
+    .w-apps .all-head { margin: -4px 0 8px; }
+    .w-apps .ico { flex: none; width: var(--ico, 40px); height: var(--ico, 40px); padding: 0; border: 0; background: transparent; cursor: pointer;
+              position: relative; display: grid; place-items: center; transition: width .15s ease-out, height .15s ease-out; }
+    .w-apps .icons.magnifying .ico { transition: none; }   /* following the pointer: instant, like the Dock; easing only on the way back */
+    .w-apps .ico img { width: 100%; height: 100%; }
+    .w-apps .ico:focus-visible { outline: 2px solid #0a84ff; outline-offset: 2px; border-radius: 10px; }
+    .w-apps .ico.on::after { content: ''; position: absolute; bottom: -3px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: rgba(255,255,255,.7); }
+    .w-apps .ico .letter { width: 86%; height: 86%; border-radius: 7px; background: var(--fill); color: #fff; font-weight: 600; display: grid; place-items: center; }
+    /* The call card: the app and the meeting, a big green timer, then mute / open / leave. */
+    .w-call .call-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .w-call .call-top img { width: 34px; height: 34px; flex: none; }
+    .w-call .who { display: flex; flex-direction: column; min-width: 0; }
+    .w-call .who b { font-size: 14px; }
+    .w-call .who small { font-size: 12px; color: var(--label2); }
+    .w-call .call-time { margin: 8px 0 10px; font: 600 30px/1 -apple-system, system-ui, sans-serif; color: #30d158; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+    .w-call .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+    .w-call .vol { margin-top: 10px; }
+    .w-call .quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .w-call .quick:empty { display: none; }
+    .chip { height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: rgba(255,255,255,.08); color: rgba(235,235,245,.85);
+            font: 500 11.5px/1 -apple-system, system-ui, sans-serif; cursor: pointer; }
+    .chip:hover { background: rgba(255,255,255,.16); color: #fff; }
+    .w-call .pill.muted { background: #ff9f0a; color: #000; }
+    .w-call .pill.muted svg path { stroke: #000; }
+    .w-call .pill.leave { background: #ff453a; }
+    /* A title too long for its column rests, slides to show the rest, and comes round again. */
+    .mq { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .mq.run { text-overflow: clip; -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
+    .mq-run { display: inline-flex; gap: 40px; animation: mq var(--mq-s, 10s) linear infinite; }
+    .mq-run > span { flex: none; }
+    @keyframes mq { 0%, 22% { transform: translateX(0); } 100% { transform: translateX(calc(-50% - 20px)); } }
+    @media (prefers-reduced-motion: reduce) { #island, #island .face { transition-duration: .01s; } #chat.rec .mic { transition: none; } #work .busy i { animation: none; width: 100%; opacity: .5; } #tiles .tile { animation: none; } #island .live .tx.scroll > span { animation: none; } #tiles.leaving .tile { animation-duration: .01s !important; }
+      .mq-run { animation: none; display: inline; } .mq-run > span + span { display: none; } .mq.run { text-overflow: ellipsis; -webkit-mask-image: none; mask-image: none; }
+      #island .deck, #island.open .deck, #island:not(.open) .deck, .deck-strip.snap, .deck-grid, .w-apps .ico { transition: none; }
+      #island.open.opening { transition-duration: .01s; } .deck.unfold .deck-page .w, .deck.unfold .deck-head > * { animation: none; } }
   </style>
 </head>
 <body>
   <div id="tiles" hidden></div>
   <video id="mirror" muted playsinline hidden></video>
   <div id="island" class="idle">
-    <div class="face"><canvas></canvas></div>
     <div class="bar">
-      <div class="ear left"></div><div class="notch"></div>
-      <div class="ear right"><div class="live"></div><button class="micdot" title="Listening hands-free · click or ⇧⌘Space to stop" hidden></button></div>
+      <!-- Collapsed, one slot left of the notch for what matters now: the mic while he listens, a message's icon,
+           a meeting about to start, or the song's cover. Nothing going on: just the notch. Never words. -->
+      <div class="ear left"><div class="live"></div><img class="art" alt="" hidden /><button class="micdot" title="Listening hands-free · click or ⇧⌘Space to stop" hidden></button></div>
+      <div class="notch"></div>
+      <div class="ear right"><span class="time" hidden></span></div>
     </div>
+    <!-- Open (hover): the widgets picked in menu bar › Panel, 1 to 4 side by side (web/panel.ts). -->
+    <div class="deck" aria-label="Bob's panel">
+      <div class="deck-head">
+        <button class="deck-name" type="button" title="Talk to Bob (⇧⌘Space)">Bob</button>
+        <span class="deck-app" hidden><img alt="" /><b></b></span>
+        <span class="deck-notes"></span>
+        <button class="deck-close" type="button" aria-label="Back to the notch" title="Back to the notch"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 10l4-4 4 4" /></svg></button>
+      </div>
+      <div class="deck-grid"></div>
+      <div class="deck-dots" hidden></div>
+    </div>
+    <div class="face" title="Talk to Bob (⇧⌘Space)"><canvas></canvas></div>
     <div class="panel">
       <div id="msg" hidden><div class="title"></div><div class="text"></div><div class="checks"></div><div class="actions"></div><div class="timer"><i></i></div></div>
       <div id="work" hidden><div class="row"><div class="text"></div><button class="stop">Stop</button></div><div class="title"></div><div class="busy"><i></i></div></div>

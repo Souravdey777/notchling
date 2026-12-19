@@ -8,11 +8,22 @@ import { AnimationController, MIN_SHOW, blendFace, blendPose } from './controlle
 import { Face, PRESETS } from './face';
 import type { BuddyEvent, State } from '../server/events';
 import { Presence } from './presence';
+import { Deck, songPosition } from './panel';
 import { fillBubble, scrollIfLong } from './bubble';
 import { chime } from './sound';
-import { Speaker, record } from './voice';
+import { Speaker, record as recordMic } from './voice';
 
 const params = new URLSearchParams(location.search);
+// Bob's own recording (talking to him, dictation): the server is told, so his use of the microphone is never a "call".
+let recordings = 0;
+const record: typeof recordMic = (...args) => {
+  const id = `${Date.now().toString(36)}-${++recordings}`;   // start and stop can arrive in either order: the id pairs them
+  const tell = (on: boolean) => { fetch('/listening', { method: 'POST', body: JSON.stringify({ on, id }) }).catch(() => {}); };
+  tell(true);
+  const r = recordMic(...args);
+  r.done.finally(() => tell(false)).catch(() => {});
+  return r;
+};
 if (params.has('lab')) document.body.classList.add('lab'); // before the stage sizes the canvas
 const config: { model: string; anims?: 'person' | 'mascot'; frame?: { up?: number; distance?: number }; speak?: boolean; voice?: string; voiceClone?: string } = await (await fetch('/config.json')).json();
 config.model = params.get('model') ?? config.model; // ?model=path/to.glb for A/B checks
@@ -120,11 +131,10 @@ island.style.setProperty('--bar', `${BAR}px`);
 island.style.setProperty('--notch', `${NOTCH}px`);
 island.classList.toggle('floating', !NOTCH);
 let liveUntil = 0, zzz = false, liveKey = '';   // liveKey: the lasting line on show ('' = a message)
-// The right ear's widest: what the window (electron/main.mjs, 460 px) leaves beside the notch, or the left ear without one.
-const EAR_MAX = Math.min(260, NOTCH ? (innerWidth - NOTCH) / 2 : innerWidth - BAR - 12);
-// Room for the text: the ear less padding, badge and gap (42) and the mic dot with its margin (21) when it shows.
-const micRoom = () => (island.querySelector<HTMLElement>('.micdot')!.hidden ? 0 : 21);
-const textRoom = () => EAR_MAX - 42 - micRoom();
+// Collapsed: no words in the island (they ran into the menu bar's icons); a message's icon shows in the slot left
+// of the notch and its words in the panel's Bob widget. textRoom only keeps the old marquee measuring harmless.
+const textRoom = () => 160;
+let lastSaid: { text: string; at: number } | undefined;
 let roomWas = 0;
 const sessionColor = (id = '') => {
   let h = 0;
@@ -137,6 +147,8 @@ let liveAtCursor = false;
 function say(text: string, session?: string, sticky = false, state?: State, meta?: string, icon?: BuddyEvent['icon']) {
   zzz = state === 'sleep';
   fillBubble(live, text, sessionColor(session), state, meta, icon);
+  live.title = meta ? `${text} · ${meta}` : text;
+  if (!zzz) lastSaid = { text: meta ? `${text} · ${meta}` : text, at: Date.now() };
   scrollIfLong(live, (roomWas = textRoom()));
   liveKey = '';
   if (state) island.dataset.state = state;
@@ -204,39 +216,212 @@ function layout() {
   const message = !dictation && performance.now() < liveUntil && !zzz;
   const lasting = dictation ? { text: 'Dictating', meta: `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`, icon: 'mic' as const, tint: '#ff9f0a' }
     : message ? undefined : presence.status();
-  if (lasting) {
-    const key = `${lasting.icon}|${lasting.text}|${lasting.meta}`;
+  // Only what's urgent stays in the ear as words: a meeting 2 minutes out or less, or dictation. The song has its
+  // cover (ears()); the focus timer and a meeting further off are in the panel, not covering the menu bar.
+  const soon = lasting?.icon === 'clock' && /^(now|in [0-2]m)$/.test(lasting.meta ?? '');
+  const lastingText = lasting && (lasting.icon === 'mic' || soon) ? lasting : undefined;
+  if (lastingText) {
+    const key = `${lastingText.icon}|${lastingText.text}|${lastingText.meta}`;
     if (key !== liveKey) {
-      fillBubble(live, lasting.text, '', undefined, lasting.meta, lasting.icon);
-      live.querySelector<HTMLElement>('.badge')!.style.setProperty('--tint', lasting.tint);
+      fillBubble(live, lastingText.text, '', undefined, lastingText.meta, lastingText.icon);
+      live.title = lastingText.meta ? `${lastingText.text} · ${lastingText.meta}` : lastingText.text;
+      live.querySelector<HTMLElement>('.badge')!.style.setProperty('--tint', lastingText.tint);
       scrollIfLong(live, (roomWas = textRoom()));
       liveKey = key;
     }
   } else if (liveKey && !message) { liveKey = ''; if (zzz) say('zzz', undefined, true, 'sleep'); }   // the song stopped while he dozes
   if (textRoom() !== roomWas) scrollIfLong(live, (roomWas = textRoom()));   // the mic dot came or went
-  const showLive = !tall && (message || zzz || !!lasting);
+  const open = !tall && deckOpen && !inspect;
+  if (open && !wasOpen) unfolding();   // it shows now: spring and unfold now, not when hovered behind a card
+  wasOpen = open;
+  const showLive = !tall && !open && (message || !!lastingText);   // asleep: nothing (no face to doze in the slot)
   island.classList.toggle('tall', tall);
+  island.classList.toggle('open', open);
   island.classList.toggle('live', showLive);
-  island.classList.toggle('idle', !tall && !showLive);
+  island.classList.toggle('idle', !tall && !open && !showLive);
   island.classList.toggle('attn', !!attn);
   island.classList.toggle('working', !workBox.hidden);
+  island.classList.toggle('listening', !micDot.hidden);
   cursorWanted();
-  document.body.classList.toggle('hint-on', islandHover && !tall && !message);
   const panel = island.querySelector<HTMLElement>('.panel')!;
-  // Right ear: the status line (badge 16 + gap 6 + text + padding 20); empty at rest.
-  const tx = live.querySelector<HTMLElement>('.tx');
-  const meta = live.querySelector<HTMLElement>('.meta');
-  const right = showLive ? Math.min(EAR_MAX, 42 + micRoom() + (tx?.scrollWidth ?? 0) + (meta ? meta.scrollWidth + 8 : 0)) : 0;
-  // With a notch the ears match, so it stays centred over the camera; without one the pill just hugs its content.
-  const width = tall ? 420 : NOTCH ? NOTCH + 2 * Math.max(BAR, right) : BAR + Math.max(BAR / 2, right);
+  const now = performance.now();
+  if (open && now - deckAt > 250) { deckAt = now; deck.update(deckData()); }   // a few times a second is plenty
+  if (!open && !tall && now - earsAt > 250) { earsAt = now; ears(); }
+  // Collapsed: the notch plus one slot on its left when there's something to show, shifted so the notch part stays
+  // over the camera. Open: as wide as its columns. Tall: the reply or question card. Both centred.
+  const collapsed = !tall && !open;
+  // Right of it, while a song plays: the time left (a few characters, sized to fit).
+  const slot = collapsed && (!micDot.hidden || showLive || !earArt.hidden) ? BAR + 10 : 0;
+  const right = collapsed && !earTime.hidden ? Math.max(BAR, earTime.offsetWidth + 14) : 0;
+  const width = tall ? 420 : open ? deck.width : NOTCH ? NOTCH + slot + right : Math.max(BAR, slot + right);
+  island.style.setProperty('--shift', `${collapsed && NOTCH ? (slot - right) / 2 : 0}px`);
   island.style.setProperty('--w', `${width}px`);
-  island.style.setProperty('--left', `${NOTCH ? (width - NOTCH) / 2 : BAR}px`);
-  const h = tall ? BAR + panel.scrollHeight : BAR;
+  island.style.setProperty('--deck-w', `${deck.width}px`);
+  island.style.setProperty('--ear', `${NOTCH ? (deck.width - NOTCH) / 2 : deck.width / 2}px`);   // what's beside the notch, open
+  island.style.setProperty('--left', `${collapsed ? (NOTCH ? slot : width) : NOTCH ? (width - NOTCH) / 2 : BAR}px`);
+  const h = tall ? BAR + panel.scrollHeight : open ? deckEl.scrollHeight : BAR;
   island.style.setProperty('--h', `${h}px`);
   document.documentElement.style.setProperty('--below', `${h}px`);   // the session tiles sit under the island, whatever its height
 }
 const card = document.getElementById('tiles')!;
 card.classList.toggle('floating', !NOTCH);
+
+// The panel (web/panel.ts): hovering the notch opens it, leaving it folds it away. The × folds it at once,
+// and it stays folded until the pointer has left and come back.
+const deckEl = island.querySelector<HTMLElement>('.deck')!;
+const deck = new Deck(deckEl, {
+  music: (cmd) => {
+    const m = presence.music;
+    // Play/pause flips at once; what the player answers then stands (a pause that didn't happen flips back).
+    const anchor = (c: typeof m, playing: boolean) => { if (c) { c.position = songPosition(c); c.sampled = Date.now(); c.playing = playing; } };
+    const toggled = cmd === 'play' || cmd === 'pause', was = m?.playing ?? false;
+    if (m && toggled) anchor(m, cmd === 'play');
+    deckAt = 0;
+    fetch('/music', { method: 'POST', body: JSON.stringify({ cmd }) })
+      .then((r) => r.json() as Promise<{ track: { playing: boolean; position?: number } | null }>)
+      .then(({ track }) => {
+        const now = presence.music;
+        if (!track || !now) return;
+        now.playing = track.playing;
+        if (typeof track.position === 'number') { now.position = track.position; now.sampled = Date.now(); }
+        deckAt = 0;
+      }).catch(() => { if (m && toggled) anchor(m, was); deckAt = 0; });
+  },
+  seek: (seconds) => {
+    const m = presence.music;
+    if (m) { m.position = seconds; m.sampled = Date.now(); deckAt = 0; }   // move the bar now; the player follows
+    fetch('/music', { method: 'POST', body: JSON.stringify({ cmd: 'seek', position: seconds }) }).catch(() => {});
+  },
+  stop: () => { fetch('/stop', { method: 'POST' }).catch(() => {}); },
+  talk: () => talkByVoice(),
+  type: () => { desktop?.focus(); openChat(true); },
+  join: (url) => { fetch('/focus', { method: 'POST', body: JSON.stringify({ url }) }).catch(() => {}); },
+  dismiss: (id) => { presence.dismiss(id); deckAt = 0; },
+  camera: () => { void cameraCheck(); },
+  call: (act) => {
+    const c = presence.cardList().find((x) => x.kind === 'call');
+    if (c && (act === 'mute' || act === 'unmute')) c.muted = act === 'mute';   // at once; the server's next word corrects it
+    deckAt = 0;
+    fetch('/call', { method: 'POST', body: JSON.stringify({ act }) }).catch(() => {});
+  },
+  app: (id, tab) => { fetch('/apps', { method: 'POST', body: JSON.stringify(tab ? { app: id, tab } : { app: id }) }).catch(() => {}); deckOpen = false; },
+  changed: () => { deckAt = 0; },
+});
+let unfoldTimer = 0, wasOpen = false;
+let deckOpen = false, deckShut = false, deckAt = 0, earsAt = 0, openTimer = 0, shutTimer = 0;
+let agenda: NonNullable<BuddyEvent['agenda']> = [];
+const deckData = () => {
+  const cards = presence.cardList();
+  return {
+    sessions: prefs.sessions ? presence.sessionRows() : presence.sessionRows().filter((r) => r.id === 'hands'),
+    music: presence.music, agenda,
+    meetings: cards.filter((c) => c.kind === 'meeting' && !!c.url),
+    update: cards.find((c) => c.kind === 'update'),
+    held: cards.find((c) => c.kind === 'focus' && !c.at && !!c.held?.length),
+    handsFree, last: lastSaid, front,
+    call: cards.find((c) => c.kind === 'call'),
+  };
+};
+island.addEventListener('pointerenter', () => {
+  clearTimeout(shutTimer); shutTimer = 0;
+  clearTimeout(openTimer);
+  if (!deckShut) openTimer = window.setTimeout(openDeck, 150);   // passing over it on the way to the menu bar doesn't open it
+});
+// Opens the panel, unless the pointer rests on the mic dot: that's there to be clicked (stop listening), so it
+// mustn't jump away into the panel's header first. Moving off the dot opens it as usual.
+function openDeck() {
+  if (!island.matches(':hover')) return;   // the pointer left meanwhile (a missed leave): don't open behind it
+  if (micDot.matches(':hover') && !micDot.hidden) { openTimer = window.setTimeout(openDeck, 150); return; }
+  if (!deckOpen) deck.opened(deckData());   // which page (the open animation runs when it really shows: unfolding())
+  deckOpen = true; deckAt = 0;
+}
+/** The island has just become the open panel (it may be later than openDeck, if a card was showing then): size its
+ * page at once, spring open (.opening, the length of the pop) and unfold the widgets once (.unfold). */
+function unfolding() {
+  island.classList.add('opening');   // first, so the page's height is set without a grow-in (index.html)
+  deck.update(deckData());           // the right page and height from the first frame, its widgets active
+  deckEl.classList.remove('unfold'); void deckEl.offsetWidth; deckEl.classList.add('unfold');
+  clearTimeout(unfoldTimer);
+  unfoldTimer = window.setTimeout(() => island.classList.remove('opening'), 500);   // the pop is .46 s: swipes after it animate normally
+  clearTimeout(unfoldDone); unfoldDone = window.setTimeout(() => deckEl.classList.remove('unfold'), 900);
+}
+let unfoldDone = 0;
+// Folding: 60 ms after the pointer leaves, counted from when it left. Moves outside keep arriving (the window
+// forwards them), and restarting the count on each one kept the panel open until the pointer stopped.
+const fold = () => {
+  clearTimeout(openTimer);
+  deckShut = false;
+  if (!shutTimer) shutTimer = window.setTimeout(() => { shutTimer = 0; deckOpen = false; }, 60);
+};
+island.addEventListener('pointerleave', fold);
+// Belt and braces: pointerleave can be missed when the pointer leaves fast or off the window (it's click-through
+// outside the island). Any move outside it, the pointer leaving the window, or the window losing focus folds it.
+addEventListener('pointermove', (e) => {
+  if (!deckOpen) return;
+  const r = island.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) fold();
+});
+document.addEventListener('pointerleave', fold);
+addEventListener('blur', fold);
+deckEl.querySelector<HTMLElement>('.deck-close')!.addEventListener('click', (e) => { e.stopPropagation(); deckOpen = false; deckShut = true; });
+deckEl.querySelector<HTMLElement>('.deck-name')!.addEventListener('click', (e) => { e.stopPropagation(); if (!controls.enabled) talkByVoice(); });
+
+// Collapsed, while a song plays: its cover in the slot left of the notch.
+const earArt = island.querySelector<HTMLImageElement>('.ear.left .art')!;
+let artFailed = '';
+earArt.onerror = () => { artFailed = earArt.getAttribute('src') ?? ''; earArt.hidden = true; };
+let artReady = '';   // the slot opens once the cover has loaded, never empty
+earArt.onload = () => { artReady = earArt.getAttribute('src') ?? ''; };
+const earTime = island.querySelector<HTMLElement>('.ear.right .time')!;
+let front: { id: string; name: string } | undefined;   // the app in front (the server says, while the Apps widget is on)
+/** Collapsed: the slot left of the notch shows the song's cover while one plays, else the icon of the app you're in;
+ * right of the notch, the song's time left. */
+const deckApp = deckEl.querySelector<HTMLElement>('.deck-app')!;
+/** The panel's top left: the app you're in (when known), in place of Bob's face and name. */
+function headApp() {
+  island.classList.toggle('front-known', !!front);
+  deckApp.hidden = !front;
+  if (!front) return;
+  const img = deckApp.querySelector('img')!, src = `/appicon?id=${encodeURIComponent(front.id)}`;
+  if (img.getAttribute('src') !== src) img.src = src;
+  const name = deckApp.querySelector('b')!;
+  if (name.textContent !== front.name) name.textContent = front.name;
+}
+const elapsed = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`; };
+function ears() {
+  headApp();
+  // On a call: its app beside the notch and how long it's been, in green, ahead of everything else.
+  const call = presence.cardList().find((c) => c.kind === 'call');
+  island.classList.toggle('on-call', !!call);
+  if (call) {
+    const src = call.player ? `/appicon?id=${encodeURIComponent(call.player)}` : undefined;
+    earArt.classList.add('app');
+    if (src && src !== artFailed) { if (earArt.getAttribute('src') !== src) earArt.src = src; earArt.hidden = artReady !== src; } else earArt.hidden = true;
+    earArt.title = `On a call · ${call.title}`;
+    const t = elapsed(Date.now() - (call.at ?? Date.now()));
+    if (earTime.textContent !== t) earTime.textContent = t;
+    earTime.hidden = false;
+    return;
+  }
+  const m = presence.music;
+  const playing = !!m?.playing;
+  const src = playing && m?.art ? m.art : front ? `/appicon?id=${encodeURIComponent(front.id)}` : undefined;
+  earArt.classList.toggle('app', !(playing && m?.art));
+  if (src && src !== artFailed) { if (earArt.getAttribute('src') !== src) earArt.src = src; earArt.hidden = artReady !== src; }
+  else earArt.hidden = true;
+  earArt.title = playing && m ? `${m.title} · ${m.note ?? ''}` : front?.name ?? '';
+  const left = playing && m?.duration ? `-${Math.floor((m.duration - songPosition(m)) / 60)}:${String(Math.floor((m.duration - songPosition(m)) % 60)).padStart(2, '0')}` : '';
+  if (earTime.textContent !== left) earTime.textContent = left;
+  earTime.hidden = !left;
+}
+
+// Pointer on his face: he smiles. (He doesn't follow the pointer around: that felt like being watched.)
+const smile = { on: false, w: 0 };
+const faceEl = island.querySelector<HTMLElement>('.face')!;
+faceEl.addEventListener('pointerenter', () => { smile.on = true; });
+faceEl.addEventListener('pointerleave', () => { smile.on = false; });
+faceEl.addEventListener('click', (e) => { e.stopPropagation(); if (!controls.enabled) talkByVoice(); });
 
 // His face in the island: the camera follows his head (eased, so nods and shakes still read).
 const look = new THREE.Vector3(), _h = new THREE.Vector3();
@@ -297,6 +482,7 @@ let reducedOverride: boolean | null = null;        // lab toggle; null follows t
 // Clicking the question in the "needs you" card opens that terminal; clicking the bar opens the chat (below).
 const presence = new Presence(msgBox.querySelector<HTMLElement>('.text')!, island, card, sessionColor,
   () => { if (!prefs.muted) chime('needs_attention'); }, () => !controls.enabled || params.has('lab'));   // the lab tests the tiles too
+presence.tilesOn = params.has('lab');   // the panel shows sessions and cards now; the lab still tests the old tiles
 
 // Desktop: the window is click-through except over the island (electron/preload.cjs).
 const desktop = (window as unknown as {
@@ -312,6 +498,7 @@ if (desktop) {
     const now = inside(island.getBoundingClientRect())
       || (!card.hidden && !card.classList.contains('leaving') && [...card.children].some((t) => inside(t.getBoundingClientRect())));
     if (now !== over) desktop.hover((over = now));
+    if (!now && deckOpen) fold();   // the shell's own hit test: off the island means folded
   };
   addEventListener('pointermove', (e) => check(e.clientX, e.clientY));
   document.addEventListener('pointerleave', () => check(-1, -1));
@@ -482,7 +669,7 @@ chatBox.querySelector('.mic')!.addEventListener('click', talkByVoice);
 chatBox.querySelector('.tuck')!.addEventListener('click', (e) => { e.stopPropagation(); cancelListening(); speaker.stop(); clearTimeout(chatTimer); closeChat(); });
 // Click the island to type to him. The desktop window has no Dock icon, so it asks the shell for focus first.
 island.querySelector('.bar')!.addEventListener('click', () => {
-  if (!controls.enabled) talkByVoice();                // click the island and talk
+  if (!controls.enabled && island.classList.contains('tall')) talkByVoice();   // with a card open, click the bar to talk
 });
 chatInput.addEventListener('input', () => {
   clearTimeout(chatTimer);
@@ -561,6 +748,8 @@ function handle(ev: BuddyEvent) {
   recent.unshift(`${new Date().toLocaleTimeString()}  ${ev.state ?? '-'}  ${ev.bubble ?? ''}`);
   recent.length = Math.min(recent.length, 10);
   if (ev.session === 'bob') return onReply(ev);   // his own chat, not a Claude Code session
+  if (ev.agenda) { agenda = ev.agenda; deckAt = 0; }
+  if (ev.front !== undefined) { front = ev.front ?? undefined; earsAt = 0; deckAt = 0; headApp(); }   // the header too, even while open
   if (ev.work !== undefined) showWork(ev.work);
   if (ev.work !== undefined && !ev.state && !ev.bubble) return;   // a progress line only
   const ambient = ev.session === 'ambient';      // server/ambient.ts: not a Claude Code session
@@ -593,13 +782,15 @@ async function cameraCheck() {
 }
 new EventSource('/stream').onmessage = (m) => { if (listen) handle(JSON.parse(m.data)); };
 // Desktop shell (electron/main.mjs) sets window.bobShell from the tray and calls shell().
-type ShellPrefs = { muted: boolean; speak: boolean; sessions: boolean };
+type ShellPrefs = { muted: boolean; speak: boolean; sessions: boolean; widgets?: string[]; cols?: number; home?: string };
 const prefs: ShellPrefs = { muted: true, speak: config.speak === true, sessions: true };
 function shell() {
   const next = (window as unknown as { bobShell?: ShellPrefs }).bobShell;
   if (!next) return;
   Object.assign(prefs, next);
   presence.sessionsOn = prefs.sessions;
+  deck.configure(prefs.widgets, prefs.cols, prefs.home);   // menu bar › Panel
+  deckAt = 0;
   // Spoken replies on: get his voice loading now (~8 s), so the first answer isn't in the fallback voice.
   if (prefs.speak) fetch('/speak', { method: 'POST', body: JSON.stringify({ text: 'Hi.' }) }).catch(() => {});
 }
@@ -646,7 +837,11 @@ renderer.setAnimationLoop(() => {
     const mix = w < 1 ? blendFace(faceOf(prev, tp), faceOf(current, t), w) : faceOf(current, t);
     // Talking: the jaw follows two out-of-step waves, close enough to speech rhythm at this size.
     const talk = speaker.speaking ? 0.1 + (ctx.reduced ? 0.15 : 0.35 * Math.abs(Math.sin(now * 11) * Math.sin(now * 3.7))) : 0;
-    face.set({ ...mix, jawDrop: Math.max(mix.jawDrop ?? 0, talk), blink: Math.max(mix.blink ?? 0, blink(now)) });
+    // The pointer on his face: a smile.
+    smile.w += ((smile.on ? 1 : 0) - smile.w) * 0.15;
+    const smiled = { ...mix };
+    for (const [k, v] of Object.entries(PRESETS.happy)) smiled[k] = Math.max(smiled[k] ?? 0, v * smile.w);
+    face.set({ ...smiled, jawDrop: Math.max(smiled.jawDrop ?? 0, talk), blink: Math.max(smiled.blink ?? 0, blink(now)) });
     const pulse = ctx.reduced ? 0.5 : 0.5 + 0.5 * Math.sin(now * 6);
     (ring.material as THREE.MeshBasicMaterial).opacity = (current === 'needs_attention' ? w : prev === 'needs_attention' ? 1 - w : 0) * (0.35 + 0.5 * pulse);
     ring.scale.setScalar(1 + (ctx.reduced ? 0 : 0.08 * pulse));

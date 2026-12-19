@@ -22,15 +22,26 @@ export interface BuddyEvent {
   card?: Card;                // a tile that isn't a Claude Code session: a meeting, the focus timer (ambient.ts)
   uncard?: string;            // that tile's id: gone
   mirror?: boolean;          // before a meeting: the page shows your camera for a few seconds
+  agenda?: { title: string; start: number; end: number }[];   // the rest of today's timed events, for the panel's Calendar
+  front?: { id: string; name: string } | null;   // the app in front (only while the panel's Apps widget is on); null: forget it
   dictate?: 'start' | 'stop' | 'cancel';   // hold-Fn dictation: the page records while it's held
 }
 
 /** A non-session tile. at: the meeting's start, or when focus ends (ms since 1970). */
 export interface Card {
-  id: string; kind: 'meeting' | 'focus' | 'update' | 'music'; title: string;
+  id: string; kind: 'meeting' | 'focus' | 'update' | 'music' | 'call'; title: string;
   at?: number; url?: string; held?: string[];   // url: the call link (update: the DMG; music: the player app); held: what focus kept quiet
   note?: string;                                // update: the release's headline; music: the artist
   playing?: boolean;                            // music: false while paused
+  art?: string;                                 // music: the cover (a Spotify CDN link or /art)
+  duration?: number; position?: number;         // music: seconds
+  sampled?: number;                             // music: when position was read (ms since 1970)
+  player?: string;                              // music: the bundle id of the app playing it (a browser, for a tab)
+  source?: string;                              // music in a browser tab: "YouTube in Chrome"
+  controls?: boolean;                           // music in a browser tab: false = no player access; call: the mic can be muted from Bob
+  muted?: boolean;                              // call: the Mac's microphone is muted
+  leave?: boolean;                              // call: Bob can leave it (a meeting in a browser tab)
+  link?: string;                                // call: the meeting's address (Meet, Teams), for Copy link
 }
 
 /** Bob's own release downloads (the DMG or its release page), the only links an update tile may open. */

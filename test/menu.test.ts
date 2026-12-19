@@ -31,6 +31,32 @@ describe('menu', () => {
     expect(row.enabled).toBe(false);
     expect(row.click).toBeUndefined();
   });
+  it('lets you pick the panel widgets and columns, never zero widgets', () => {
+    const items = menuItems({ ...base, prefs: { ...prefs, widgets: ['music', 'calendar'], cols: 4 } }, a);
+    expect(find(items, 'Panel')?.sublabel).toBe('2 widgets · 2 side by side');
+    expect(find(items, 'Media')?.checked).toBe(true);
+    expect(find(items, 'Claude Code sessions')?.checked).toBe(false);
+    expect(find(items, '4 columns')?.checked).toBe(true);
+    find(items, '2 columns')?.click?.();
+    expect(calls.at(-1)).toEqual(['columns', 2]);
+    find(items, 'Calendar')?.click?.();
+    expect(calls.at(-1)).toEqual(['widget', 'calendar']);
+    const fresh = menuItems(base, a);   // nothing picked yet: the first four, Apps waits to be ticked
+    expect(find(fresh, 'Apps and browser tabs')?.checked).toBe(false);
+    expect(find(fresh, 'Calendar')?.checked).toBe(true);
+    expect(find(items, 'First: Media')).toBeDefined();
+    find(items, 'First: Media')?.submenu?.[1].click?.();
+    expect(calls.at(-1)).toEqual(['first', 'calendar']);
+    expect(find(items, "What you're doing")?.checked).toBe(true);   // the default
+    expect(find(items, 'What needs you')?.checked).toBe(false);
+    find(items, 'Where I left off')?.click?.();
+    expect(calls.at(-1)).toEqual(['home', 'last']);
+    const stale = menuItems({ ...base, prefs: { ...prefs, widgets: ['gone'], cols: 4 } }, a);   // nothing usable saved
+    expect(find(stale, 'Panel')?.sublabel).toBe('4 widgets · 4 side by side');
+    expect(find(stale, 'First: Media')).toBeDefined();   // the defaults lead with music
+    const one = menuItems({ ...base, prefs: { ...prefs, widgets: ['music'], cols: 1 } }, a);
+    expect((find(one, 'Media') as Item & { enabled?: boolean }).enabled).toBe(false);
+  });
   it('counts only permissions it could check', () => {
     expect(find(menuItems(base, a), 'Permissions')?.sublabel).toBe('2 of 3 allowed');
   });

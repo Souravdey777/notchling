@@ -6,7 +6,9 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createServer as createVite } from 'vite';
 import { mapHook, RELEASE_URL, updateCard, type BuddyEvent, type Card } from './events.ts';
-import { callLink, startAmbient, type MusicCmd } from './ambient.ts';
+import { ART_FILE, callLink, imageType, startAmbient, volume, type MusicCmd, type Track } from './ambient.ts';
+import { activate, appIcon, closeTab, frontApp, hideApp, onFront, readApps, setTracking, switchTab } from './apps.ts';
+import { startCalls } from './calls.ts';
 import { stayAwake, Work } from './awake.ts';
 import { watchAgents } from './agents.ts';
 import { chat, describeNow, isBusy, type Activity } from './brain.ts';
@@ -43,6 +45,8 @@ const activity = new Map<string, Activity>();
 const work = new Work();
 let awakeOn = true;
 setInterval(() => stayAwake(awakeOn && work.busy()), 30_000).unref();
+
+onFront((front) => broadcast({ front }));   // the app in front changed (only reported while the Apps widget is on)
 
 export function broadcast(ev: BuddyEvent) {
   const data = `data: ${JSON.stringify(ev)}\n\n`;
@@ -309,15 +313,27 @@ const handleNow = (res: http.ServerResponse) => { refreshPerms(); sendJson(res, 
 async function handleSettings(req: http.IncomingMessage, res: http.ServerResponse) {
   const p = await readJson(req);
   if (typeof p.awake === 'boolean') { awakeOn = p.awake; stayAwake(awakeOn && work.busy()); }
+  if (typeof p.apps === 'boolean') { appsOn = p.apps; void setTracking(p.apps); }   // the Apps widget on or off: follow the front app, or stop
+  calls?.configure(p);
+  if (typeof p.callpause === 'boolean') callPause = p.callpause;
   ambient.configure(p);
   sendJson(res, {});
 }
 
 /** POST /music {"cmd": "play"|"pause"|"playpause"|"next"|"previous"} (tray, or a spoken "pause"): answers with the track now. */
 async function handleMusic(req: http.IncomingMessage, res: http.ServerResponse) {
-  const { cmd } = await readJson(req);
-  if (!['play', 'pause', 'playpause', 'next', 'previous'].includes(cmd as string)) return res.writeHead(400).end();
-  sendJson(res, { track: await ambient.music(cmd as MusicCmd) });
+  const { cmd, position } = await readJson(req);
+  if (!['play', 'pause', 'playpause', 'next', 'previous', 'seek', 'show'].includes(cmd as string)) return res.writeHead(400).end();
+  if (cmd === 'seek' && typeof position !== 'number') return res.writeHead(400).end();
+  sendJson(res, { track: await ambient.music(cmd as MusicCmd, position as number | undefined) });
+}
+
+/** GET /volume: the Mac's output volume. POST /volume {"level": 0-100}: set it. Answers {level} (null if unknown). */
+async function handleVolume(req: http.IncomingMessage, res: http.ServerResponse) {
+  const p = req.method === 'POST' ? await readJson(req) : {};
+  if (req.method === 'POST' && typeof p.level !== 'number') return res.writeHead(400).end();
+  const level = await volume(p.level as number | undefined);
+  sendJson(res, { level: Number.isNaN(level) ? null : level });
 }
 
 /** POST /pomodoro {"on": true|false}: start or stop the focus timer (tray). */
@@ -336,6 +352,12 @@ function handleStream(req: http.IncomingMessage, res: http.ServerResponse) {
   if (updateTile) res.write(`data: ${JSON.stringify({ card: updateTile })}\n\n`);
   const song = ambient.song();
   if (song) res.write(`data: ${JSON.stringify({ card: song })}\n\n`);   // and with the song that's on
+  res.write(`data: ${JSON.stringify({ agenda: ambient.agenda() })}\n\n`);   // and today's calendar
+  const front = frontApp();
+  if (front) res.write(`data: ${JSON.stringify({ front })}\n\n`);   // and the app in front (Apps widget on)
+  calls?.pageConnected();   // a reload mid-recording never said it stopped
+  const call = calls?.now();
+  if (call) res.write(`data: ${JSON.stringify({ card: call })}\n\n`);   // and the call you're on
   clients.add(res);
   req.on('close', () => clients.delete(res));
 }
@@ -356,6 +378,9 @@ const trusted = (req: http.IncomingMessage) => {
   return OWN.has(req.headers.host ?? '') && (!origin || OWN.has(origin.replace(/^https?:\/\//, '')));
 };
 
+/** Bob's page (same origin) or no browser at all (curl, the tray): Sec-Fetch-Site is set by every current browser. */
+const ownPage = (req: http.IncomingMessage) => { const site = req.headers['sec-fetch-site']; return site === undefined || site === 'same-origin'; };
+
 server.on('request', (req, res) => {
   if (!trusted(req)) return res.writeHead(403).end();
   const path = (req.url ?? '/').split('?')[0];
@@ -366,6 +391,53 @@ server.on('request', (req, res) => {
   if (req.method === 'POST' && path === '/settings') return void handleSettings(req, res);
   if (req.method === 'POST' && path === '/music') return void handleMusic(req, res);
   if (req.method === 'GET' && path === '/now') return handleNow(res);
+  // Reads about this Mac (its apps, its tabs, the cover playing) only for Bob's own page or local tools: a browser
+  // marks a request another site makes (an <img> pointed here) as cross-site, and that gets nothing.
+  if (req.method === 'GET' && (path === '/apps' || path === '/appicon' || path === '/art' || path === '/volume') && !ownPage(req)) return res.writeHead(403).end();
+  if (path === '/volume' && (req.method === 'GET' || req.method === 'POST')) return void handleVolume(req, res);   // after the gate above
+  if (req.method === 'POST' && path === '/call') {   // the call card's buttons: {"act": "mute"|"unmute"|"open"|"leave"}
+    readJson(req, 256).then(async ({ act }) => {
+      const ok = ['mute', 'unmute', 'open', 'leave'].includes(act as string) && calls ? await calls.act(act as 'mute') : false;
+      res.writeHead(ok ? 204 : 400).end();
+    }).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+    return;
+  }
+  if (req.method === 'POST' && path === '/listening') {   // the page: Bob's own recording started or stopped (not a call)
+    readJson(req, 128).then(({ on, id }) => { if (typeof on === 'boolean' && typeof id === 'string' && id.length <= 40) calls?.listening(id, on); res.writeHead(204).end(); });
+    return;
+  }
+  // The panel's Apps widget (server/apps.ts): what's running and the browser's tabs; jump to an app or a tab.
+  if (req.method === 'GET' && path === '/apps') {
+    const tabs = new URL(req.url ?? '/', 'http://x').searchParams.get('tabs') !== '0';
+    readApps(12, tabs).then((a) => sendJson(res, a), () => res.writeHead(500).end());
+    return;
+  }
+  if (req.method === 'POST' && path === '/apps') {
+    readJson(req, 512).then(async (p) => {
+      const ok = typeof p.close === 'number' && typeof p.app === 'string' ? await closeTab(p.app, p.close, typeof p.title === 'string' ? p.title : '')
+        : typeof p.hide === 'string' ? await hideApp(p.hide)
+        : typeof p.tab === 'number' && typeof p.app === 'string' ? await switchTab(p.app, p.tab)
+        : typeof p.app === 'string' ? await activate(p.app) : false;
+      res.writeHead(ok ? 204 : 400).end();
+    }).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+    return;
+  }
+  if (req.method === 'GET' && path === '/appicon') {
+    const id = new URL(req.url ?? '/', 'http://x').searchParams.get('id') ?? '';
+    appIcon(id).then((png) => {
+      if (!png) return void res.writeHead(404).end();
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' }).end(png);
+    }, () => res.writeHead(500).end());
+    return;
+  }
+  if (req.method === 'GET' && path === '/art') {   // Apple Music's cover for the song playing (server/ambient.ts copies it out)
+    fs.readFile(ART_FILE, (err, b) => {
+      const type = err ? undefined : imageType(b);
+      if (!type) return void res.writeHead(404).end();
+      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(b);
+    });
+    return;
+  }
   if (req.method === 'POST' && path === '/notice') {   // the shell: a short line from Bob ("mic muted")
     readJson(req, 512).then(({ bubble }) => { if (typeof bubble === 'string' && bubble) broadcast({ session: 'ambient', bubble: bubble.slice(0, 40) }); res.writeHead(204).end(); });
     return;
@@ -417,6 +489,9 @@ async function openApp() {
   spawn(electron, ['.'], { stdio: 'inherit' }).on('exit', () => process.exit(0));
 }
 
+// Ctrl-C or a kill: leave through process.exit, so 'exit' hooks run (ambient.ts stops its player listener at once).
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => process.exit(0));
+
 server.on('error', async (e: NodeJS.ErrnoException) => {
   if (e.code !== 'EADDRINUSE') { console.error(e); process.exit(1); }
   if (!APP) { console.error(`[bob] port ${PORT} is busy (already running?)`); process.exit(1); }
@@ -425,9 +500,19 @@ server.on('error', async (e: NodeJS.ErrnoException) => {
   await vite.close();
   openApp();
 });
-let ambient: ReturnType<typeof startAmbient> = { focus: () => {}, mood: () => 'idle', configure: () => {}, now: () => ({ track: null, focus: false, focusEnds: 0 }), music: async () => null, song: () => null };
+let ambient: ReturnType<typeof startAmbient> = { focus: () => {}, mood: () => 'idle', configure: () => {}, now: () => ({ track: null, focus: false, focusEnds: 0 }), music: async () => null, resume: async () => {}, song: () => null, agenda: () => [], webmedia: () => false };
+let calls: ReturnType<typeof startCalls> | undefined, appsOn = false, callPause = true, pausedForCall: Track | null = null;
 server.listen(PORT, HOST, () => {
   ambient = startAmbient(broadcast);   // only once we own the port: a second server would double every reminder
+  // Calls: the card while you're on one. Meeting tabs are looked for only if Bob may already read your browser.
+  calls = startCalls({
+    send: (card) => broadcast(card ? { card } : { uncard: 'call' }), browsers: () => appsOn || ambient.webmedia(), agenda: () => ambient.agenda(),
+    // Pause music during calls (menu tick, on by default): paused as the call starts, played on after it, if Bob paused it.
+    // The very player it paused (Spotify, Music or that browser tab), even if another one is on show by then.
+    // Not a browser Bob can't look into: its "playing" is a guess (the call itself makes sound), and a media key could start it instead.
+    started: () => { const t = ambient.now().track; if (callPause && t?.playing && (!t.web || t.web.controls)) { pausedForCall = t; void ambient.music('pause'); } },
+    ended: () => { const t = pausedForCall; pausedForCall = null; if (t) void ambient.resume(t); },
+  });
   startCloneVoice();                   // same: one copy of the voice model in memory
   watchAgents(broadcast);              // Codex, Cursor, OpenCode, Copilot: no hooks, so a process scan
   console.log(`[bob] http://${HOST}:${PORT}`);
