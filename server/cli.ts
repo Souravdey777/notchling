@@ -7,6 +7,27 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+const WIN = process.platform === 'win32';
+
+/** Windows: the claude.exe to run. A bare "claude" only finds a real .exe on PATH (npm's claude.cmd shim can't be
+ *  spawned without a shell), so look where Claude Code installs itself, then in the newest VS Code extension. */
+export function claudeExe(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string {
+  if (!WIN) return 'claude';
+  if (env.BOB_CLAUDE_PATH) return env.BOB_CLAUDE_PATH;
+  for (const dir of (env.PATH ?? env.Path ?? '').split(path.delimiter)) {
+    if (dir && fs.existsSync(path.join(dir, 'claude.exe'))) return path.join(dir, 'claude.exe');
+  }
+  for (const p of [path.join(home, '.local', 'bin', 'claude.exe'), path.join(home, '.claude', 'local', 'claude.exe')]) if (fs.existsSync(p)) return p;
+  for (const root of ['.vscode', '.vscode-insiders', '.cursor', '.windsurf'].map((d) => path.join(home, d, 'extensions'))) {
+    let dirs: string[] = [];
+    try { dirs = fs.readdirSync(root).filter((d) => d.startsWith('anthropic.claude-code-')); } catch { continue; }
+    const ver = (d: string) => (/-(\d+)\.(\d+)\.(\d+)/.exec(d) ?? []).slice(1).map(Number);
+    dirs.sort((a, b) => { const [x, y] = [ver(a), ver(b)]; for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0); return 0; });
+    for (const d of dirs) { const p = path.join(root, d, 'resources', 'native-binary', 'claude.exe'); if (fs.existsSync(p)) return p; }
+  }
+  return 'claude';
+}
+
 export type Cli = 'claude-code' | 'codex' | 'gemini-cli' | 'opencode';
 export const CLIS: Cli[] = ['claude-code', 'codex', 'gemini-cli', 'opencode'];
 export const isCli = (p: string): p is Cli => (CLIS as string[]).includes(p);
@@ -41,9 +62,12 @@ export function buildCall(cli: Cli, req: { model?: string; system: string; piece
       // no MCP servers, nothing saved: just the model.
       const content = req.pieces.map((p) => ('text' in p ? { type: 'text', text: p.text }
         : { type: 'image', source: { type: 'base64', media_type: p.mediaType, data: p.image } }));
+      // The system prompt goes in a file: Windows caps a command line at 32,767 characters, and hands' prompt is long.
+      const systemFile = path.join(req.dir, 'system.txt');
+      fs.writeFileSync(systemFile, req.system);
       return {
-        cmd: 'claude',
-        args: ['-p', ...model, '--system-prompt', req.system, '--tools', '', '--settings', '{"disableAllHooks":true}', '--strict-mcp-config',
+        cmd: claudeExe(),
+        args: ['-p', ...model, '--system-prompt-file', systemFile, '--tools', '', '--settings', '{"disableAllHooks":true}', '--strict-mcp-config',
           '--disable-slash-commands', '--no-session-persistence', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
         stdin: JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n',
       };
@@ -102,7 +126,7 @@ export async function ask(cli: Cli, req: { model?: string; system: string; piece
     const call = buildCall(cli, { ...req, dir });
     // Claude Code prefers an API key when it sees one; this is the subscription path, so it doesn't get one.
     const env = { ...process.env };
-    if (cli === 'claude-code') delete env.ANTHROPIC_API_KEY;
+    if (cli === 'claude-code') { delete env.ANTHROPIC_API_KEY; delete env.CLAUDECODE; }   // CLAUDECODE: Bob may start from inside a session
     const { code, stdout, stderr } = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
       const child = spawn(call.cmd, call.args, { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'], signal: req.signal, timeout: req.timeoutMs ?? 120_000 });
       let stdout = '', stderr = '';

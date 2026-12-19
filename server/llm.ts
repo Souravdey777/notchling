@@ -4,6 +4,8 @@
 // so this one small adapter covers them, and the CLIs come back through it in the same shape.
 // With a local model nothing he hears or sees leaves this Mac.
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
 import { ask, CliError, firstObject, isCli, SIGN_IN, toolPrompt, type Cli, type Piece } from './cli.ts';
 
@@ -12,7 +14,12 @@ type Models = { fast?: string; strong?: string };
 interface Brain { provider?: Provider; gemini?: Models; local?: { url?: string } & Models; 'claude-code'?: Models; codex?: Models; 'gemini-cli'?: Models; opencode?: Models }
 
 const cfg = (JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8')) as { brain?: Brain }).brain ?? {};
-let current: Provider = (process.env.BOB_PROVIDER as Provider) || cfg.provider || 'claude';
+// Windows without an API key: think through the Claude subscription Claude Code is signed in to. (The key may be
+// in ~/.bob/.env, which brain.ts loads too, but after this module has read the environment.)
+try { process.loadEnvFile(path.join(process.env.BOB_HOME ?? path.join(os.homedir(), '.bob'), '.env')); } catch { /* no file */ }
+const noKey = process.platform === 'win32' && !process.env.ANTHROPIC_API_KEY;
+const chosen: Provider = cfg.provider || 'claude';
+let current: Provider = (process.env.BOB_PROVIDER as Provider) || (chosen === 'claude' && noKey ? 'claude-code' : chosen);   // BOB_PROVIDER: exactly that
 
 export const provider = () => current;
 /** The tray's Thinks with menu (POST /model). */

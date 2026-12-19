@@ -21,7 +21,8 @@ const stateFile = path.join(app.getPath('userData'), 'window.json');
 const load = () => { try { const { demo: _, ...saved } = JSON.parse(fs.readFileSync(stateFile, 'utf8')); return saved; } catch { return {}; } };
 // The ticks the server needs (Show under the notch, Nudges and alerts, Keep Mac awake): all on by default.
 const SERVER_PREFS = ['meetings', 'music', 'water', 'bed', 'health', 'awake'];
-const prefs = { muted: true, speak: false, sessions: true, provider: 'claude', ...Object.fromEntries(SERVER_PREFS.map((k) => [k, true])), ...load() };
+// Windows: no API key needed, Bob thinks through your Claude subscription (Claude Code signed in).
+const prefs = { muted: true, speak: false, sessions: true, provider: process.platform === 'win32' && !process.env.ANTHROPIC_API_KEY ? 'claude-code' : 'claude', ...Object.fromEntries(SERVER_PREFS.map((k) => [k, true])), ...load() };
 const save = () => fs.writeFileSync(stateFile, JSON.stringify(prefs));
 const BOB_HOME = process.env.BOB_HOME ?? path.join(os.homedir(), '.bob');
 const post = (route, body) => fetch(`${URL}${route}`, { method: 'POST', body: JSON.stringify(body) });
@@ -207,7 +208,7 @@ if (app.isPackaged) {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', PATH: [
       '/opt/homebrew/bin', '/usr/local/bin', path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.opencode', 'bin'),
       path.join(os.homedir(), '.claude', 'local'), process.env.PATH ?? '/usr/bin:/bin',
-    ].join(':') },
+    ].join(path.delimiter) },
   });
 }
 app.on('will-quit', () => server?.kill());
