@@ -13,7 +13,7 @@
 <p align="center"><b>An open-source alternative to OpenAI's Skydive</b> that lives in your notch and runs on the model you choose, including one on your Mac.<br>
   <a href="https://notchling.souravdey.space">notchling.souravdey.space</a> · <a href="https://github.com/Souravdey777/notchling/releases/latest">Download for Mac</a> · <a href="CONTRIBUTING.md">Contribute</a></p>
 
-<p align="center"><b>macOS only</b> (Apple Silicon recommended) · bring your own API key or use your Claude, ChatGPT or Google subscription · MIT</p>
+<p align="center"><b>macOS</b> (Apple Silicon recommended), <b>Windows</b> preview · bring your own API key or use your Claude, ChatGPT or Google subscription · MIT</p>
 
 <p align="center">
   <img src="docs/images/island.webp" width="880" alt="Bob's island in a MacBook notch, looping: hovering shows three Claude Code session tiles, then he texts Jev step by step in Contacts and Messages with a Stop button, asks Allow or Cancel before sending, and says Done">
@@ -67,6 +67,20 @@ npm run package -- --dmg       # also makes dist/Bob-the-Notchling-<version>-arm
 ```
 
 Open it from Applications: Bob starts his own server, lives in the notch with his face in the menu bar, and logs to `~/.bob/app.log`. Then hook him into Claude Code with `npx bob install`. `npm run icons` rebuilds the app and menu bar icons from `assets/concept/view-front.png`.
+
+## Windows (preview)
+
+Bob runs on Windows 10 and 11 from source, and thinks through your Claude subscription, so there's no API key to buy:
+
+```powershell
+npm install
+npm run dev              # server on 127.0.0.1:4848 + the island at the top of the screen
+npx bob install          # hook it into Claude Code
+```
+
+- **Brain.** With no `ANTHROPIC_API_KEY`, he uses Claude Code (signed in to your Claude plan): the `claude.exe` on your PATH, from Claude Code's own installer, or the newest Claude Code VS Code extension. `BOB_CLAUDE_PATH` points him at another one. Sign in once by running `claude` in a terminal.
+- **Hands.** `native/hands-win.cs` speaks the same protocol as the Mac's `hands.swift`: SendInput for the mouse and keyboard, UI Automation for the buttons and fields of the front window, GDI for screenshots. It's built on first use with the C# compiler that ships with Windows, so there's nothing to install and no permissions to grant. Esc twice stops a task.
+- **Not on Windows yet:** his drawn cursor, on-device speech (use Whisper), hold-to-dictate, the music, battery and calendar watchers, and an installer. Windows won't let him type into apps running as administrator, or into UAC prompts.
 
 ## Quick start
 

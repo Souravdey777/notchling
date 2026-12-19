@@ -67,7 +67,7 @@ function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
     res.writeHead(202, { 'Content-Type': 'application/json' }).end('{}');
     broadcast({ session: 'bob', state: 'working', reply: { text: '' } });
     // "lock the screen", "kill port 3000", "next song": done here, no model.
-    const mac = macCommand(text);
+    const mac = process.platform === 'darwin' ? macCommand(text) : undefined;   // its commands are macOS's
     if (mac) {
       runMac(mac, { ask: (q) => ask(q, broadcast, new AbortController().signal), music: ambient.music })
         .catch(() => "That didn't work. macOS may need to allow Bob first.")

@@ -19,6 +19,8 @@ const SECRET = /pass(word|code|phrase)|\bpin\b|cvv|cvc|card ?number|security cod
 const DANGER_KEYS: Record<string, string> = {
   'cmd+q': 'quits the app', 'cmd+delete': 'moves it to the Trash', 'cmd+shift+delete': 'empties the Trash',
   'cmd+alt+delete': 'deletes it right away',
+  // Windows
+  'alt+f4': 'closes the window', 'shift+delete': 'deletes it right away, without the Recycle Bin',
 };
 
 /** "super+BackSpace" → "cmd+delete": one spelling per key, modifiers in a fixed order. */
