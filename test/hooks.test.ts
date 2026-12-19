@@ -39,8 +39,9 @@ describe('settings merge', () => {
 describe('cli', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-'));
   const file = path.join(home, '.claude', 'settings.json');
+  // USERPROFILE too: on Windows os.homedir() reads it, not HOME, so HOME alone would write the real file.
   const cli = (cmd: string) =>
-    execFileSync('node', ['scripts/cli.ts', cmd], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
+    execFileSync('node', ['scripts/cli.ts', cmd], { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: 'utf8' });
 
   it('backs up, installs, reinstalls as a no-op and uninstalls (temp HOME, never the real file)', () => {
     fs.mkdirSync(path.dirname(file));
