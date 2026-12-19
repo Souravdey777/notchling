@@ -3,6 +3,9 @@
 // screenshots through GDI. Built on first use with the C# compiler that ships with Windows (.NET Framework 4),
 // so there is nothing to install. C# 5 only: that compiler is old.
 //
+// Started with --pipe NAME --token T --sid S (Bob's "run as administrator"), it talks over a named pipe that only
+// that user can open, after the one-time token, instead of stdin/stdout: an elevated process can't be given pipes.
+//
 // Coordinates are physical pixels of the virtual screen, origin top-left of the primary display (the process is
 // per-monitor DPI aware, so UI Automation, SetCursorPos and the screenshot all agree).
 using System;
@@ -13,6 +16,9 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.IO.Pipes;
+using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -48,7 +54,24 @@ static class Native {
   [DllImport("kernel32.dll")] public static extern IntPtr GetModuleHandle(string name);
   [DllImport("user32.dll")] public static extern short VkKeyScan(char c);
 
+  [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
+  [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+  [DllImport("kernel32.dll")] public static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS s);
+  [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
+  [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+  [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+  [DllImport("advapi32.dll")] public static extern bool OpenProcessToken(IntPtr p, uint access, out IntPtr token);
+  [DllImport("advapi32.dll")] public static extern bool GetTokenInformation(IntPtr token, int cls, out int info, int len, out int ret);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  public static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(string sddl, uint revision, out IntPtr sd, out uint size);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  public static extern SafePipeHandle CreateNamedPipe(string name, uint openMode, uint pipeMode, uint maxInstances, uint outBuf, uint inBuf, uint timeout, ref SECURITY_ATTRIBUTES sa);
+  [DllImport("kernel32.dll", SetLastError = true)] public static extern bool ConnectNamedPipe(SafePipeHandle h, IntPtr overlapped);
+
   public delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize, dwTime; }
+  [StructLayout(LayoutKind.Sequential)] public struct SYSTEM_POWER_STATUS { public byte ACLineStatus, BatteryFlag, BatteryLifePercent, SystemStatusFlag; public int BatteryLifeTime, BatteryFullLifeTime; }
+  [StructLayout(LayoutKind.Sequential)] public struct SECURITY_ATTRIBUTES { public int nLength; public IntPtr lpSecurityDescriptor; public bool bInheritHandle; }
 
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
@@ -101,10 +124,11 @@ static class Hands {
     return (vk >= 0x21 && vk <= 0x28) || vk == 0x2D || vk == 0x2E || vk == 0x5B || vk == 0x5C || vk == 0xA3 || vk == 0xA5 || vk == 0x6F || vk == 0x90;
   }
 
-  static Point Pointer() { Native.POINT p; Native.GetCursorPos(out p); return new Point(p.X, p.Y); }
+  public static Point Pointer() { Native.POINT p; Native.GetCursorPos(out p); return new Point(p.X, p.Y); }
   static void MoveTo(Point p) { Native.SetCursorPos(p.X, p.Y); Thread.Sleep(15); }
 
   static void Click(Point at, string button, int count, ushort[] mods) {
+    Glide(at);
     MoveTo(at);
     uint down = button == "right" ? M_RIGHTDOWN : button == "middle" ? M_MIDDLEDOWN : M_LEFTDOWN;
     uint up = button == "right" ? M_RIGHTUP : button == "middle" ? M_MIDDLEUP : M_LEFTUP;
@@ -115,6 +139,7 @@ static class Hands {
   }
 
   static void Scroll(Point at, string dir, int amount, ushort[] mods) {
+    Glide(at);
     MoveTo(at);
     foreach (var m in mods) Input(Key(m, true, 0));
     try {
@@ -250,7 +275,30 @@ static class Hands {
     targetWindow = h;
     Activate(h);
     uint pid; Native.GetWindowThreadProcessId(h, out pid);
-    return new Dictionary<string, object> { { "app", AppName(h) }, { "pid", (int)pid }, { "title", Title(h) } };
+    return new Dictionary<string, object> { { "app", AppName(h) }, { "pid", (int)pid }, { "title", Title(h) }, { "elevated", Elevated(pid) && !selfElevated } };
+  }
+
+  // An app running as administrator ignores our input (Windows' UIPI) unless we're elevated too. When its token
+  // can't even be read from here, it's elevated (or a system process): either way, out of reach.
+  static readonly bool selfElevated = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+  static bool Elevated(uint pid) {
+    var p = Native.OpenProcess(0x1000 /* QUERY_LIMITED_INFORMATION */, false, pid);
+    if (p == IntPtr.Zero) return true;
+    try {
+      IntPtr tok;
+      if (!Native.OpenProcessToken(p, 0x8 /* TOKEN_QUERY */, out tok)) return true;
+      try { int e, n; return Native.GetTokenInformation(tok, 20 /* TokenElevation */, out e, 4, out n) && e != 0; }
+      finally { Native.CloseHandle(tok); }
+    } finally { Native.CloseHandle(p); }
+  }
+
+  static Dictionary<string, object> Activate(string name) {
+    string want = name.Trim().ToLowerInvariant().Replace(" ", "");
+    foreach (var h in OrdinaryWindows()) {
+      string a = AppName(h).ToLowerInvariant().Replace(" ", "");
+      if (a == want || a.StartsWith(want) || Title(h).ToLowerInvariant().Replace(" ", "").Contains(want)) { Activate(h); return OK; }
+    }
+    throw new Fail(name + " isn't open");
   }
 
   static readonly string[] SECRET = { "password", "credential", "bitwarden", "lastpass", "dashlane", "keeper", "enpass", "keepass", "1password" };
@@ -464,6 +512,34 @@ static class Hands {
     return name + " isn't open";
   }
 
+  // ---- the machine, for his ambient watchers ----
+
+  static Dictionary<string, object> Sys() {
+    var li = new Native.LASTINPUTINFO { cbSize = 8 };
+    Native.GetLastInputInfo(ref li);
+    long idle = (uint)Environment.TickCount - li.dwTime;
+    Native.SYSTEM_POWER_STATUS ps;
+    int pct = 100; bool discharging = false;
+    if (Native.GetSystemPowerStatus(out ps) && (ps.BatteryFlag & 128) == 0 && ps.BatteryLifePercent <= 100) {
+      pct = ps.BatteryLifePercent; discharging = ps.ACLineStatus == 0;
+    }
+    return new Dictionary<string, object> { { "idleMs", idle }, { "battery", pct }, { "discharging", discharging } };
+  }
+
+  // Spotify's window title is "Artist - Song" while playing, and "Spotify ..." while paused.
+  static Dictionary<string, object> Music() {
+    foreach (var p in Process.GetProcessesByName("Spotify")) {
+      string t;
+      try { t = p.MainWindowTitle; } catch { continue; }
+      if (string.IsNullOrEmpty(t)) continue;
+      var track = new Dictionary<string, object> { { "app", "Spotify" }, { "name", "" }, { "artist", "" }, { "playing", false } };
+      int dash = t.IndexOf(" - ");
+      if (!t.StartsWith("Spotify") && dash > 0) { track["artist"] = t.Substring(0, dash); track["name"] = t.Substring(dash + 3); track["playing"] = true; }
+      return new Dictionary<string, object> { { "track", track } };
+    }
+    return new Dictionary<string, object> { { "track", null } };
+  }
+
   // ---- clipboard (dictation's paste): STA thread, text only ----
 
   static void Paste(string text) {
@@ -481,28 +557,106 @@ static class Hands {
     if (err != null) throw new Fail(err.Message);
   }
 
-  // ---- Esc twice within 0.6 s, anywhere: stop (a low-level keyboard hook on its own thread) ----
+  // ---- his drop cursor and bubble: a click-through window on the hook thread, kept out of screenshots ----
+
+  public static Overlay ui;
+  static void OnUi(Action a) { if (ui != null) try { ui.Invoke(a); } catch { } }
+  static void Glide(Point to) {
+    if (ui == null || !ui.IsUp) return;
+    PointF from = ui.Drop;
+    for (int i = 1; i <= 10; i++) {
+      float t = i / 10f, e = t * t * (3 - 2 * t);
+      var p = new PointF(from.X + (to.X - from.X) * e, from.Y + (to.Y - from.Y) * e);
+      OnUi(() => ui.MoveDrop(p));
+      Thread.Sleep(18);
+    }
+  }
+
+  // ---- Esc twice within 0.6 s, anywhere: stop. Ctrl+Win held: dictation (the Mac's Fn). One low-level hook. ----
 
   static Native.HookProc hookProc;   // kept alive: the GC must not collect a delegate Windows still calls
   static DateTime lastEsc = DateTime.MinValue;
-  static void WatchKeys() {
+  static bool ctrlDown, winDown, dictating, otherKey;
+  static void Event(Dictionary<string, object> e) { ThreadPool.QueueUserWorkItem(_ => Send(e)); }   // never block the hook
+
+  static IntPtr OnKey(int code, IntPtr w, IntPtr l) {
+    if (code < 0) return Native.CallNextHookEx(IntPtr.Zero, code, w, l);
+    var k = (Native.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(l, typeof(Native.KBDLLHOOKSTRUCT));
+    if ((k.flags & 0x10) != 0) return Native.CallNextHookEx(IntPtr.Zero, code, w, l);   // our own SendInput
+    int msg = (int)w;
+    bool down = msg == 0x0100 || msg == 0x0104, up = msg == 0x0101 || msg == 0x0105;
+    uint vk = k.vkCode;
+    bool isCtrl = vk == 0xA2 || vk == 0xA3 || vk == 0x11, isWin = vk == 0x5B || vk == 0x5C;
+    if (down) {
+      if (vk == 0x1B) {
+        if ((DateTime.Now - lastEsc).TotalSeconds < 0.6) { Event(new Dictionary<string, object> { { "event", "stop" } }); lastEsc = DateTime.MinValue; }
+        else lastEsc = DateTime.Now;
+      }
+      if (isCtrl) ctrlDown = true;
+      else if (isWin) winDown = true;
+      else if (ctrlDown || winDown) {   // a shortcut (Ctrl+Win+D, Ctrl+C), not dictation
+        otherKey = true;
+        if (dictating) { dictating = false; Event(new Dictionary<string, object> { { "event", "fn" }, { "cancel", true } }); }
+      }
+      if (ctrlDown && winDown && !dictating && !otherKey) { dictating = true; Event(new Dictionary<string, object> { { "event", "fn" }, { "down", true } }); }
+    } else if (up) {
+      bool was = dictating;
+      if (isCtrl) ctrlDown = false;
+      if (isWin) winDown = false;
+      if (dictating && (isCtrl || isWin)) { dictating = false; Event(new Dictionary<string, object> { { "event", "fn" }, { "down", false } }); }
+      if (!ctrlDown && !winDown) otherKey = false;
+      if (was && isWin) {
+        // Win let go on its own opens the Start menu: a key no one uses first, then Win up, both our own.
+        Input(Key(0xE8, true, 0), Key(0xE8, false, 0), Key((ushort)vk, false, 0));
+        return new IntPtr(1);
+      }
+    }
+    return Native.CallNextHookEx(IntPtr.Zero, code, w, l);
+  }
+
+  static void StartUi() {
+    var ready = new ManualResetEvent(false);
     var t = new Thread(() => {
-      hookProc = (code, w, l) => {
-        if (code >= 0 && (int)w == 0x0100 /* WM_KEYDOWN */) {
-          var k = (Native.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(l, typeof(Native.KBDLLHOOKSTRUCT));
-          bool injected = (k.flags & 0x10) != 0;   // ignore our own SendInput
-          if (k.vkCode == 0x1B && !injected) {
-            if ((DateTime.Now - lastEsc).TotalSeconds < 0.6) { Send(new Dictionary<string, object> { { "event", "stop" } }); lastEsc = DateTime.MinValue; }
-            else lastEsc = DateTime.Now;
-          }
-        }
-        return Native.CallNextHookEx(IntPtr.Zero, code, w, l);
-      };
+      ui = new Overlay();
+      var h = ui.Handle;   // made now, so Invoke works while it's hidden
+      Native.SetWindowDisplayAffinity(h, 0x11 /* WDA_EXCLUDEFROMCAPTURE: not in his own screenshots */);
+      hookProc = OnKey;
       Native.SetWindowsHookEx(13 /* WH_KEYBOARD_LL */, hookProc, Native.GetModuleHandle(null), 0);
-      Application.Run();   // the hook needs a message loop
+      ready.Set();
+      Application.Run();   // the hook and the overlay need a message loop
     });
     t.IsBackground = true;
+    t.SetApartmentState(ApartmentState.STA);
     t.Start();
+    ready.WaitOne(5000);
+  }
+
+  // ---- talking over a pipe when elevated ----
+
+  static Stream OpenPipe(string name, string token, string sid) {
+    if (string.IsNullOrEmpty(sid)) sid = WindowsIdentity.GetCurrent().User.Value;
+    // Only that user (and SYSTEM) may open it, and a normal, medium-integrity Bob may write to this elevated one.
+    string sddl = "D:P(A;;GA;;;" + sid + ")(A;;GA;;;SY)S:(ML;;NW;;;ME)";
+    IntPtr sd; uint size;
+    if (!Native.ConvertStringSecurityDescriptorToSecurityDescriptor(sddl, 1, out sd, out size)) throw new Fail("bad security descriptor");
+    var sa = new Native.SECURITY_ATTRIBUTES { nLength = Marshal.SizeOf(typeof(Native.SECURITY_ATTRIBUTES)), lpSecurityDescriptor = sd };
+    // DUPLEX | FIRST_PIPE_INSTANCE (no squatting on the name); REJECT_REMOTE_CLIENTS; one client.
+    var h = Native.CreateNamedPipe(@"\\.\pipe\" + name, 0x3 | 0x00080000, 0x8, 1, 65536, 65536, 0, ref sa);
+    if (h.IsInvalid) throw new Fail("couldn't make the pipe: " + Marshal.GetLastWin32Error());
+    var connected = new ManualResetEvent(false);
+    var t = new Thread(() => { Native.ConnectNamedPipe(h, IntPtr.Zero); connected.Set(); });
+    t.IsBackground = true; t.Start();
+    if (!connected.WaitOne(60000)) Environment.Exit(2);   // Bob never came: don't linger elevated
+    var pipe = new NamedPipeServerStream(PipeDirection.InOut, false, true, h);
+    var first = ReadLine(pipe);
+    if (first != token) Environment.Exit(3);
+    return pipe;
+  }
+  static string ReadLine(Stream s) {
+    var bytes = new List<byte>();
+    int b;
+    while ((b = s.ReadByte()) >= 0 && b != '\n') { bytes.Add((byte)b); if (bytes.Count > 4096) break; }
+    return Encoding.UTF8.GetString(bytes.ToArray()).Trim();
   }
 
   // ---- commands ----
@@ -536,13 +690,28 @@ static class Hands {
       case "info":
       case "permissions": {
         var b = Screen.PrimaryScreen.Bounds;
-        return new Dictionary<string, object> { { "width", b.Width }, { "height", b.Height }, { "accessibility", true }, { "screen", true } };
+        return new Dictionary<string, object> { { "width", b.Width }, { "height", b.Height }, { "accessibility", true }, { "screen", true }, { "elevated", selfElevated } };
       }
-      case "show": case "say": case "point":   // his drop cursor isn't drawn on Windows yet
+      case "show": {
+        bool visible = cmd.ContainsKey("visible") && cmd["visible"] is bool && (bool)cmd["visible"];
+        object f; bool? follow = cmd.TryGetValue("follow", out f) && f is bool ? (bool?)(bool)f : null;
+        OnUi(() => { if (follow.HasValue) ui.Follow = follow.Value; ui.SetShown(visible); });
         return OK;
+      }
+      case "say": {
+        string text = Str(cmd, "text", ""); int ms = Int(cmd, "ms", 4000);
+        OnUi(() => ui.Say(text, ms));
+        return OK;
+      }
+      case "point": Glide(at); return OK;   // only the drop moves: shows where an element action lands
       case "target": return Target();
       case "inspect": return Inspect(Pt(cmd, "at"));
-      case "elements": return ReadElements(Int(cmd, "limit", 150));
+      case "elements": {
+        var r = ReadElements(Int(cmd, "limit", 150));
+        // Chromium and Electron apps build their tree only once a screen reader asks: the first look wakes it.
+        if (((List<object>)r["elements"]).Count < 5) { Thread.Sleep(300); r = ReadElements(Int(cmd, "limit", 150)); }
+        return r;
+      }
       case "press": PressElement(Element(cmd)); return OK;
       case "focus": {
         var e = Element(cmd);
@@ -550,7 +719,7 @@ static class Hands {
         return OK;
       }
       case "cursor": { var p = Pointer(); return new Dictionary<string, object> { { "x", p.X }, { "y", p.Y } }; }
-      case "move": MoveTo(at); return OK;
+      case "move": Glide(at); MoveTo(at); return OK;
       case "click": Click(at, Str(cmd, "button", "left"), Int(cmd, "count", 1), Mods(cmd)); return OK;
       case "down": case "up": {
         MoveTo(at);
@@ -604,6 +773,16 @@ static class Hands {
       }
       case "open": Open(Str(cmd, "target", "")); return OK;
       case "quit": return new Dictionary<string, object> { { "did", Quit(Str(cmd, "app", "")) } };
+      case "activate": return Activate(Str(cmd, "app", ""));
+      case "sys": return Sys();
+      case "music": return Music();
+      case "awake": {   // held by the UI thread, which lives as long as we do
+        bool on = cmd.ContainsKey("on") && cmd["on"] is bool && (bool)cmd["on"];
+        OnUi(() => Native.SetThreadExecutionState(on ? 0x80000001u /* CONTINUOUS | SYSTEM_REQUIRED */ : 0x80000000u));
+        return OK;
+      }
+      case "whoami":
+        return new Dictionary<string, object> { { "sid", WindowsIdentity.GetCurrent().User.Value }, { "elevated", selfElevated } };
       case "read": throw new Fail("reading text from pictures isn't on Windows yet");
       case "transcribe": throw new Fail("on-device speech isn't on Windows yet; set up Whisper instead");
       default: throw new Fail("unknown op " + op);
@@ -625,8 +804,15 @@ static class Hands {
       Console.WriteLine("ok");
       return 0;
     }
-    WatchKeys();
-    var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+    Stream input = Console.OpenStandardInput();
+    int pi = Array.IndexOf(args, "--pipe");
+    if (pi >= 0 && pi + 1 < args.Length) {
+      int ti = Array.IndexOf(args, "--token"), si = Array.IndexOf(args, "--sid");
+      var pipe = OpenPipe(args[pi + 1], ti >= 0 && ti + 1 < args.Length ? args[ti + 1] : Guid.NewGuid().ToString(), si >= 0 && si + 1 < args.Length ? args[si + 1] : null);
+      input = pipe; stdout = pipe;
+    }
+    StartUi();
+    var stdin = new StreamReader(input, new UTF8Encoding(false));
     string line;
     while ((line = stdin.ReadLine()) != null) {
       Dictionary<string, object> cmd;
@@ -647,5 +833,70 @@ static class Hands {
       }
     }
     return 0;
+  }
+}
+
+// His drop: a small blue drop with a white rim, and a dark bubble beside it for what he's saying.
+class Overlay : Form {
+  public bool Follow = true, IsUp;
+  public PointF Drop;
+  string bubble = "";
+  readonly System.Windows.Forms.Timer follow = new System.Windows.Forms.Timer { Interval = 33 };
+  readonly System.Windows.Forms.Timer hideBubble = new System.Windows.Forms.Timer();
+  static readonly Font font = new Font("Segoe UI", 10f);
+  const int R = 9, PAD = 4;
+
+  public Overlay() {
+    FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
+    BackColor = Color.Magenta; TransparencyKey = Color.Magenta; DoubleBuffered = true;
+    Bounds = new Rectangle(-100, -100, 2 * (R + PAD), 2 * (R + PAD));
+    follow.Tick += (s, e) => { if (Follow && IsUp) { var p = Hands.Pointer(); MoveDrop(new PointF(p.X + 14, p.Y + 18)); } };
+    follow.Start();
+    hideBubble.Tick += (s, e) => { hideBubble.Stop(); bubble = ""; Layout2(); };
+  }
+  protected override bool ShowWithoutActivation { get { return true; } }
+  protected override CreateParams CreateParams {
+    get {
+      var cp = base.CreateParams;
+      cp.ExStyle |= 0x80000 /* LAYERED */ | 0x20 /* TRANSPARENT */ | 0x80 /* TOOLWINDOW */ | 0x08000000 /* NOACTIVATE */ | 0x8 /* TOPMOST */;
+      return cp;
+    }
+  }
+
+  public void SetShown(bool on) {
+    if (on && !IsUp) { var p = Hands.Pointer(); Drop = new PointF(p.X + 14, p.Y + 18); Layout2(); Show(); }
+    if (!on && IsUp) { Hide(); bubble = ""; }
+    IsUp = on;
+  }
+  public void Say(string text, int ms) {
+    bubble = text ?? "";
+    hideBubble.Stop();
+    if (ms > 0) { hideBubble.Interval = ms; hideBubble.Start(); }
+    Layout2();
+  }
+  public void MoveDrop(PointF p) { Drop = p; Layout2(); }
+
+  Size BubbleSize() {
+    if (bubble.Length == 0) return Size.Empty;
+    var sz = TextRenderer.MeasureText(bubble, font, new Size(300, 400), TextFormatFlags.WordBreak);
+    return new Size(Math.Min(300, sz.Width) + 16, Math.Min(400, sz.Height) + 10);
+  }
+  void Layout2() {
+    var b = BubbleSize();
+    int w = 2 * (R + PAD) + (b.Width > 0 ? b.Width + 6 : 0), h = Math.Max(2 * (R + PAD), b.Height);
+    var loc = new Point((int)Drop.X - R - PAD, (int)Drop.Y - R - PAD);
+    if (Size != new Size(w, h)) Size = new Size(w, h);
+    if (Location != loc) Location = loc;
+    Invalidate();
+  }
+  protected override void OnPaint(PaintEventArgs e) {
+    var g = e.Graphics;   // no anti-aliasing: it would fringe pink against the transparency key
+    g.FillEllipse(Brushes.White, PAD - 2, PAD - 2, 2 * R + 4, 2 * R + 4);
+    using (var blue = new SolidBrush(Color.FromArgb(59, 130, 246))) g.FillEllipse(blue, PAD, PAD, 2 * R, 2 * R);
+    var b = BubbleSize();
+    if (b.Width == 0) return;
+    var rect = new Rectangle(2 * (R + PAD) + 6, 0, b.Width - 1, b.Height - 1);
+    using (var dark = new SolidBrush(Color.FromArgb(31, 41, 55))) g.FillRectangle(dark, rect);
+    TextRenderer.DrawText(g, bubble, font, new Rectangle(rect.X + 8, rect.Y + 5, rect.Width - 16, rect.Height - 10), Color.White, Color.FromArgb(31, 41, 55), TextFormatFlags.WordBreak);
   }
 }

@@ -8,6 +8,9 @@ import { AnimationController, MIN_SHOW, blendFace, blendPose } from './controlle
 import { Face, PRESETS } from './face';
 import type { BuddyEvent, State } from '../server/events';
 import { Presence } from './presence';
+import { COMPUTER, keyCap, localizeKeys } from './platform';
+
+localizeKeys();
 import { fillBubble, scrollIfLong } from './bubble';
 import { chime } from './sound';
 import { Speaker, record } from './voice';
@@ -153,7 +156,7 @@ const YES = /^\W*(yes|yeah|yep|yup|sure|ok(ay)?|allow( it)?|go ahead|do it|confi
 const NO = /^\W*(no|nope|nah|cancel|stop|don'?t|deny|never ?mind)\b/i;
 function showAttn(ev: BuddyEvent) {
   attn = { text: ev.bubble ?? 'needs you', session: ev.session, confirm: ev.confirm };
-  msgBox.querySelector('.title')!.textContent = ev.project ?? (ev.session === 'hands' ? 'On your Mac' : 'Claude Code');
+  msgBox.querySelector('.title')!.textContent = ev.project ?? (ev.session === 'hands' ? `On your ${COMPUTER}` : 'Claude Code');
   msgBox.querySelector('.text')!.textContent = attn.text;
   const actions = msgBox.querySelector('.actions')!;
   const button = (label: string, primary: boolean, click: () => void) =>
@@ -178,7 +181,7 @@ function showAttn(ev: BuddyEvent) {
       fetch('/confirm', { method: 'POST', body: JSON.stringify({ id, approved }) }).catch(() => {});
     };
     actions.replaceChildren(button('Cancel', false, () => answer(false)), button('Allow', true, () => answer(true)));
-    actions.querySelectorAll('button').forEach((b, i) => b.append(Object.assign(document.createElement('kbd'), { textContent: i ? '↩' : 'esc' })));
+    actions.querySelectorAll('button').forEach((b, i) => b.append(Object.assign(document.createElement('kbd'), { textContent: i ? keyCap('↩') : 'esc' })));
     const timer = msgBox.querySelector('.timer')!;
     timer.replaceChildren(document.createElement('i'));   // restart the 2-minute run-out
     msgBox.classList.add('asking');

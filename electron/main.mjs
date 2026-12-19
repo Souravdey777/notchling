@@ -157,9 +157,10 @@ const ACTIONS = {
   brain: (id) => { prefs.provider = id; save(); sendProvider(); },
   keys: () => { const env = path.join(BOB_HOME, '.env'); fs.mkdirSync(BOB_HOME, { recursive: true }); if (!fs.existsSync(env)) fs.writeFileSync(env, '# ANTHROPIC_API_KEY=\n# GEMINI_API_KEY=\n'); shell.openPath(env); },
   allow,
+  elevate: () => post('elevate', {}).catch(() => {}),
   dance: () => post('event', { hook_event_name: 'BobDance' }).catch(() => {}),
   open: (url) => shell.openExternal(url),
-  report: () => shell.openExternal(`https://github.com/Souravdey777/notchling/issues/new?body=${encodeURIComponent(`Bob v${app.getVersion()} · macOS ${os.release()} · ${process.arch}\n\nWhat happened:\n`)}`),
+  report: () => shell.openExternal(`https://github.com/Souravdey777/notchling/issues/new?body=${encodeURIComponent(`Bob v${app.getVersion()} · ${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux'} ${os.release()} · ${process.arch}\n\nWhat happened:\n`)}`),
   log: () => shell.openPath(path.join(BOB_HOME, 'app.log')),
   lab: () => shell.openExternal(`${URL}?lab`),
   hide: () => (win.isVisible() ? win.hide() : win.showInactive()),
@@ -174,7 +175,7 @@ async function openMenu(show) {
     within(fetch(`${URL}now`).then((r) => r.json()), {}),
   ]);
   show(Menu.buildFromTemplate(menuItems({
-    version: app.getVersion(), update, listening, micMuted: mic === 0, micFixed: Number.isNaN(mic), visible: win.isVisible(),
+    version: app.getVersion(), platform: process.platform, elevated: now.elevated === true, update, listening, micMuted: mic === 0, micFixed: Number.isNaN(mic), visible: win.isVisible(),
     track: now.track ?? null, focusEnds: now.focusEnds ?? 0, prefs, perms: permissions(now.perms),
   }, ACTIONS)));
 }
@@ -215,7 +216,9 @@ app.on('will-quit', () => server?.kill());
 
 app.whenReady().then(() => {
   app.dock?.hide(); // lives in the island, not the Dock
-  tray = new Tray(nativeImage.createFromPath(path.join(import.meta.dirname, 'trayTemplate.png')));
+  // macOS: a black template image the menu bar tints. Elsewhere it would vanish on a dark taskbar: his face instead.
+  tray = new Tray(process.platform === 'darwin' ? nativeImage.createFromPath(path.join(import.meta.dirname, 'trayTemplate.png'))
+    : nativeImage.createFromPath(path.join(import.meta.dirname, '../assets/icon/bob.png')).resize({ width: 32, height: 32 }));
   tray.setToolTip('Bob');
   tray.on('click', trayMenu);
   tray.on('right-click', trayMenu);

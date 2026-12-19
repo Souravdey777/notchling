@@ -37,8 +37,8 @@ const NETFX = path.join(process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET', 'F
 const buildWin = () => run(path.join(NETFX, 'csc.exe'), ['-nologo', '-optimize', '-target:exe', `-out:${BIN}`,
   ...['WPF/UIAutomationClient.dll', 'WPF/UIAutomationTypes.dll', 'WPF/WindowsBase.dll'].map((d) => `-r:${path.join(NETFX, d)}`),
   '-r:System.Drawing.dll', '-r:System.Windows.Forms.dll', '-r:System.Web.Extensions.dll', '-r:System.Core.dll', SRC]);
-let proc: ChildProcess | undefined;
-let starting: Promise<ChildProcess> | undefined;
+let proc: Link | undefined;
+let starting: Promise<Link> | undefined;
 let seq = 0;
 const replies = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>();
 let onStop = () => {};
@@ -54,38 +54,95 @@ export const watchFn = (f: typeof onFn) => { onFn = f; };
 /** The helper watches Fn and Esc only while it runs: start one now (it may have just been restarted). */
 const watchFnAgain = () => { helper().catch(() => {}); };
 
-async function helper(): Promise<ChildProcess> {
-  if (proc && proc.exitCode === null) return proc;
+/** The helper at the other end: a child on stdin/stdout, or on Windows an elevated one on a named pipe. */
+interface Link { write(line: string): void; alive(): boolean; kill(): void; onExit(f: () => void): void; elevated: boolean }
+
+const childLink = (p: ChildProcess): Link => ({
+  write: (line) => p.stdin!.write(line), alive: () => p.exitCode === null && !p.killed, kill: () => p.kill(),
+  onExit: (f) => p.once('exit', f), elevated: false,
+});
+
+function listen(input: NodeJS.ReadableStream, link: Link) {
+  readline.createInterface({ input }).on('line', (line) => {
+    let msg: Record<string, unknown>;
+    try { msg = JSON.parse(line); } catch { return; }
+    if (msg.event === 'stop') return onStop();
+    if (msg.event === 'fn') return onFn(msg.cancel ? 'cancel' : msg.down ? 'down' : 'up');
+    const waiting = replies.get(msg.id as number);
+    replies.delete(msg.id as number);
+    if (msg.error) waiting?.reject(new HandsError(`My hands said: ${msg.error}`));
+    else waiting?.resolve(msg);
+  });
+  link.onExit(() => {
+    if (proc === link) proc = undefined;
+    for (const w of replies.values()) w.reject(new HandsError('My hands stopped unexpectedly.'));
+    replies.clear();
+    watchFnAgain();   // the dictation key and Esc-twice live in the helper: bring a plain one back
+  });
+}
+
+async function build() {
+  if (fs.existsSync(BIN) && fs.statSync(BIN).mtimeMs >= fs.statSync(SRC).mtimeMs) return;
+  fs.mkdirSync(path.dirname(BIN), { recursive: true });
+  if (WIN) await buildWin().catch((e) => {
+    console.error('[bob] building hands-win.cs failed:', e.stdout ?? e);
+    throw new HandsError("I couldn't build my hands: Windows' C# compiler (.NET Framework 4) is missing.");
+  });
+  else await run('swiftc', ['-O', SRC, '-o', BIN]).catch(() => {
+    throw new HandsError("I couldn't build my hands: install Xcode's command-line tools (xcode-select --install).");
+  });
+}
+
+async function helper(): Promise<Link> {
+  if (proc?.alive()) return proc;
   return (starting ??= (async () => {
-    if (!fs.existsSync(BIN) || fs.statSync(BIN).mtimeMs < fs.statSync(SRC).mtimeMs) {
-      fs.mkdirSync(path.dirname(BIN), { recursive: true });
-      if (WIN) await buildWin().catch((e) => {
-        console.error('[bob] building hands-win.cs failed:', e.stdout ?? e);
-        throw new HandsError("I couldn't build my hands: Windows' C# compiler (.NET Framework 4) is missing.");
-      });
-      else await run('swiftc', ['-O', SRC, '-o', BIN]).catch(() => {
-        throw new HandsError("I couldn't build my hands: install Xcode's command-line tools (xcode-select --install).");
-      });
-    }
-    const p = spawn(BIN, [], { stdio: ['pipe', 'pipe', 'inherit'] });
-    readline.createInterface({ input: p.stdout! }).on('line', (line) => {
-      let msg: Record<string, unknown>;
-      try { msg = JSON.parse(line); } catch { return; }
-      if (msg.event === 'stop') return onStop();
-      if (msg.event === 'fn') return onFn(msg.cancel ? 'cancel' : msg.down ? 'down' : 'up');
-      const waiting = replies.get(msg.id as number);
-      replies.delete(msg.id as number);
-      if (msg.error) waiting?.reject(new HandsError(`My hands said: ${msg.error}`));
-      else waiting?.resolve(msg);
-    });
-    p.on('exit', () => {
-      proc = undefined;
-      for (const w of replies.values()) w.reject(new HandsError('My hands stopped unexpectedly.'));
-      replies.clear();
-    });
-    proc = p;
-    return p;
+    await build();
+    const p = spawn(BIN, [], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+    const link = childLink(p);
+    listen(p.stdout!, link);
+    proc = link;
+    return link;
   })().finally(() => { starting = undefined; }));
+}
+
+/** Starts the helper now (Windows): his dictation key and Esc-twice work from the moment Bob is up. */
+export const startHands = () => { helper().catch((e) => console.error('[bob] hands:', e instanceof Error ? e.message : e)); };
+export const handsElevated = () => proc?.elevated === true;
+
+/** Windows: restarts his hands as administrator, after Windows' own UAC prompt, so apps running as administrator
+ *  take his clicks and keys. The elevated helper serves one named pipe that only this user may open, and only
+ *  after the one-time token given on its (unreadable to other users) command line. Until Bob quits. */
+export async function elevate(): Promise<void> {
+  if (!WIN) throw new HandsError('Only on Windows.');
+  if (proc?.elevated) return;
+  await build();
+  const { sid } = await act<{ sid: string }>('whoami');
+  const name = `bob-hands-${randomUUID()}`, token = randomUUID();
+  const args = ['--pipe', name, '--token', token, '--sid', sid].map((a) => `'${a}'`).join(',');
+  const ps = `Start-Process -FilePath '${BIN.replace(/'/g, "''")}' -ArgumentList ${args} -Verb RunAs -WindowStyle Hidden`;
+  await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true })
+    .catch(() => { throw new HandsError('Windows said no to running my hands as administrator.'); });
+  const net = await import('node:net');
+  let sock: import('node:net').Socket | undefined;
+  for (let i = 0; i < 50 && !sock; i++) {
+    sock = await new Promise((resolve) => {
+      const c = net.connect(`\\\\.\\pipe\\${name}`);
+      c.once('connect', () => resolve(c));
+      c.once('error', () => resolve(undefined));
+    });
+    if (!sock) await sleep(200);
+  }
+  if (!sock) throw new HandsError("My administrator hands didn't answer.");
+  sock.write(`${token}\n`);
+  let open = true;
+  const link: Link = {
+    write: (line) => sock!.write(line), alive: () => open, kill: () => sock!.destroy(),
+    onExit: (f) => sock!.once('close', () => { open = false; f(); }), elevated: true,
+  };
+  const old = proc;
+  proc = link;   // set first: the old helper's exit must not count as losing this one
+  listen(sock, link);
+  old?.kill();
 }
 
 /** One command to the helper (see native/hands.swift for ops). */
@@ -96,7 +153,7 @@ export async function act<T = Record<string, unknown>>(op: string, args: Record<
   return new Promise<T>((resolve, reject) => {
     const t = setTimeout(() => { replies.delete(id); reject(new HandsError('My hands did not answer in time.')); }, wait);
     replies.set(id, { resolve: (v) => { clearTimeout(t); resolve(v as T); }, reject: (e) => { clearTimeout(t); reject(e); } });
-    p.stdin!.write(JSON.stringify({ id, op, ...args }) + '\n');
+    p.write(JSON.stringify({ id, op, ...args }) + '\n');
   });
 }
 
@@ -415,8 +472,8 @@ export interface Ctx {
  *  that was running when you clicked Allow never sees it (and its Fn and Esc watchers stay deaf). */
 async function freshHelper() {
   const p = proc;
-  if (!p || p.exitCode !== null) return;
-  await new Promise<void>((r) => { p.once('exit', () => r()); p.kill(); });
+  if (!p?.alive()) return;
+  await new Promise<void>((r) => { p.onExit(() => r()); p.kill(); });
 }
 
 /** Missing permissions: a checklist on the island that ticks as you allow each one, then the task carries on. */
@@ -512,8 +569,16 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     let model = STRONG, needShot = true, zoom: string | undefined, fails = 0, same = 0, last = '';
     for (let step = 1; step <= MAX_STEPS; step++) {
       stepsTaken = step;
-      const front = await act<{ app: string }>('target');
+      const front = await act<{ app: string; elevated?: boolean }>('target');
       taskApp = front.app;
+      if (front.elevated && !handsElevated()) {   // Windows: it ignores a normal process's input (UIPI)
+        if (!await ask(`${front.app} runs as administrator. Let my hands run as administrator too? Windows will ask you.`, report, ac.signal)) {
+          return { state: 'stopped', notes: [...notes, `${front.app} runs as administrator, so I left it alone.`] };
+        }
+        await elevate();
+        holdCursor('hands', true);
+        await act('target');
+      }
       const { elements, windows = [] } = await act<{ elements: Element[]; windows?: Win[] }>('elements');
       if (elements.length < 5) needShot = true;
       report({ session: 'hands', work: { task, step, doing: `Looking at ${front.app}` } });

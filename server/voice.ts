@@ -9,6 +9,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { HOME } from './brain.ts';
 import { act } from './hands.ts';
+import { transcribeLocal } from './whisper.ts';
 
 const MODELS = path.join(HOME, 'models');
 
@@ -33,9 +34,14 @@ const VOCAB = ['Bob', 'Claude', 'Claude Code', 'Anthropic', 'Fn key', 'Whisper',
   'Photoshop', 'Premiere', 'DaVinci Resolve', 'Figma', 'npm', 'API', ...(settings.vocabulary ?? [])];
 export const hint = () => `Vocabulary: ${VOCAB.join(', ')}.`;
 
-/** Whisper when a model is installed (the "more accurate" upgrade), else Apple's built-in speech. */
+/** Whisper when a model is installed (the "more accurate" upgrade), else Apple's built-in speech on a Mac, and
+ *  Whisper through transformers.js (whisper.ts, nothing to install) on Windows and Linux. */
 export async function transcribe(wav: Buffer): Promise<string> {
   const model = modelPath();
+  if (!model && process.platform !== 'darwin') {
+    try { return await transcribeLocal(wav); }
+    catch (e) { console.error('[bob] whisper failed:', e); throw new VoiceError("I couldn't listen: my speech model didn't load (it downloads once, about 100 MB)."); }
+  }
   const file = path.join(os.tmpdir(), `bob-${crypto.randomUUID()}.wav`);
   fs.writeFileSync(file, wav);
   if (!model) {
@@ -54,7 +60,7 @@ export async function transcribe(wav: Buffer): Promise<string> {
     const text = cleanTranscript(out);
     return /^\W*vocabulary\b/i.test(text) ? '' : text;   // on silence it can read the hint back
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new VoiceError('whisper-cli not found: brew install whisper-cpp');
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new VoiceError(process.platform === 'darwin' ? 'whisper-cli not found: brew install whisper-cpp' : 'whisper-cli not found: put it on PATH, or remove the ggml model from ~/.bob/models');
     throw e;
   } finally {
     fs.rm(file, () => {});

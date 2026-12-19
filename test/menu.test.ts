@@ -9,7 +9,7 @@ const prefs = { sessions: true, meetings: true, music: true, water: true, bed: t
 const base = { version: '0.0.3', listening: true, micMuted: false, visible: true, track: null, focusEnds: 0, prefs, perms: { microphone: true, accessibility: true, screen: false, camera: undefined } };
 const calls: unknown[][] = [];
 const a = new Proxy({}, { get: (_t, k) => (...args: unknown[]) => calls.push([k, ...args]) });
-type Item = { label?: string; sublabel?: string; checked?: boolean; submenu?: Item[]; click?: () => void };
+type Item = { enabled?: boolean; label?: string; sublabel?: string; checked?: boolean; submenu?: Item[]; click?: () => void };
 const find = (items: Item[], label: string): Item | undefined => {
   for (const i of items) { if (i.label?.startsWith(label)) return i; const s = i.submenu && find(i.submenu, label); if (s) return s; }
 };
@@ -112,5 +112,15 @@ describe('other agents', () => {
   });
   it('reads working folders', () => {
     expect(cwds('p101\nfcwd\nn/Users/me/app\np103\nfcwd\nn/Users/me/site\n')).toEqual(new Map([[101, '/Users/me/app'], [103, '/Users/me/site']]));
+  });
+
+  it('speaks Windows on a PC: Ctrl+Win dictation, no macOS permission rows, admin apps', () => {
+    const pc = menuItems({ ...base, platform: 'win32' }, a);
+    expect(find(pc, 'Hold Ctrl+Win anywhere to dictate')).toBeDefined();
+    expect(find(pc, 'Keep PC awake while AI works')).toBeDefined();
+    expect(find(pc, 'Let Bob use admin apps')?.enabled).toBe(true);
+    expect(find(menuItems({ ...base, platform: 'win32', elevated: true }, a), 'Let Bob use admin apps')?.enabled).toBe(false);
+    expect(JSON.stringify(pc.map((i: Item) => i.submenu ?? []))).not.toContain('Accessibility');
+    expect(find(menuItems(base, a), 'Let Bob use admin apps')).toBeUndefined();   // a Mac never shows it
   });
 });

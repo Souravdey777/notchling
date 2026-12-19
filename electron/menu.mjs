@@ -2,11 +2,13 @@
 // and a test can read it without Electron. Grouped as: update, talk, quick controls, what he shows and how,
 // extras, hide/quit. Rows that only matter sometimes (the update, the song) only appear then.
 
+// Windows: no macOS shortcuts behind these, so things his hands and brain do well there.
+export const ASK_PC = ['Open Notepad and write a haiku', 'Search YouTube for lo-fi music', "What's on my screen?", 'Turn on dark mode', 'Empty the Recycle Bin', 'Open my Downloads folder'];
 export const ASK = ['Lock the screen', 'Turn on dark mode', "What's on port 3000?", 'Copy the text on screen', 'Read the QR code on screen', 'Empty the trash'];
 export const BRAINS = [
   ['claude', 'Claude', 'ANTHROPIC_API_KEY in ~/.bob/.env'],
   ['gemini', 'Gemini', 'GEMINI_API_KEY in ~/.bob/.env'],
-  ['local', 'This Mac (private)', 'Ollama or LM Studio running'],
+  ['local', 'This computer (private)', 'Ollama or LM Studio running'],
   // A subscription instead of a key: Bob runs the CLI you're signed in to.
   ['claude-code', 'Claude subscription', 'Claude Code signed in · no API key'],
   ['codex', 'ChatGPT subscription', 'Codex CLI signed in · no API key'],
@@ -23,6 +25,8 @@ const mins = (ms) => Math.max(1, Math.round(ms / 60_000));
  */
 export function menuItems(s, a, now = Date.now()) {
   const p = s.prefs, perms = s.perms;
+  const mac = (s.platform ?? 'darwin') === 'darwin', win = s.platform === 'win32';
+  const pc = mac ? 'Mac' : 'PC';
   const known = Object.values(perms).filter((v) => v !== undefined);
   const granted = known.filter(Boolean).length;
   const tick = (label, key, sublabel) => ({ label, sublabel, type: 'checkbox', checked: !!p[key], click: () => a.toggle(key) });
@@ -37,8 +41,8 @@ export function menuItems(s, a, now = Date.now()) {
 
     { label: 'Bob is listening', type: 'checkbox', checked: s.listening, accelerator: 'CommandOrControl+Shift+Space', click: a.listen },
     { label: 'Type to Bob', click: a.type },
-    { label: 'Hold fn anywhere to dictate', enabled: false },
-    { label: 'What can Bob do?', submenu: ASK.map((t) => ({ label: `"${t}"`, click: () => a.ask(t) })) },
+    { label: mac ? 'Hold fn anywhere to dictate' : 'Hold Ctrl+Win anywhere to dictate', enabled: false },
+    { label: 'What can Bob do?', submenu: (mac ? ASK : ASK_PC).map((t) => ({ label: `"${t}"`, click: () => a.ask(t) })) },
     { type: 'separator' },
 
     ...(s.track ? [{ label: `${s.track.name} · ${s.track.artist}`, submenu: [
@@ -52,10 +56,10 @@ export function menuItems(s, a, now = Date.now()) {
     s.focusEnds > now
       ? { label: 'Stop focus session', sublabel: `${mins(s.focusEnds - now)} min left`, click: () => a.focus(false) }
       : { label: 'Start a focus session', sublabel: '25 min, then a 5 min break', click: () => a.focus(true) },
-    tick('Keep Mac awake while AI works', 'awake'),
+    tick(`Keep ${pc} awake while AI works`, 'awake'),
     { type: 'separator' },
 
-    { label: 'Show under the notch', submenu: [
+    { label: mac ? 'Show under the notch' : 'Show under the island', submenu: [
       tick('AI coding sessions', 'sessions', 'Claude Code, Codex, Cursor, OpenCode, Copilot'),
       tick('Meetings', 'meetings', 'With a camera check before calls'),
       tick("What's playing", 'music'),
@@ -74,10 +78,14 @@ export function menuItems(s, a, now = Date.now()) {
     tick('Read replies out loud', 'speak', 'His voice starts a moment after the text'),
     { label: 'Permissions', sublabel: known.length ? `${granted} of ${known.length} allowed` : undefined, submenu: [
       perm('Microphone', 'microphone', () => a.allow('microphone')),
-      perm('Use your Mac (Accessibility)', 'accessibility', () => a.allow('accessibility')),
-      perm('See your screen', 'screen', () => a.allow('screen')),
+      // Windows asks for neither: his hands can use the PC and see the screen as they are.
+      ...(mac ? [perm('Use your Mac (Accessibility)', 'accessibility', () => a.allow('accessibility')),
+        perm('See your screen', 'screen', () => a.allow('screen'))] : []),
       perm('Camera (meeting check)', 'camera', () => a.allow('camera')),
     ] },
+    // Windows: an app running as administrator ignores a normal process's clicks and keys (UIPI).
+    ...(win ? [{ label: 'Let Bob use admin apps', type: 'checkbox', checked: !!s.elevated, enabled: !s.elevated,
+      sublabel: s.elevated ? 'His hands run as administrator until you quit' : 'Asks Windows once (UAC)', click: a.elevate }] : []),
     { type: 'separator' },
 
     { label: 'Make Bob dance', click: a.dance },
@@ -90,7 +98,7 @@ export function menuItems(s, a, now = Date.now()) {
       { label: 'Open the test lab', click: a.lab },
     ] },
     { type: 'separator' },
-    { label: s.visible ? 'Hide Bob' : 'Show Bob', sublabel: s.visible ? 'The menu bar icon brings him back' : undefined, click: a.hide },
+    { label: s.visible ? 'Hide Bob' : 'Show Bob', sublabel: s.visible ? (mac ? 'The menu bar icon brings him back' : 'The tray icon brings him back') : undefined, click: a.hide },
     { label: `Quit Bob (v${s.version})`, role: 'quit' },
   ];
 }

@@ -70,7 +70,7 @@ Open it from Applications: Bob starts his own server, lives in the notch with hi
 
 ## Windows (preview)
 
-Bob runs on Windows 10 and 11 from source, and thinks through your Claude subscription, so there's no API key to buy:
+Bob runs on Windows 10 and 11 and thinks through your Claude subscription, so there's no API key to buy. Install him with `npm run package:win` (it makes `dist/Bob-the-Notchling-<version>-Setup.exe`, a one-click install into your user folder), or run him from source:
 
 ```powershell
 npm install
@@ -78,9 +78,12 @@ npm run dev              # server on 127.0.0.1:4848 + the island at the top of t
 npx bob install          # hook it into Claude Code
 ```
 
-- **Brain.** With no `ANTHROPIC_API_KEY`, he uses Claude Code (signed in to your Claude plan): the `claude.exe` on your PATH, from Claude Code's own installer, or the newest Claude Code VS Code extension. `BOB_CLAUDE_PATH` points him at another one. Sign in once by running `claude` in a terminal.
-- **Hands.** `native/hands-win.cs` speaks the same protocol as the Mac's `hands.swift`: SendInput for the mouse and keyboard, UI Automation for the buttons and fields of the front window, GDI for screenshots. It's built on first use with the C# compiler that ships with Windows, so there's nothing to install and no permissions to grant. Esc twice stops a task.
-- **Not on Windows yet:** his drawn cursor, on-device speech (use Whisper), hold-to-dictate, the music, battery and calendar watchers, and an installer. Windows won't let him type into apps running as administrator, or into UAC prompts.
+- **Brain.** With no `ANTHROPIC_API_KEY`, he uses Claude Code signed in to your Claude plan: the `claude.exe` on your PATH, from Claude Code's own installer, or from the newest Claude Code VS Code extension (`BOB_CLAUDE_PATH` picks another). Sign in once by running `claude` in a terminal. The next Claude Code process is started while he thinks, so a step of a task takes about 2 s instead of 5.
+- **Talk.** Ctrl+Shift+Space to talk hands-free, or hold **Ctrl+Win** anywhere to dictate into the app in front. Speech is turned into text on your PC by Whisper (`server/whisper.ts`): the model downloads once, about 100 MB, then nothing leaves the machine. `"whisper": "small"` in config.json is more accurate and slower.
+- **Hands.** `native/hands-win.cs` speaks the same protocol as the Mac's `hands.swift`: SendInput for the mouse and keyboard, UI Automation for the buttons and fields of the front window, screenshots, and his blue drop with a bubble showing where he acts (kept out of his own screenshots). It's built on first use with the C# compiler that ships with Windows, so there's nothing to install and no permissions to grant. Esc twice stops a task.
+- **Admin apps.** Windows doesn't let a normal app click or type into one running as administrator. When a task needs one, he asks first, then Windows asks you (UAC), and his hands run as administrator until you quit him; the tray's **Let Bob use admin apps** does the same up front. The elevated helper talks to Bob over a named pipe only your account can open, after a one-time secret.
+- **Around you.** Battery, memory and disk warnings, a busy CPU, the Spotify song (with play/pause/next through the media keys), the focus timer, water and bedtime nudges, and keeping the PC awake while Claude Code works.
+- **Not on Windows yet:** meeting reminders (macOS Calendar), reading text and QR codes from the screen, the mic mute shortcut, and code signing: the first launch shows SmartScreen's "Windows protected your PC" (More info, then Run anyway). UAC prompts themselves can never be clicked by an app, by design.
 
 ## Quick start
 

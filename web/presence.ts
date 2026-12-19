@@ -1,4 +1,5 @@
 import type { BuddyEvent, Card } from '../server/events';
+import { COMPUTER } from './platform';
 
 const clock = () => Date.now() / 1000;   // wall time, seconds: the animation clock can be paused, and saved cards outlive a restart
 const SAVED = 'bob.sessions';
@@ -287,7 +288,7 @@ export class Presence {
     const seen = (t: string) => (s.unseen ? `${t} · not seen` : t);
     const status = kind === 'approval' ? 'Allow / Cancel' : waiting ? 'Needs you' : task ? s.activity : s.badge ? s.badge.text
       : done ? seen('Done') : s.state === 'failed' ? seen('Stopped') : `Working${mins ? ` · ${mins}m` : ''}`;
-    const title = hands ? (task ? s.project! : 'On your Mac') : s.title ?? s.project!;
+    const title = hands ? (task ? s.project! : `On your ${COMPUTER}`) : s.title ?? s.project!;
     const tile = this.tile(kind, i, mark, title, status, !hands && s.title ? s.project : '',
       [s.title, s.project, s.activity].filter(Boolean).join(' · '));
     tile.onclick = () => {

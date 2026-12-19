@@ -2,7 +2,7 @@
 // (Claude Code, Codex, Gemini CLI or OpenCode) for one answer at a time and reads its reply. None of them
 // expose function calling to a script, so tools are described in the prompt and the model answers with a
 // JSON object of calls, which complete() in llm.ts turns back into the same Reply the API path gives.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -120,23 +120,80 @@ export function classify(cli: Cli, code: number | null, output: string): CliErro
 }
 
 /** One answer from the CLI, as text. Throws CliError. */
-export async function ask(cli: Cli, req: { model?: string; system: string; pieces: Piece[]; signal?: AbortSignal; timeoutMs?: number }): Promise<string> {
+type Run = { code: number | null; stdout: string; stderr: string };
+/** A started CLI: its stdin still open, its whole output collected until it exits. */
+interface Started { child: ChildProcess; dir: string; done: Promise<Run>; cmd: string }
+
+function start(cmd: string, args: string[], dir: string, env: NodeJS.ProcessEnv): Started {
+  const child = spawn(cmd, args, { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const done = new Promise<Run>((resolve, reject) => {
+    let stdout = '', stderr = '';
+    child.stdout!.on('data', (d) => { stdout += d; });
+    child.stderr!.on('data', (d) => { stderr += d; });
+    child.on('error', (e: NodeJS.ErrnoException) => reject(e.code === 'ENOENT' ? new CliError(`${cmd} not found`, 'missing') : e));
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+  });
+  done.catch(() => {});
+  child.stdin!.on('error', () => { /* it exited before reading: the exit says why */ });
+  return { child, dir, done, cmd };
+}
+
+// Speed: Claude Code takes ~3 s to start, more than many answers take. Each answer leaves the next process for
+// the same model and system prompt already started, waiting on stdin, so a hands task's next step skips that.
+// Still one process per answer: nothing carries over between them. Two at most, each gone after 90 s unused.
+const WARM = process.env.BOB_WARM !== '0' && !process.env.VITEST;
+const warm = new Map<string, { s: Started; timer: NodeJS.Timeout }>();
+const drop = (key: string) => {
+  const w = warm.get(key);
+  if (!w) return;
+  warm.delete(key);
+  clearTimeout(w.timer);
+  w.s.child.kill();
+  w.s.done.finally(() => fs.rmSync(w.s.dir, { recursive: true, force: true }));
+};
+const claudeEnv = () => {
+  // Claude Code prefers an API key when it sees one; this is the subscription path, so it doesn't get one.
+  const env = { ...process.env };
+  delete env.ANTHROPIC_API_KEY; delete env.CLAUDECODE;   // CLAUDECODE: Bob may start from inside a session
+  return env;
+};
+function prestart(req: { model?: string; system: string }) {
+  if (!WARM) return;
+  const key = `${req.model ?? ''}\0${req.system}`;
+  if (warm.get(key)?.s.child.exitCode === null) return;
+  drop(key);
+  while (warm.size >= 2) drop(warm.keys().next().value!);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-cli-'));
+  const call = buildCall('claude-code', { ...req, pieces: [], dir });
+  const s = start(call.cmd, call.args, dir, claudeEnv());
+  warm.set(key, { s, timer: setTimeout(() => drop(key), 90_000) });
+}
+function takeWarm(req: { model?: string; system: string }): Started | undefined {
+  const key = `${req.model ?? ''}\0${req.system}`;
+  const w = warm.get(key);
+  if (!w) return;
+  warm.delete(key);
+  clearTimeout(w.timer);
+  if (w.s.child.exitCode !== null) { fs.rmSync(w.s.dir, { recursive: true, force: true }); return; }
+  return w.s;
+}
+
+/** One answer from the CLI, as text. Throws CliError. */
+export async function ask(cli: Cli, req: { model?: string; system: string; pieces: Piece[]; signal?: AbortSignal; timeoutMs?: number }): Promise<string> {
+  let started = cli === 'claude-code' ? takeWarm(req) : undefined;
+  const dir = started?.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'bob-cli-'));
   try {
     const call = buildCall(cli, { ...req, dir });
-    // Claude Code prefers an API key when it sees one; this is the subscription path, so it doesn't get one.
-    const env = { ...process.env };
-    if (cli === 'claude-code') { delete env.ANTHROPIC_API_KEY; delete env.CLAUDECODE; }   // CLAUDECODE: Bob may start from inside a session
-    const { code, stdout, stderr } = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-      const child = spawn(call.cmd, call.args, { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'], signal: req.signal, timeout: req.timeoutMs ?? 120_000 });
-      let stdout = '', stderr = '';
-      child.stdout.on('data', (d) => { stdout += d; });
-      child.stderr.on('data', (d) => { stderr += d; });
-      child.on('error', (e: NodeJS.ErrnoException) => reject(e.code === 'ENOENT' ? new CliError(`${call.cmd} not found`, 'missing') : e));
-      child.on('close', (code) => resolve({ code, stdout, stderr }));
-      child.stdin.on('error', () => { /* it exited before reading: the exit says why */ });
-      child.stdin.end(call.stdin ?? '');
-    });
+    started ??= start(call.cmd, call.args, dir, cli === 'claude-code' ? claudeEnv() : { ...process.env });
+    if (cli === 'claude-code') prestart(req);   // the next one starts while this one thinks
+    const s = started;
+    s.child.stdin!.end(call.stdin ?? '');
+    const stop = () => s.child.kill();
+    req.signal?.addEventListener('abort', stop);
+    const timer = setTimeout(stop, req.timeoutMs ?? 120_000);
+    let r: Run;
+    try { r = await s.done; } finally { clearTimeout(timer); req.signal?.removeEventListener('abort', stop); }
+    const { code, stdout, stderr } = r;
     if (req.signal?.aborted) throw req.signal.reason;
     if (code === null) throw new CliError(`${call.cmd} timed out or was stopped`, 'other');
     let reply = '';

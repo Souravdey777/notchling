@@ -16,7 +16,8 @@
     "demo": "node scripts/demo.ts",
     "fire": "node scripts/fire.ts",
     "icons": "swift scripts/icons.swift . && iconutil -c icns assets/icon/bob.iconset -o assets/icon/bob.icns && rm -rf assets/icon/bob.iconset",
-    "package": "sh scripts/package.sh"
+    "package": "sh scripts/package.sh",
+    "package:win": "node scripts/package-win.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",

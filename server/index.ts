@@ -11,7 +11,8 @@ import { stayAwake, Work } from './awake.ts';
 import { watchAgents } from './agents.ts';
 import { chat, describeNow, isBusy, type Activity } from './brain.ts';
 import { macCommand, runMac } from './mac.ts';
-import { act, answer, ask, HandsError, holdCursor, instant, openSetup, runTask, sayAtCursor, stop, taskApp, watchFn } from './hands.ts';
+import { act, answer, ask, elevate, HandsError, handsElevated, holdCursor, instant, openSetup, runTask, sayAtCursor, startHands, stop, taskApp, watchFn } from './hands.ts';
+import { startWhisper } from './whisper.ts';
 import { tidy } from './dictate.ts';
 import { cloneReady, speakClone, startCloneVoice, transcribe, VoiceError } from './voice.ts';
 import { kokoroReady, speakKokoro, startKokoro } from './kokoro.ts';
@@ -207,6 +208,12 @@ function claudeThread(session: string, dir = THREADS): string | undefined {
     } catch { /* half-written record: skip */ }
   }
 }
+const OPENS = process.platform === 'darwin' || process.platform === 'win32';
+/** A checked https link, in the default browser. */
+const openUrl = (url: string) => {
+  if (process.platform === 'win32') act('open', { target: url }).catch(() => {});
+  else spawn('open', [url], { stdio: 'ignore' }).on('error', () => {});
+};
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** POST /focus {"session": "...", "thread": bool}: open the app that session runs in, or with `thread`, its
  *  conversation in the Claude app (claude://resume imports a terminal session there). macOS only. */
@@ -218,23 +225,24 @@ function handleFocus(req: http.IncomingMessage, res: http.ServerResponse) {
     let session: unknown, thread: unknown, url: unknown, app: unknown;
     try { ({ session, thread, url, app } = JSON.parse(body)); } catch { /* no session: fall back to the last app */ }
     // A PR tile: open the pull request itself (only GitHub PR links, as the hooks found them).
-    if (typeof url === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(url) && process.platform === 'darwin') {
-      spawn('open', [url], { stdio: 'ignore' }).on('error', () => {});
+    if (typeof url === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(url) && OPENS) {
+      openUrl(url);
       return;
     }
     // The update tile: Bob's own new DMG, straight to Downloads.
-    if (typeof url === 'string' && RELEASE_URL.test(url) && process.platform === 'darwin') {
-      spawn('open', [url], { stdio: 'ignore' }).on('error', () => {});
+    if (typeof url === 'string' && RELEASE_URL.test(url) && OPENS) {
+      openUrl(url);
       return;
     }
     // A meeting tile: its call link, only if it is one (Zoom, Meet, Teams, ...).
-    if (typeof url === 'string' && callLink(url) === url && process.platform === 'darwin') {
-      spawn('open', [url], { stdio: 'ignore' }).on('error', () => {});
+    if (typeof url === 'string' && callLink(url) === url && OPENS) {
+      openUrl(url);
       return;
     }
     // His last-task tile: bring that app forward (a name, never a path or flag).
-    if (typeof app === 'string' && /^[\p{L}\p{N} .&'’()+-]{1,60}$/u.test(app) && !app.startsWith('-') && process.platform === 'darwin') {
-      spawn('open', ['-a', app], { stdio: 'ignore' }).on('error', () => {});
+    if (typeof app === 'string' && /^[\p{L}\p{N} .&'’()+-]{1,60}$/u.test(app) && !app.startsWith('-') && OPENS) {
+      if (process.platform === 'win32') act('activate', { app }).catch(() => {});
+      else spawn('open', ['-a', app], { stdio: 'ignore' }).on('error', () => {});
       return;
     }
     const id = (typeof session === 'string' && apps.get(session)) || lastApp;
@@ -303,7 +311,7 @@ function refreshPerms() {
   permsAt = Date.now();
   act<{ accessibility: boolean; screen: boolean }>('info').then((i) => { perms = { accessibility: i.accessibility, screen: i.screen }; }, () => {});
 }
-const handleNow = (res: http.ServerResponse) => { refreshPerms(); sendJson(res, { ...ambient.now(), perms }); };
+const handleNow = (res: http.ServerResponse) => { refreshPerms(); sendJson(res, { ...ambient.now(), perms, elevated: handsElevated() }); };
 
 /** POST /settings (tray): {awake, meetings, music, water, bed, health}, any subset. */
 async function handleSettings(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -389,6 +397,12 @@ server.on('request', (req, res) => {
     return;
   }
   if (req.method === 'POST' && path === '/stop') { stop(); return res.writeHead(204).end(); }
+  if (req.method === 'POST' && path === '/elevate') {   // tray › Let Bob use admin apps (Windows)
+    res.writeHead(204).end();
+    elevate().then(() => broadcast({ session: 'ambient', bubble: 'I can use admin apps now' }),
+      (e) => broadcast({ session: 'ambient', bubble: e instanceof HandsError ? e.message.slice(0, 60) : "that didn't work" }));
+    return;
+  }
   if (req.method === 'POST' && path === '/say') {   // the island's status line, shown beside his cursor instead
     let body = '';
     req.on('data', (c) => { body += c; if (body.length > 20_000) req.destroy(); });
@@ -430,6 +444,8 @@ server.listen(PORT, HOST, () => {
   ambient = startAmbient(broadcast);   // only once we own the port: a second server would double every reminder
   startCloneVoice();                   // same: one copy of the voice model in memory
   watchAgents(broadcast);              // Codex, Cursor, OpenCode, Copilot: no hooks, so a process scan
+  if (process.platform === 'win32') startHands();   // the dictation key and Esc-twice live in the helper
+  if (process.platform !== 'darwin') startWhisper().catch(() => {});   // the speech model, so the first dictation doesn't wait
   console.log(`[bob] http://${HOST}:${PORT}`);
   if (APP) openApp();
 });
