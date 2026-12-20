@@ -25,7 +25,7 @@ const DANGER_KEYS: Record<string, string> = {
 export function normKey(combo: string): string {
   const alias: Record<string, string> = {
     super: 'cmd', command: 'cmd', meta: 'cmd', win: 'cmd', control: 'ctrl', option: 'alt',
-    backspace: 'delete', forwarddelete: 'delete', kp_enter: 'return', enter: 'return',
+    backspace: 'delete', forwarddelete: 'delete', kpenter: 'return', enter: 'return',   // underscores are gone by lookup: KP_Enter → kpenter
   };
   const order = ['cmd', 'ctrl', 'alt', 'shift'];
   const parts = combo.toLowerCase().replace(/_/g, '').split('+').map((p) => alias[p] ?? p);

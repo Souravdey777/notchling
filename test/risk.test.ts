@@ -21,6 +21,8 @@ describe('risk check', () => {
   it('judges keys: dangerous ones ask, Return goes to the quick check', () => {
     expect(normKey('super+BackSpace')).toBe('cmd+delete');
     expect(normKey('shift+Command+q')).toBe('cmd+shift+q');
+    expect(normKey('KP_Enter')).toBe('return');
+    expect(check('key', { text: 'KP_Enter' }, { name: 'Message' })).toEqual({ decide: 'press KP_Enter in "Message"' });
     expect(check('key', { text: 'super+q' })).toMatchObject({ ask: expect.stringContaining('quits') });
     expect(check('key', { text: 'cmd+BackSpace' })).toMatchObject({ ask: expect.stringContaining('Trash') });
     expect(check('key', { text: 'Return' }, { name: 'Message' })).toEqual({ decide: 'press Return in "Message"' });
