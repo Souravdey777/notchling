@@ -16,7 +16,7 @@
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "macOS",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-  "downloadUrl": "https://github.com/Souravdey777/notchling/releases/download/v0.0.3/Bob-the-Notchling-0.0.3-arm64.dmg",
+  "downloadUrl": "https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-arm64.dmg",
   "screenshot": "https://notchling.souravdey.space/media/og.jpg",
   "image": "https://notchling.souravdey.space/media/og.jpg",
   "license": "https://opensource.org/licenses/MIT",
@@ -395,8 +395,8 @@
   <div class="wrap">
     <img class="icon" src="media/icon.webp" width="128" height="128" alt="">
     <h2 class="reveal">Get Bob.</h2>
-    <p class="sub reveal">Version 0.0.3 · macOS on Apple silicon · about 210 MB</p>
-    <div class="buttons"><a class="btn primary dmg" id="dmg" href="https://github.com/Souravdey777/notchling/releases/download/v0.0.3/Bob-the-Notchling-0.0.3-arm64.dmg">Download the .dmg</a></div>
+    <p class="sub reveal">Version 0.0.4 · macOS on Apple silicon · about 210 MB</p>
+    <div class="buttons"><a class="btn primary dmg" id="dmg" href="https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-arm64.dmg">Download the .dmg</a></div>
     <p class="small">Not notarized yet: the first time, right-click the app and choose Open.</p>
     <div class="brew reveal"><p class="small">Or with Homebrew:</p><div class="cmd"><code id="brew">brew tap souravdey777/tap &amp;&amp; brew trust souravdey777/tap &amp;&amp; brew install --cask bob-the-notchling</code><button class="copy" data-copy="brew" aria-label="Copy the Homebrew command">Copy</button></div></div>
     <div class="steps">
@@ -450,7 +450,7 @@
 
 <script>
   // Where the .dmg is served from: change this one line when it moves.
-  const DMG_URL = 'https://github.com/Souravdey777/notchling/releases/download/v0.0.3/Bob-the-Notchling-0.0.3-arm64.dmg';   // pinned: a new release can't break it
+  const DMG_URL = 'https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-arm64.dmg';   // pinned: a new release can't break it
   document.getElementById('dmg').href = DMG_URL;
   // Reduced motion: show the poster, play only when asked.
   const v = document.querySelector('.film video');
@@ -476,7 +476,7 @@
   // Analytics events: downloads, film plays, the Claude Code command copied.
   const track = (name, params) => { if (window.gtag) gtag('event', name, params); };
   document.querySelectorAll('a.dmg').forEach(a => a.addEventListener('click', () => {
-    if (a.href.endsWith('.dmg')) track('download_dmg', { version: '0.0.3', link_text: a.textContent.trim() });
+    if (a.href.endsWith('.dmg')) track('download_dmg', { version: '0.0.4', link_text: a.textContent.trim() });
   }));
   // Copy the Claude Code command.
   document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {

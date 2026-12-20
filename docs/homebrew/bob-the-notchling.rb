@@ -3,8 +3,8 @@
 #   brew tap souravdey777/tap && brew trust souravdey777/tap && brew install --cask bob-the-notchling
 # On each release: bump version, and set sha256 to `shasum -a 256` of the new DMG.
 cask "bob-the-notchling" do
-  version "0.0.3"
-  sha256 "9f21c942105caec3ea1b61061abf57e6a0cf5c1f84121b9419ce6662f75678c4"
+  version "0.0.4"
+  sha256 "4fa2a432ca9d3c06762715efc7a12c65ac28e758b552edd9ff47a9ff4a886c9d"
 
   url "https://github.com/Souravdey777/notchling/releases/download/v#{version}/Bob-the-Notchling-#{version}-arm64.dmg",
       verified: "github.com/Souravdey777/notchling/"
