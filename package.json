@@ -1,6 +1,6 @@
 {
   "name": "notchling",
-  "version": "0.0.4",
+  "version": "0.0.3",
   "description": "Bob, a furry companion in your Mac's notch: watches Claude Code, uses your Mac, types what you say",
   "license": "MIT",
   "type": "module",
