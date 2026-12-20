@@ -85,6 +85,7 @@ export async function transcribeLocal(wav: Buffer, prompt = ''): Promise<string>
       }
     } catch (e) { console.error('[bob] whisper with a prompt failed, listening without one:', e instanceof Error ? e.message : e); }
   }
-  const out = await run(samples, ENGLISH ? {} : { task: 'transcribe', ...(settings.language && settings.language !== 'auto' ? { language: settings.language } : {}) });
+  const long = samples.length > 16000 * 29 ? { chunk_length_s: 30, stride_length_s: 5 } : {};   // past one window: in pieces
+  const out = await run(samples, ENGLISH ? long : { ...long, task: 'transcribe', ...(settings.language && settings.language !== 'auto' ? { language: settings.language } : {}) });
   return clean((Array.isArray(out) ? out[0] : out).text ?? '');
 }

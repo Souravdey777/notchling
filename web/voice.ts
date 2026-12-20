@@ -15,7 +15,8 @@ const WAIT_MS = 3000;         // not finished, by the model: wait this long for 
 const SILENCE_MS = 1500;      // no model (still loading, or it failed): this much quiet
 const CALIBRATE_MS = 200;     // the room's own noise, measured right after the mic opens
 const NOTHING_MS = 6000;      // never started talking -> give up
-const MAX_MS = 60_000;
+const MAX_MS = 30_000;         // hands-free: Whisper's own window (longer was 40 transcriptions of noise)
+const HELD_MS = 60_000;        // holding the key: as long as you hold it (sent to Whisper in 30 s pieces)
 
 /** The turn model's verdict on the pause you're in: finished, not yet, or no answer (yet). */
 export type Verdict = 'complete' | 'incomplete' | undefined;
@@ -116,7 +117,7 @@ export function record(onLevel?: (level: number) => void, held = false, quiet?: 
                 judged = n;
               }, () => {});
           }
-          if (r.done && (!held || chunks.length * FRAME >= (MAX_MS / 1000) * RATE)) resolve();
+          if (r.done && (!held || chunks.length * FRAME >= (HELD_MS / 1000) * RATE)) resolve();
         };
       });
       proc.onaudioprocess = null;

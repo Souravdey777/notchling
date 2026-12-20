@@ -246,8 +246,9 @@ async function handleTurn(req: http.IncomingMessage, res: http.ServerResponse) {
   let complete: number | undefined;
   try { complete = await turnDone(wavSamples(wav)); } catch (e) { console.error('[bob] turn check failed:', e instanceof Error ? e.message : e); }
   sendJson(res, { complete: complete ?? null });
-  // Then the words, in the background (after the answer: the check must not wait for Whisper).
-  if (id && early.get(id)?.bytes !== wav.length) {
+  // Then the words, in the background (after the answer: the check must not wait for Whisper). Only when it sounds
+  // finished: at every "not yet" pause it re-transcribed the whole turn so far, over and over.
+  if (id && (complete === undefined || complete > 0.5) && early.get(id)?.bytes !== wav.length) {
     const text = transcribe(wav);
     text.catch(() => {});
     early.set(id, { bytes: wav.length, text });

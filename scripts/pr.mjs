@@ -17,8 +17,10 @@ const root = path.resolve(import.meta.dirname, '..');
 process.chdir(root);
 const check = process.argv.includes('--check');
 const WIN = process.platform === 'win32';
-const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], shell: WIN && cmd === 'npm', ...opts }).trim();
-const run = (cmd, args) => { console.log(`> ${cmd} ${args.join(' ')}`); if (!check) execFileSync(cmd, args, { stdio: 'inherit', shell: WIN && cmd === 'npm' }); };
+// npm is npm.cmd on Windows: run it through cmd.exe (shell: true with arguments is deprecated, DEP0190).
+const via = (cmd, args) => (WIN && cmd === 'npm' ? ['cmd.exe', ['/d', '/s', '/c', 'npm', ...args]] : [cmd, args]);
+const sh = (cmd, args, opts = {}) => execFileSync(...via(cmd, args), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts }).trim();
+const run = (cmd, args) => { console.log(`> ${cmd} ${args.join(' ')}`); if (!check) execFileSync(...via(cmd, args), { stdio: 'inherit' }); };
 const stop = (why) => { console.error(`\nStopped: ${why}`); process.exit(1); };
 const words = (f) => { const p = path.join('.pr', f); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').trim() : ''; };
 

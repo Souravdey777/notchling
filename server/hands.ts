@@ -130,7 +130,7 @@ async function helper(): Promise<Link> {
 }
 
 /** Starts the helper now (Windows): his dictation key and Esc-twice work from the moment Bob is up. */
-export const startHands = () => { recoverQuiet(); helper().catch((e) => console.error('[bob] hands:', e instanceof Error ? e.message : e)); };
+export const startHands = () => { recoverQuiet(); void storeApps(); helper().catch((e) => console.error('[bob] hands:', e instanceof Error ? e.message : e)); };
 export const handsElevated = () => proc?.elevated === true;
 
 /** Windows: restarts his hands as administrator, after Windows' own UAC prompt, so apps running as administrator
@@ -384,7 +384,7 @@ export async function open(target: string) {
 const WIN_FOLDERS: Record<string, string> = { movies: 'Videos', videos: 'Videos', applications: 'Desktop' };
 const WIN_SAID: Record<string, string> = { settings: 'ms-settings:', preferences: 'ms-settings:', systemsettings: 'ms-settings:',
   calculator: 'calc', calc: 'calc', explorer: 'explorer', fileexplorer: 'explorer', files: 'explorer', finder: 'explorer',
-  taskmanager: 'taskmgr', terminal: 'wt', cmd: 'cmd', commandprompt: 'cmd', powershell: 'powershell', notepad: 'notepad',
+  taskmanager: 'taskmgr', terminal: 'wt', windowsterminal: 'wt', wt: 'wt', cmd: 'cmd', commandprompt: 'cmd', powershell: 'powershell', notepad: 'notepad',
   paint: 'mspaint', snippingtool: 'snippingtool', store: 'ms-windows-store:', microsoftstore: 'ms-windows-store:', safari: 'msedge', edge: 'msedge' };
 /** Sites you say by name ("open YouTube"): opened in your browser when no installed app has that name. Windows
  *  can't start a program called "YouTube", so without this the open failed and the model drove the browser instead. */
@@ -405,9 +405,11 @@ async function openWin(t: string) {
   }
   if (/^~|^[a-z]:[\\/]|^\\\\/i.test(t)) return act('open', { target: t.replace(/^~/, os.homedir()) });
   if (WIN_SAID[flat]) return act('open', { target: WIN_SAID[flat] });
-  const lnk = pickApp(t, startMenuApps());
-  if (!lnk && SITES[flat]) return act('open', { target: SITES[flat] });
-  return act('open', { target: lnk ?? t }).catch(() => { throw new HandsError(`I couldn't find an app called ${t}.`); });
+  // Store apps (Windows Terminal, Calculator, WhatsApp) have no Start Menu shortcut: they open by their app id.
+  let app = pickApp(t, startMenuApps());
+  if (!app) { const id = pickApp(t, await storeApps()); if (id) app = `shell:AppsFolder\\${id}`; }
+  if (!app && SITES[flat]) return act('open', { target: SITES[flat] });
+  return act('open', { target: app ?? t }).catch(() => { throw new HandsError(`I couldn't find an app called ${t}.`); });
 }
 
 /** Would open() find this without guessing? A link, a folder, a known Windows name, or an installed app it matches.
@@ -417,7 +419,29 @@ export function openSure(target: string): boolean {
   const flat = t.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (/^[a-z][\w+.-]*:/i.test(t) || /^www\./i.test(t) || /^~|^\/|^[a-z]:[\\/]/i.test(t) || FOLDERS.test(t)) return true;
   if (WIN && (WIN_SAID[flat] || WIN_FOLDERS[flat] || SITES[flat])) return true;
-  return pickApp(t, WIN ? startMenuApps() : LINUX ? desktopApps() : installedApps()) !== undefined;
+  return pickApp(t, WIN ? startMenuApps() : LINUX ? desktopApps() : installedApps()) !== undefined
+    || (WIN && !!store && pickApp(t, store) !== undefined);
+}
+
+/** Windows Store apps by name -> app id (Get-StartApps), read once in the background: they have no .lnk to find. */
+let store: Map<string, string> | undefined;
+let storeLoading: Promise<Map<string, string>> | undefined;
+function storeApps(): Promise<Map<string, string>> {
+  if (store || !WIN) return Promise.resolve(store ?? new Map());
+  return storeLoading ??= new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress'],
+      { timeout: 20_000, windowsHide: true, maxBuffer: 8 << 20 }, (_err, out) => {
+        const apps = new Map<string, string>();
+        try {
+          for (const a of [JSON.parse(String(out))].flat() as { Name?: string; AppID?: string }[]) {
+            if (a?.Name && a.AppID?.includes('!') && !apps.has(a.Name)) apps.set(a.Name, a.AppID);   // "!": a packaged app's id
+          }
+        } catch { /* none */ }
+        if (apps.size) store = apps;
+        storeLoading = undefined;
+        resolve(apps);
+      });
+  });
 }
 
 let names: { at: number; list: string[] } | undefined;
@@ -705,11 +729,16 @@ export async function openSetup() {
 /** What you said while his hands were working (brain.ts interject): read at the next step, newest wins. */
 const told: string[] = [];
 /** A follow-up for the running task. False: no task is running. */
+/** The current step's model call, while it runs: your new words stop it, so the next step starts with them now. */
+let thinking: AbortController | undefined;
 export function tellTask(text: string): boolean {
   if (!current) return false;
   told.push(text.slice(0, 500));
+  thinking?.abort('told');
   return true;
 }
+/** One step's answer may take this long; then it is asked again once, then the task stops and says so. */
+const STEP_LIMIT = 60_000;
 
 /** Does `task` on screen, reporting each step to the island. */
 /** The app his last task ended in: his "last task" tile names it, and clicking brings it forward. */
@@ -757,7 +786,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     const history = new History();
     const granted = { n: 0 };
     let plan = '';
-    let model = STRONG, needShot = true, zoom: string | undefined, fails = 0, same = 0, last = '', escalated = false;
+    let model = STRONG, needShot = true, zoom: string | undefined, fails = 0, same = 0, last = '', escalated = false, slowSteps = 0;
     if (!claude) warmUp({ model, system: SYSTEM, tools: PLAIN_TOOLS, effort: 'low' });   // starts while it looks at the screen
     for (let step = 1; step <= MAX_STEPS; step++) {
       stepsTaken = step;
@@ -804,7 +833,29 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       const did: Did[] = [];
       if (!claude) {   // Gemini or the local model: one reply, then its actions in order
         // Low effort answers each step in ~1–2 s; once it has stalled and switched, it thinks harder.
-        const r = await complete({ model, system: SYSTEM, messages: [{ role: 'user', content: asParts(content) }], tools: PLAIN_TOOLS, maxTokens: 2048, effort: escalated ? 'medium' : 'low', signal: ac.signal });
+        // A stalled answer used to leave him silent until the 5-minute limit: now he says he's waiting, asks once
+        // more after STEP_LIMIT, and anything you add meanwhile starts a fresh step with it.
+        const think = (thinking = new AbortController());
+        const follow = () => think.abort(ac.signal.reason);
+        ac.signal.addEventListener('abort', follow);
+        const slow = setTimeout(() => say('working', 'still thinking…'), 15_000);
+        const late = setTimeout(() => think.abort('slow'), STEP_LIMIT);
+        let r: Awaited<ReturnType<typeof complete>>;
+        try {
+          r = await complete({ model, system: SYSTEM, messages: [{ role: 'user', content: asParts(content) }], tools: PLAIN_TOOLS, maxTokens: 2048, effort: escalated ? 'medium' : 'low', signal: think.signal });
+        } catch (e) {
+          if (ac.signal.aborted || !think.signal.aborted) throw e;
+          step--;   // the same step again, with a fresh look
+          if (think.signal.reason === 'told') continue;
+          console.log(`[bob] hands step ${step + 1}: no answer in ${STEP_LIMIT / 1000} s${slowSteps ? ', stopping' : ', asking again'}`);
+          if (++slowSteps >= 2) return { state: 'stopped', notes: [...notes, "My brain didn't answer in time, so I stopped. Try again?"] };
+          say('working', 'asking again');
+          continue;
+        } finally {
+          clearTimeout(slow); clearTimeout(late);
+          ac.signal.removeEventListener('abort', follow);
+          thinking = undefined;
+        }
         if (r.text) { const t = keepPlan(r.text); if (t) { notes.push(t); say('working', t); } }
         console.log(`[bob] hands step ${step} ${model}: ${r.calls.length} actions, ${needShot ? 'screenshot' : 'no screenshot'}, ${elements.length} elements`);
         if (!r.calls.length && !told.length) return { state: 'done', notes };   // done, unless you just added more
@@ -835,6 +886,8 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
 
       for (const d of did) history.did(step, d.line, d.risk);
       console.log(`[bob] hands step ${step} did: ${did.map((d) => d.line).join(' | ').slice(0, 300)}`);
+      const failed = did.find((d) => d.failed);   // what went wrong shows now, not only to the model
+      if (failed) say('working', (/: failed \((.*)\)$/.exec(failed.line)?.[1] ?? failed.line).slice(0, 140));
       zoom = did.find((d) => d.zoom)?.zoom;
       needShot = did.some((d) => d.failed || d.pixels || d.wantShot);
       const sig = did.map((d) => d.line).join('|');

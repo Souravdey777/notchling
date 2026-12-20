@@ -104,6 +104,7 @@ let work: BuddyEvent['work'];
 workBox.querySelector<HTMLButtonElement>('.stop')!.onclick = () => { fetch('/stop', { method: 'POST' }).catch(() => {}); };
 let lastDoing = '';
 function showWork(w: BuddyEvent['work']) {
+  if (!!w !== !!work) desktop?.working?.(!!w);
   work = w;
   if (!w) { lastDoing = ''; return; }
   if (w.doing !== lastDoing && w.step) beep('step');   // a tick per action: you hear him working
@@ -308,7 +309,8 @@ const presence = new Presence(msgBox.querySelector<HTMLElement>('.text')!, islan
 
 // Desktop: the window is click-through except over the island (electron/preload.cjs).
 const desktop = (window as unknown as {
-  bobDesktop?: { hover(over: boolean): void; focus(): void; keys(on: boolean): void; onKey(cb: (k: string) => void): void };
+  bobDesktop?: { hover(over: boolean): void; focus(): void; keys(on: boolean): void; onKey(cb: (k: string) => void): void;
+    working?(on: boolean): void; platform?: string };
 }).bobDesktop;
 let onKey: ((k: string) => void) | undefined;
 desktop?.onKey((k) => onKey?.(k));
@@ -317,7 +319,10 @@ if (desktop) {
   const check = (x: number, y: number) => {
     const inside = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     // The tiles row is 440px wide even with one tile: only the tiles themselves catch the pointer.
-    const now = inside(island.getBoundingClientRect())
+    // His hands at work (Windows): only Stop catches the pointer, so a click he aims at what's under the island
+    // (which his screenshots now show) gets there instead of landing on Bob.
+    const busy = !!work && desktop.platform === 'win32';
+    const now = inside((busy ? workBox.querySelector('.stop')! : island).getBoundingClientRect())
       || (!card.hidden && !card.classList.contains('leaving') && [...card.children].some((t) => inside(t.getBoundingClientRect())));
     if (now !== over) desktop.hover((over = now));
   };

@@ -273,6 +273,9 @@ const trayMenu = () => openMenu((m) => tray.popUpContextMenu(m));
 // Click-through everywhere but the island: the page says when the pointer is over it.
 ipcMain.on('hover', (_e, over) => win.setIgnoreMouseEvents(!over, { forward: true }));
 ipcMain.on('focus', () => { app.focus({ steal: true }); win.focus(); });
+// While his hands work on Windows the island is left out of screen capture (WDA_EXCLUDEFROMCAPTURE), so his
+// screenshots show what's under it instead of his own status card. Only then: your recordings show it otherwise.
+ipcMain.on('working', (_e, on) => { if (process.platform === 'win32') win.setContentProtection(!!on); });
 ipcMain.on('keys', (_e, on) => {
   for (const k of ['Return', 'Escape']) {
     if (on && !globalShortcut.isRegistered(k)) globalShortcut.register(k, () => win.webContents.send('key', k));
