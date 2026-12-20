@@ -7,6 +7,7 @@
 // second check if the model ever skips one.
 import Anthropic from '@anthropic-ai/sdk';
 import { asParts, asTools, complete, models, provider } from './llm.ts';
+import { anthropic } from './env.ts';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -327,7 +328,6 @@ function edits(a: string, b: string): number {
 let current: AbortController | undefined;
 /** Steps the last task took, for the island's "Done · 6 steps". */
 export let stepsTaken = 0;
-let client: Anthropic | undefined;
 
 /** What happened so far. The model reads all of it; the risk check reads only fixed lines Bob builds himself
  *  (which tool, which element number, how many characters, your yes or no), never a string the model chose,
@@ -450,7 +450,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
 
     say('working', 'on it');
     const claude = provider() === 'claude';
-    if (claude) client ??= new Anthropic();
+    const client = claude ? anthropic() : undefined;
     const STRONG = (provider() === 'claude' && process.env.BOB_HANDS_MODEL) || models().strong;   // the fast model lost its way on multi-step tasks
     const history = new History();
     const granted = { n: 0 };
@@ -659,7 +659,7 @@ export async function gate(name: string, input: Record<string, any>, ctx: Ctx): 
 Front app: ${ctx.app}${behind ? `\nThis acts on a window that is not in front: ${behind}` : ''}
 Recent actions:
 ${ctx.history.forRisk() || '(none)'}`;
-    const d = await decide(() => (client ??= new Anthropic()), verdict.decide, context, ctx.signal);
+    const d = await decide(anthropic, verdict.decide, context, ctx.signal);
     verdict = d.consequential ? { ask: d.question } : { allow: true };
   }
   if ('refuse' in verdict) {

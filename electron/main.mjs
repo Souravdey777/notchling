@@ -154,7 +154,7 @@ const ACTIONS = {
   focus: (on) => post('pomodoro', { on }).catch(() => {}),
   toggle,
   brain: (id) => { prefs.provider = id; save(); sendProvider(); },
-  keys: () => { const env = path.join(BOB_HOME, '.env'); fs.mkdirSync(BOB_HOME, { recursive: true }); if (!fs.existsSync(env)) fs.writeFileSync(env, '# ANTHROPIC_API_KEY=\n# GEMINI_API_KEY=\n'); shell.openPath(env); },
+  keys: () => { const env = path.join(BOB_HOME, '.env'); fs.mkdirSync(BOB_HOME, { recursive: true }); if (!fs.existsSync(env)) fs.writeFileSync(env, '# Paste your key after the = of the brain you use. Bob reads it on your next message.\nANTHROPIC_API_KEY=\nGEMINI_API_KEY=\n'); shell.openPath(env); },
   allow,
   dance: () => post('event', { hook_event_name: 'BobDance' }).catch(() => {}),
   open: (url) => shell.openExternal(url),

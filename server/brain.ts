@@ -2,15 +2,13 @@
 // Claude by default; Gemini or a local model when the tray says so (server/llm.ts).
 import Anthropic from '@anthropic-ai/sdk';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { BuddyEvent } from './events.ts';
 import { TOOLS, useTool } from './hands.ts';
 import { asParts, asTools, complete, LLMError, models, NAME, provider, type Msg } from './llm.ts';
+import { anthropic, HOME } from './env.ts';
 
-export const HOME = process.env.BOB_HOME ?? path.join(os.homedir(), '.bob');
-// ~/.bob/.env holds ANTHROPIC_API_KEY; vars already in the environment win.
-try { process.loadEnvFile(path.join(HOME, '.env')); } catch { /* no file: chat says it needs a key */ }
+export { HOME };
 const MAX_TURNS = 20;                // ponytail: in-memory history, lost on restart until Phase 3 memory
 const RECENT = 30 * 60_000;
 
@@ -49,7 +47,6 @@ function persona(): string {
   ].filter(Boolean).join('\n\n');
 }
 
-let client: Anthropic | undefined;
 const history: Anthropic.MessageParam[] = [];
 let busy = false;
 
@@ -63,7 +60,7 @@ export async function chat(text: string, now: string, onText: (delta: string) =>
   busy = true;
   try {
     if (provider() !== 'claude') return await chatOther(text, now, onText, report);
-    client ??= new Anthropic();
+    const client = anthropic();
     const user: Anthropic.MessageParam = { role: 'user', content: `<now>\n${now}\n</now>\n\n${text}` };
     const turn: Anthropic.MessageParam[] = [user];
     let said = '';
@@ -129,7 +126,7 @@ function explain(e: unknown): string {
   if (e instanceof Anthropic.RateLimitError) return "I'm rate-limited. Try me again in a minute.";
   if (e instanceof Anthropic.APIConnectionError) return "I can't reach Anthropic right now.";
   if (e instanceof Anthropic.APIError) return `Something broke on the API side (${e.status}).`;
-  if (e instanceof Anthropic.AnthropicError) return 'I need an API key to think: set ANTHROPIC_API_KEY and restart me.';
+  if (e instanceof Anthropic.AnthropicError) return 'I need an API key to think: add ANTHROPIC_API_KEY to ~/.bob/.env (menu › Bob\'s brain › Add an API key…).';
   if (provider() !== 'claude') console.error(`[bob] ${NAME[provider()]} chat failed:`, e);
   console.error('[bob] chat failed:', e);
   return 'Something went wrong. The server log has details.';
