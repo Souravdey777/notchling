@@ -6,6 +6,21 @@ body:
     attributes:
       value: |
         Want to build it? [CONTRIBUTING.md](https://github.com/Souravdey777/notchling/blob/main/CONTRIBUTING.md) shows how to run Bob from source and send a PR.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of Bob
+      options:
+        - AI coding session tiles
+        - Talking / voice
+        - Dictation (hold fn)
+        - Hands (Bob using your Mac)
+        - The notch / island
+        - Now Playing, meetings or camera check
+        - Install or updates
+        - Something new
+    validations:
+      required: true
   - type: textarea
     id: problem
     attributes:
@@ -25,3 +40,9 @@ body:
     attributes:
       label: What would leave your Mac
       description: If the idea sends anything off the Mac, or lets his hands act without asking, say what and why.
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Building it
+      options:
+        - label: I'd like to build this and send a PR.

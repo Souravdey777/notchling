@@ -158,7 +158,10 @@ const ACTIONS = {
   allow,
   dance: () => post('event', { hook_event_name: 'BobDance' }).catch(() => {}),
   open: (url) => shell.openExternal(url),
-  report: () => shell.openExternal(`https://github.com/Souravdey777/notchling/issues/new?body=${encodeURIComponent(`Bob v${app.getVersion()} · macOS ${os.release()} · ${process.arch}\n\nWhat happened:\n`)}`),
+  report: () => shell.openExternal(`https://github.com/Souravdey777/notchling/issues/new?${new URLSearchParams({
+    template: 'bug_report.yml', version: app.getVersion(),
+    macos: `macOS ${process.getSystemVersion()}`,   // the real macOS version, not the Darwin kernel's
+  })}`),
   log: () => shell.openPath(path.join(BOB_HOME, 'app.log')),
   lab: () => shell.openExternal(`${URL}?lab`),
   hide: () => (win.isVisible() ? win.hide() : win.showInactive()),
