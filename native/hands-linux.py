@@ -404,14 +404,21 @@ def element(cmd):
 
 
 def press_element(node):
+    # Like Windows' COMException from Chromium: an app may refuse its own action (or the node went away). Then a real
+    # click on its centre, unless it is gone, which the model hears as "look again", not an error code.
     try:
         act = node.get_action_iface()
         if act and act.get_n_actions() > 0:
             act.do_action(0)
             return
-    except GLib.Error:
+    except Exception:
         pass
-    ext = node.get_extents(Atspi.CoordType.SCREEN)
+    try:
+        ext = node.get_extents(Atspi.CoordType.SCREEN)
+    except Exception:
+        raise Fail('that element is gone: the screen changed (it may have worked). Look again')
+    if ext.width < 1 or ext.height < 1:
+        raise Fail('that element is gone: the screen changed (it may have worked). Look again')
     click((ext.x + ext.width / 2, ext.y + ext.height / 2))
 
 

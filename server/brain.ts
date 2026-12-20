@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { BuddyEvent } from './events.ts';
-import { appNames, TOOLS, useTool } from './hands.ts';
+import { appNames, tellTask, TOOLS, useTool } from './hands.ts';
 import { profile } from './profile.ts';
-import { asParts, asTools, complete, LLMError, models, NAME, provider, warmUp, type Msg } from './llm.ts';
+import { asParts, asTools, complete, LLMError, models, NAME, provider, setAside, warmUp, type Msg } from './llm.ts';
 
 export const HOME = process.env.BOB_HOME ?? path.join(os.homedir(), '.bob');
 // ~/.bob/.env holds ANTHROPIC_API_KEY; vars already in the environment win.
@@ -78,57 +78,94 @@ export function warmChat() {
   if (provider() === 'claude-code') warmUp({ system: persona(), tools: asTools(TOOLS), effort: 'low' }, 'chat');
 }
 
+// Follow-ups (Skydive-style: keep talking while he works). What you add while he's still thinking restarts the thinking
+// with all of it; once his hands are on a task, it goes to them for their next step (hands.ts tellTask).
+let turn: { ac: AbortController; acting: boolean; extra: string[] } | undefined;
+/** More from you while he's busy with the last message. False: nothing to add it to right now. */
+export function interject(text: string): boolean {
+  if (!busy) return false;
+  if (tellTask(text)) return true;
+  if (turn && !turn.acting) { turn.extra.push(text); turn.ac.abort('more'); return true; }
+  return false;
+}
+
 /** spoken: it came from the microphone, so it may hold misheard words for the model to correct. */
 export async function chat(text: string, now: string, onText: (delta: string) => void, report: (ev: BuddyEvent) => void, spoken = false): Promise<void> {
   busy = true;
-  if (spoken) text = `<spoken>${text}</spoken>`;
+  let said = text;
   try {
-    if (provider() !== 'claude') return await chatOther(text, now, onText, report);
-    client ??= new Anthropic();
-    const user: Anthropic.MessageParam = { role: 'user', content: `<now>\n${now}\n</now>\n\n${text}` };
-    const turn: Anthropic.MessageParam[] = [user];
-    let said = '';
-    for (let step = 1; ; step++) {
-      const stream = client.messages.stream({
-        model: models().fast,   // the cheapest: short replies for a speech bubble
-        max_tokens: 4000,
-        output_config: { effort: 'low' },
-        tools: TOOLS,
-        tool_choice: { type: step < MAX_STEPS ? 'auto' : 'none' },
-        system: [{ type: 'text', text: persona(), cache_control: { type: 'ephemeral' } }],
-        messages: [...history, ...turn],
-      });
-      if (said) onText(' ');
-      stream.on('text', onText);
-      const reply = await stream.finalMessage();
-      if (reply.stop_reason === 'refusal') return onText("I'd rather not answer that one.");
-      said += reply.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
-      if (reply.stop_reason !== 'tool_use') break;
-      const calls = reply.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
-      turn.push({ role: 'assistant', content: reply.content },
-        { role: 'user', content: await Promise.all(calls.map((c) => useTool(c, report))) });
+    for (;;) {
+      const ac = new AbortController();
+      const t = (turn = { ac, acting: false, extra: [] as string[] });
+      const asked = spoken ? `<spoken>${said}</spoken>` : said;
+      try {
+        if (provider() !== 'claude') return await chatOther(asked, now, onText, report, t);
+        try { return await chatClaude(asked, now, onText, report, t); }
+        catch (e) {
+          // The API key's limit: the next brain you have (your subscription, Gemini) answers the same message.
+          if (!(e instanceof Anthropic.RateLimitError)) throw e;
+          setAside('claude', 'limit', Date.now() + 5 * 60_000);
+          if (provider() === 'claude') throw e;
+          return await chatOther(asked, now, onText, report, t);
+        }
+      } catch (e) {
+        if (!(ac.signal.aborted && ac.signal.reason === 'more' && t.extra.length)) throw e;
+        said = `${said} ${t.extra.join(' ')}`;   // you added to it: think again, with all of it
+        report({ session: 'bob', reply: { text: '' } });
+      }
     }
-    // Text only: replaying thinking, tool calls and screenshots would tie the history to this model,
-    // forbid trimming it, and keep pictures of your screen in memory.
-    history.push(user, { role: 'assistant', content: said || '(done)' });
-    if (history.length > MAX_TURNS * 2) history.splice(0, 2);
   } catch (e) {
     onText(explain(e));
   } finally {
     busy = false;
+    turn = undefined;
   }
 }
 
+type Turn = NonNullable<typeof turn>;
+async function chatClaude(text: string, now: string, onText: (delta: string) => void, report: (ev: BuddyEvent) => void, t: Turn): Promise<void> {
+  client ??= new Anthropic();
+  const user: Anthropic.MessageParam = { role: 'user', content: `<now>\n${now}\n</now>\n\n${text}` };
+  const turnMsgs: Anthropic.MessageParam[] = [user];
+  let said = '';
+  for (let step = 1; ; step++) {
+    const stream = client.messages.stream({
+      model: models().fast,   // the cheapest: short replies for a speech bubble
+      max_tokens: 4000,
+      output_config: { effort: 'low' },
+      tools: TOOLS,
+      tool_choice: { type: step < MAX_STEPS ? 'auto' : 'none' },
+      system: [{ type: 'text', text: persona(), cache_control: { type: 'ephemeral' } }],
+      messages: [...history, ...turnMsgs],
+    }, { signal: t.ac.signal });
+    if (said) onText(' ');
+    stream.on('text', onText);
+    const reply = await stream.finalMessage();
+    if (reply.stop_reason === 'refusal') return onText("I'd rather not answer that one.");
+    said += reply.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
+    if (reply.stop_reason !== 'tool_use') break;
+    const calls = reply.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
+    t.acting = true;   // from here, what you add goes to his hands, not a restart
+    turnMsgs.push({ role: 'assistant', content: reply.content },
+      { role: 'user', content: await Promise.all(calls.map((c) => useTool(c, report))) });
+  }
+  // Text only: replaying thinking, tool calls and screenshots would tie the history to this model,
+  // forbid trimming it, and keep pictures of your screen in memory.
+  history.push(user, { role: 'assistant', content: said || '(done)' });
+  if (history.length > MAX_TURNS * 2) history.splice(0, 2);
+}
+
 /** The same turn with Gemini or the local model: no streaming, the reply lands whole. */
-async function chatOther(text: string, now: string, onText: (delta: string) => void, report: (ev: BuddyEvent) => void) {
+async function chatOther(text: string, now: string, onText: (delta: string) => void, report: (ev: BuddyEvent) => void, t?: Turn) {
   const user = `<now>\n${now}\n</now>\n\n${text}`;
   const past = history.map((m): Msg => (m.role === 'user' ? { role: 'user', content: String(m.content) } : { role: 'assistant', content: String(m.content) }));
   const turn: Msg[] = [{ role: 'user', content: user }];
   let said = '';
   for (let step = 1; ; step++) {
-    const r = await complete({ system: persona(), messages: [...past, ...turn], tools: step < MAX_STEPS ? asTools(TOOLS) : undefined, maxTokens: 1500, effort: 'low' });
+    const r = await complete({ system: persona(), messages: [...past, ...turn], tools: step < MAX_STEPS ? asTools(TOOLS) : undefined, maxTokens: 1500, effort: 'low', signal: t?.ac.signal });
     if (r.text) { onText((said ? ' ' : '') + r.text); said += r.text; }
     if (!r.calls.length) break;
+    if (t) t.acting = true;   // from here, what you add goes to his hands, not a restart
     turn.push(r.message);
     const shots: Msg[] = [];
     let finished = r.calls.every((c) => c.name === 'use_computer');

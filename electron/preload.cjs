@@ -8,4 +8,6 @@ contextBridge.exposeInMainWorld('bobDesktop', {
   // While his hands ask "may I?", Return and Esc answer it from any app.
   keys: (on) => ipcRenderer.send('keys', !!on),
   onKey: (cb) => ipcRenderer.on('key', (_e, k) => cb(String(k))),
+  // The update tile, once the new version is downloaded (Windows, Linux): restart into it.
+  installUpdate: () => ipcRenderer.send('install-update'),
 });

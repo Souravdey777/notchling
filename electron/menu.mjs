@@ -39,8 +39,12 @@ export function menuItems(s, a, now = Date.now()) {
     click: allow,
   });
   const brain = BRAINS.find(([id]) => id === p.provider) ?? BRAINS[0];
+  // Its plan's limit is used up: another brain stands in until it resets.
+  const t = s.thinking, standIn = t && t.using !== t.chosen ? BRAINS.find(([id]) => id === t.using) : undefined;
+  const until = t?.until ? new Date(t.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   return [
-    ...(s.update ? [{ label: `Update to v${s.update.version}`, sublabel: s.update.headline || 'Click to download', click: a.update }, { type: 'separator' }] : []),
+    ...(s.update ? [{ label: s.update.ready ? `Restart to update to v${s.update.version}` : `Update to v${s.update.version}`,
+      sublabel: s.update.headline || (s.update.ready ? 'Downloaded · or it installs when you quit' : 'Click to download'), click: a.update }, { type: 'separator' }] : []),
 
     { label: `${bob} is listening`, type: 'checkbox', checked: s.listening, accelerator: 'CommandOrControl+Shift+Space', click: a.listen },
     { label: `Type to ${bob}`, click: a.type },
@@ -74,9 +78,11 @@ export function menuItems(s, a, now = Date.now()) {
       tick('Go to bed', 'bed', 'After midnight'),
       { label: 'Sound effects', type: 'checkbox', checked: !p.muted, click: () => a.toggle('muted') },
     ] },
-    { label: `${bob}'s brain: ${brain[1]}`, submenu: [
+    { label: `${bob}'s brain: ${brain[1]}`, sublabel: standIn ? `Limit hit · using ${standIn[1]}${until ? ` until ${until}` : ''}` : undefined, submenu: [
       ...BRAINS.map(([id, label, sublabel]) => ({ label, sublabel, type: 'radio', checked: p.provider === id, click: () => a.brain(id) })),
       { type: 'separator' },
+      { label: 'When a plan hits its limit', sublabel: 'He switches to your next one by himself', enabled: false },
+      { label: 'Choose subscription or API key…', click: a.brainSetup },
       { label: 'Add an API key…', click: a.keys },
     ] },
     tick('Read replies out loud', 'speak', 'His voice starts a moment after the text'),

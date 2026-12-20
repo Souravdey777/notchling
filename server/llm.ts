@@ -7,29 +7,100 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
-import { ask, CliError, firstObject, INSTALL, isCli, prewarm, SIGN_IN, toolPrompt, type Cli, type Effort, type Piece } from './cli.ts';
+import { ask, CliError, firstObject, INSTALL, installed, isCli, prewarm, resetAt, SIGN_IN, toolPrompt, type Cli, type Effort, type Piece } from './cli.ts';
 
 export type Provider = 'claude' | 'gemini' | 'local' | Cli;
 type Models = { fast?: string; strong?: string };
-interface Brain { provider?: Provider; gemini?: Models; local?: { url?: string } & Models; 'claude-code'?: Models; codex?: Models; 'gemini-cli'?: Models; opencode?: Models }
+interface Brain { provider?: Provider; fallback?: Provider[] | false; gemini?: Models; local?: { url?: string } & Models; 'claude-code'?: Models; codex?: Models; 'gemini-cli'?: Models; opencode?: Models }
 
 const cfg = (JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8')) as { brain?: Brain }).brain ?? {};
 // Windows without an API key: think through the Claude subscription Claude Code is signed in to. (The key may be
 // in ~/.bob/.env, which brain.ts loads too, but after this module has read the environment.)
 try { process.loadEnvFile(path.join(process.env.BOB_HOME ?? path.join(os.homedir(), '.bob'), '.env')); } catch { /* no file */ }
 const noKey = process.platform !== 'darwin' && !process.env.ANTHROPIC_API_KEY;   // Windows, Linux: the subscription
-const chosen: Provider = cfg.provider || 'claude';
-let current: Provider = (process.env.BOB_PROVIDER as Provider) || (chosen === 'claude' && noKey ? 'claude-code' : chosen);   // BOB_PROVIDER: exactly that
+const HOME = process.env.BOB_HOME ?? path.join(os.homedir(), '.bob');
+const SAVED = () => path.join(HOME, 'brain.json');
+/** Your choice from the first-run setup or the tray, kept in ~/.bob/brain.json. */
+function saved(): { provider?: Provider } {
+  try { return JSON.parse(fs.readFileSync(SAVED(), 'utf8')); } catch { return {}; }
+}
+const known = (p: unknown): p is Provider => p === 'claude' || p === 'gemini' || p === 'local' || (typeof p === 'string' && isCli(p));
+const fixed = process.env.BOB_PROVIDER as Provider | undefined;   // BOB_PROVIDER: exactly that, no fallback (the tests)
+const start = saved().provider;
+let chosen: Provider = fixed || (known(start) ? start : cfg.provider === 'claude' || !cfg.provider ? (noKey ? 'claude-code' : 'claude') : cfg.provider);
 
-export const provider = () => current;
-/** The tray's Thinks with menu (POST /model). */
-export function setProvider(p: string) {
-  if (p === 'claude' || p === 'gemini' || p === 'local' || isCli(p)) current = p;
-  return current;
+// ---- automatic fallback: a plan that hits its limit hands over to the next brain you have ----
+// Your choice comes first; when its limit is used up (or, for a fallback, it isn't installed or signed in), the next one
+// in this order that this computer has takes over until the limit resets, then your choice is back by itself.
+// "fallback" in config.json's "brain" changes the order (a list) or turns it off (false).
+const ORDER: Provider[] = ['claude-code', 'codex', 'gemini-cli', 'claude', 'gemini'];
+/** What you'd call each one. */
+export const LABEL: Record<Provider, string> = {
+  claude: 'Claude (API key)', gemini: 'Gemini (API key)', local: 'your local model',
+  'claude-code': 'Claude', codex: 'ChatGPT', 'gemini-cli': 'Gemini', opencode: 'OpenCode',
+};
+const aside = new Map<Provider, { until: number; why: 'limit' | 'missing' | 'signin' }>();
+let have: { at: number; list: Provider[] } | undefined;
+/** The brains this computer can use: CLIs installed, keys present. Looked up at most once a minute. */
+function available(): Provider[] {
+  if (have && Date.now() - have.at < 60_000) return have.list;
+  const listed = Array.isArray(cfg.fallback) ? cfg.fallback.filter(known) : ORDER;
+  const list = listed.filter((p) => {
+    if (isCli(p)) { try { return installed(p); } catch { return false; } }
+    if (p === 'claude') return !!process.env.ANTHROPIC_API_KEY;
+    if (p === 'gemini') return !!(process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY);
+    return Array.isArray(cfg.fallback);   // a local model only when you listed it
+  });
+  have = { at: Date.now(), list };
+  return list;
+}
+/** Your choice, then the brains that can stand in for it, in order. */
+export function chain(): Provider[] {
+  if (fixed || cfg.fallback === false) return [chosen];
+  return [chosen, ...available().filter((p) => p !== chosen)];
+}
+let using: Provider | undefined;
+const watchers: ((t: Thinking) => void)[] = [];
+export interface Thinking { chosen: Provider; using: Provider; until?: number; why?: string }
+/** index.ts: say so when another brain takes over, and when yours is back. */
+export const watchBrain = (f: (t: Thinking) => void) => { watchers.push(f); };
+
+/** The brain thinking right now: your choice, unless its plan is used up. */
+export function provider(): Provider {
+  const now = Date.now();
+  const p = chain().find((q) => (aside.get(q)?.until ?? 0) <= now) ?? chosen;
+  if (using !== undefined && p !== using) { const t = thinking(p); queueMicrotask(() => watchers.forEach((f) => f(t))); }
+  using = p;
+  return p;
+}
+/** For the tray and the island: who you chose, who is thinking, and until when. */
+export function thinking(p = provider()): Thinking {
+  const a = aside.get(chosen);
+  return p === chosen ? { chosen, using: p } : { chosen, using: p, until: a?.until, why: a?.why };
+}
+/** Takes a brain out of the chain: until its plan resets (or 30 min when it doesn't say), 10 min when it is missing. */
+export function setAside(p: Provider, why: 'limit' | 'missing' | 'signin', until?: number) {
+  aside.set(p, { why, until: until && until > Date.now() ? until : Date.now() + (why === 'limit' ? 30 : 10) * 60_000 });
+  console.log(`[bob] ${LABEL[p]} set aside (${why}) until ${new Date(aside.get(p)!.until).toLocaleTimeString()}; thinking with ${LABEL[provider()]}`);
 }
 
+export const chosenProvider = () => chosen;
+/** The tray's brain menu and the first-run setup (POST /model). keep: save it as your choice (initial: the shell's
+ *  saved pick at startup, used only if you never chose here). */
+export function setProvider(p: string, keep = true) {
+  if (fixed || !known(p)) return provider();
+  chosen = p;
+  aside.delete(p);   // you picked it: try it again now
+  if (keep) { try { fs.mkdirSync(HOME, { recursive: true }); fs.writeFileSync(SAVED(), JSON.stringify({ provider: p }, null, 2)); } catch { /* read-only home */ } }
+  return provider();
+}
+export const hasSavedChoice = () => known(saved().provider);
+/** A new key or a newly installed CLI: look again now instead of within the minute. */
+export const recheck = () => { have = undefined; };
+
 /** fast: chat, dictation, the risk check and his hands' first try. strong: his hands when the fast one stalls. */
-export function models(): { fast: string; strong: string } {
+export function models(): { fast: string; strong: string } { return modelsOf(provider()); }
+function modelsOf(current: Provider): { fast: string; strong: string } {
   if (current === 'gemini') return { fast: cfg.gemini?.fast ?? 'gemini-flash-latest', strong: cfg.gemini?.strong ?? 'gemini-pro-latest' };
   // Local: the instruct build answers directly; the plain qwen3-vl thinks first (20–80 s for a sentence).
   // A subscription CLI: '' leaves the choice to the CLI's own default. Claude Code: Sonnet at low effort answers as
@@ -76,7 +147,23 @@ export const asParts = (blocks: Anthropic.ContentBlockParam[]): Part[] => blocks
 
 /** One chat completion from Gemini or the local model. json: reply as a JSON object. */
 /** effort: how long a subscription CLI thinks first (Claude Code; default low). */
+/** A model name picked for one brain, for the brain thinking now: its fast or strong one. ('sonnet' is no use to Codex.) */
+export function translate(model: string | undefined, to: Provider = provider()): string | undefined {
+  if (!model) return model;
+  const mine = modelsOf(to);
+  if (model === mine.fast || model === mine.strong) return model;
+  for (const q of [...ORDER, 'local', 'opencode'] as Provider[]) {
+    if (q === to) continue;
+    const o = modelsOf(q);
+    if (model === o.strong && o.strong !== o.fast) return mine.strong || undefined;
+    if (model === o.fast || model === o.strong) return mine.fast || undefined;
+  }
+  return model;
+}
+
 export async function complete(req: { model?: string; system: string; messages: Msg[]; tools?: Tool[]; json?: boolean; maxTokens?: number; effort?: Effort; signal?: AbortSignal }): Promise<Reply> {
+  const current = provider();
+  req = { ...req, model: translate(req.model, current) };
   if (isCli(current)) return completeCli(current, req);
   const gemini = current === 'gemini';
   const base = gemini ? 'https://generativelanguage.googleapis.com/v1beta/openai/' : (process.env.BOB_LOCAL_URL ?? cfg.local?.url ?? 'http://localhost:11434/v1/');
@@ -104,7 +191,11 @@ export async function complete(req: { model?: string; system: string; messages: 
     const detail = (await res.text()).slice(0, 300);
     console.error(`[bob] ${current} said ${res.status}: ${detail}`);
     if (res.status === 401 || res.status === 403) throw new LLMError('My Gemini key was rejected. Check GEMINI_API_KEY.');
-    if (res.status === 429) throw new LLMError("I'm rate-limited. Try me again in a minute.");
+    if (res.status === 429) {
+      setAside(current, 'limit', Date.now() + (gemini ? 5 : 1) * 60_000);
+      if (provider() !== current && !req.signal?.aborted) return complete(req);   // the next brain, the same request
+      throw new LLMError("I'm rate-limited. Try me again in a minute.");
+    }
     if (res.status === 404 && !gemini) throw new LLMError(`Your local model doesn't have ${req.model ?? models().fast}. Run: ollama pull ${req.model ?? models().fast}`);
     throw new LLMError(`Something broke on ${NAME[current]}'s side (${res.status}).`);
   }
@@ -128,7 +219,7 @@ function cliSystem(req: { system: string; tools?: Tool[]; json?: boolean }): str
 /** Through Claude Code: start the process for this kind of answer now, so the next one is ~1 s faster. slot: keep one
  *  ready for it from now on. Nothing is sent and nothing is used from your plan until a real answer is asked for. */
 export function warmUp(req: { model?: string; system: string; tools?: Tool[]; json?: boolean; effort?: Effort }, slot?: string) {
-  if (current !== 'claude-code') return;
+  if (provider() !== 'claude-code') return;
   prewarm({ model: req.model || models().fast || undefined, system: cliSystem(req), effort: req.effort ?? 'low' }, slot);
 }
 
@@ -160,9 +251,14 @@ async function completeCli(cli: Cli, req: Parameters<typeof complete>[0]): Promi
   } catch (e) {
     if (req.signal?.aborted || !(e instanceof CliError)) throw e;
     console.error(`[bob] ${NAME[cli]} failed:`, e.message);
+    // Its plan is used up (or, standing in, it isn't installed or signed in): the next brain takes the same request.
+    if (e.kind === 'limit' || (cli !== chosen && (e.kind === 'missing' || e.kind === 'signin'))) {
+      setAside(cli, e.kind as 'limit' | 'missing' | 'signin', e.kind === 'limit' ? resetAt(e.message) : undefined);
+      if (provider() !== cli && !req.signal?.aborted) return complete(req);
+    }
     if (e.kind === 'missing') throw new LLMError(`I can't find ${NAME[cli]} on this ${process.platform === 'darwin' ? 'Mac' : 'computer'}. To use it, ${INSTALL[cli]}. Or pick another brain in my menu.`);
     if (e.kind === 'signin') throw new LLMError(`Sign in to ${NAME[cli]} first: run "${SIGN_IN[cli]}" once in a terminal.`);
-    if (e.kind === 'limit') throw new LLMError(`Your ${NAME[cli]} plan has hit its usage limit. Try me later, or pick another brain.`);
+    if (e.kind === 'limit') throw new LLMError(`Your ${LABEL[cli]} plan has hit its usage limit, and I have no other brain to switch to. Sign in to Codex (ChatGPT) or Gemini CLI and I'll use them next time.`);
     throw new LLMError(`Something broke in ${NAME[cli]}. The server log has details.`);
   }
   reply = reply.replace(/<think>[\s\S]*?<\/think>/g, '').trim();

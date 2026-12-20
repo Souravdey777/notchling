@@ -1,21 +1,27 @@
 import http from 'node:http';
-import { provider, setProvider } from './llm.ts';
+import { hasSavedChoice, LABEL, provider, setProvider, thinking, watchBrain } from './llm.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createServer as createVite } from 'vite';
-import { mapHook, RELEASE_URL, updateCard, type BuddyEvent, type Card } from './events.ts';
+import { mapHook, releaseUrl, updateCard, type BuddyEvent, type Card } from './events.ts';
+// Bob's own release links: the repo his updates come from (package.json "bob.updateRepo", BOB_UPDATE_REPO overrides).
+const RELEASE_URL = releaseUrl(process.env.BOB_UPDATE_REPO ?? (() => {
+  try { return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).bob?.updateRepo; } catch { return undefined; }
+})());
 import { callLink, startAmbient, type MusicCmd } from './ambient.ts';
 import { stayAwake, Work } from './awake.ts';
 import { watchAgents } from './agents.ts';
-import { chat, describeNow, HOME, isBusy, warmChat, type Activity } from './brain.ts';
+import { chat, describeNow, HOME, interject, isBusy, warmChat, type Activity } from './brain.ts';
 import { addCalendar, calendarUrlIn, upcoming } from './ics.ts';
 import { answerSetup, profile, renameIn, saveProfile, setupStage, startSetup } from './profile.ts';
+import { answerBrain, brainStage, keyIn, saveKey, startBrainSetup } from './brainsetup.ts';
 import { macCommand, runMac } from './mac.ts';
 import { watchSnap } from './hands.ts';
-import { act, answer, ask, elevate, HandsError, handsElevated, holdCursor, instant, open as openTarget, openSetup, openSure, runTask, sayAtCursor, startHands, stop, taskApp, watchFn, watchOverlay, watchTalk } from './hands.ts';
-import { startWhisper } from './whisper.ts';
+import { act, answer, ask, elevate, HandsError, handsElevated, holdCursor, instant, open as openTarget, openSetup, openSure, quiet, runTask, sayAtCursor, startHands, stop, stopHands, taskApp, watchFn, watchOverlay, watchTalk } from './hands.ts';
+import { startWhisper, wavSamples } from './whisper.ts';
+import { startTurn, turnDone } from './turn.ts';
 import { tidy } from './dictate.ts';
 import { cloneReady, speakClone, startCloneVoice, transcribe, VoiceError } from './voice.ts';
 import { kokoroReady, speakKokoro, startKokoro } from './kokoro.ts';
@@ -67,10 +73,26 @@ function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
     let text = '', spoken = false;
     try { const b = JSON.parse(body); text = String(b.text ?? '').trim().slice(0, 4000); spoken = b.spoken === true; } catch { /* empty: rejected below */ }
     if (!text) return res.writeHead(400).end();
-    if (isBusy()) return res.writeHead(409).end();
+    // An API key pasted any time (busy or not, mid-setup or not): saved on this computer, never sent to a model.
+    const key = brainStage() === 'key' ? undefined : keyIn(text);
+    if (key) {
+      res.writeHead(202, { 'Content-Type': 'application/json' }).end('{}');
+      saveKey(key);
+      sayInChat(`Saved your ${key.provider === 'claude' ? 'Claude' : 'Gemini'} API key on this computer. I'll use it when a plan runs out; choose it first in my brain menu if you like.`);
+      return;
+    }
+    // Busy with your last message: what you add steers it (a restart while he thinks, his hands' next step while they work).
+    if (isBusy()) return interject(text) ? void res.writeHead(202, { 'Content-Type': 'application/json' }).end('{"added":true}') : void res.writeHead(409).end();
     res.writeHead(202, { 'Content-Type': 'application/json' }).end('{}');
-    // Naming: the first-run questions, or "call yourself Pip" any time.
-    if (setupStage()) { sayInChat(answerSetup(text)); warmChat(); return; }
+    // The first-run questions (how he thinks; your names), or "call yourself Pip" any time.
+    if (brainStage()) { sayInChat(answerBrain(text)); warmChat(); return; }
+    if (setupStage()) {
+      const said = answerSetup(text);
+      // Named: then how he should think, unless that was chosen before.
+      sayInChat(!setupStage() && profile().setup && !hasSavedChoice() ? `${said} ${startBrainSetup()}` : said);
+      warmChat();
+      return;
+    }
     const rename = renameIn(text);
     if (rename) { saveProfile({ name: rename, setup: true }); sayInChat(`Okay, I'm ${rename} now!`); warmChat(); return; }
     broadcast({ session: 'bob', state: 'working', reply: { text: '' } });
@@ -199,21 +221,54 @@ function handleDictate(req: http.IncomingMessage, res: http.ServerResponse) {
 
 /** POST /listen (body: 16 kHz mono WAV) -> {"text": "..."} or {"error": "..."}. Transcribed locally. */
 const MAX_AUDIO = 4 * 1024 * 1024;   // ~2 min at 16 kHz mono 16-bit
+// Listening fast: the page asks /turn at every short pause in what you're saying. It answers whether you sound finished
+// (turn.ts) and starts writing down what you said so far, so when the turn does end, /listen with the same id and
+// length finds the words ready instead of starting then. Only the newest clip of a turn is kept.
+const early = new Map<string, { bytes: number; text: Promise<string> }>();
+const turnId = (req: http.IncomingMessage) => {
+  const id = new URL(req.url ?? '/', 'http://x').searchParams.get('id') ?? '';
+  return /^[\w-]{8,64}$/.test(id) ? id : '';
+};
+function readAudio(req: http.IncomingMessage): Promise<Buffer | undefined> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (c: Buffer) => { size += c.length; if (size <= MAX_AUDIO) chunks.push(c); });
+    req.on('end', () => resolve(size > MAX_AUDIO ? undefined : Buffer.concat(chunks)));
+    req.on('error', () => resolve(undefined));
+  });
+}
+
+/** POST /turn?id=… (WAV of this turn so far, at a pause) -> {"complete": 0..1, or null without the model}. */
+async function handleTurn(req: http.IncomingMessage, res: http.ServerResponse) {
+  const wav = await readAudio(req), id = turnId(req);
+  if (!wav) return res.writeHead(413).end();
+  let complete: number | undefined;
+  try { complete = await turnDone(wavSamples(wav)); } catch (e) { console.error('[bob] turn check failed:', e instanceof Error ? e.message : e); }
+  sendJson(res, { complete: complete ?? null });
+  // Then the words, in the background (after the answer: the check must not wait for Whisper).
+  if (id && early.get(id)?.bytes !== wav.length) {
+    const text = transcribe(wav);
+    text.catch(() => {});
+    early.set(id, { bytes: wav.length, text });
+    while (early.size > 4) early.delete(early.keys().next().value!);
+  }
+}
+
 function handleListen(req: http.IncomingMessage, res: http.ServerResponse) {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  req.on('data', (c: Buffer) => { size += c.length; if (size <= MAX_AUDIO) chunks.push(c); });
-  req.on('end', async () => {
-    const reply = (status: number, body: object) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
-    if (size > MAX_AUDIO) return reply(413, { error: 'That was too long for me.' });
+  const reply = (status: number, body: object) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+  const id = turnId(req);
+  readAudio(req).then(async (wav) => {
+    if (!wav) return reply(413, { error: 'That was too long for me.' });
     try {
-      reply(200, { text: await transcribe(Buffer.concat(chunks)) });
+      const ready = id ? early.get(id) : undefined;
+      if (id) early.delete(id);
+      reply(200, { text: await (ready?.bytes === wav.length ? ready.text : transcribe(wav)) });
     } catch (e) {
       if (!(e instanceof VoiceError)) console.error('[bob] listen failed:', e);
       reply(200, { error: e instanceof VoiceError ? e.message : "I couldn't make that out." });
     }
   });
-  req.on('error', () => res.destroy());
 }
 
 /** POST /speak {"text": "one sentence"} -> WAV in the cloned voice if set up, else Bob's bundled voice; 503 while it
@@ -335,7 +390,7 @@ function handleUpdate(req: http.IncomingMessage, res: http.ServerResponse) {
   req.on('end', () => {
     let input: Record<string, unknown> = {};
     try { input = JSON.parse(body); } catch { /* rejected below */ }
-    const card = updateCard(input);
+    const card = updateCard(input, RELEASE_URL);
     if (!card) return res.writeHead(400).end();
     updateTile = card;
     broadcast({ card });
@@ -362,7 +417,16 @@ function refreshPerms() {
   permsAt = Date.now();
   act<{ accessibility: boolean; screen: boolean }>('info').then((i) => { perms = { accessibility: i.accessibility, screen: i.screen }; }, () => {});
 }
-const handleNow = (res: http.ServerResponse) => { refreshPerms(); sendJson(res, { ...ambient.now(), perms, elevated: handsElevated(), name: profile().name, user: profile().user }); };
+const handleNow = (res: http.ServerResponse) => { refreshPerms(); sendJson(res, { ...ambient.now(), perms, elevated: handsElevated(), name: profile().name, user: profile().user, thinking: thinking() }); };
+
+// Another brain took over (your plan's limit), or yours is back: he says so, once each way.
+watchBrain((t) => {
+  const at = t.until ? new Date(t.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  const line = t.using === t.chosen ? `${LABEL[t.chosen]} is back` : `${LABEL[t.chosen]} limit hit: using ${LABEL[t.using]}${at ? ` until ${at}` : ''}`;
+  console.log(`[bob] ${line}`);
+  broadcast({ session: 'ambient', bubble: line });
+  warmChat();
+});
 
 /** He says something in the chat, as if answering (setup, renaming: no model). */
 function sayInChat(text: string) {
@@ -372,6 +436,8 @@ function sayInChat(text: string) {
 }
 /** The first-run chat (or the tray's Rename): asks your name, then what to call him. */
 function beginSetup() { sayInChat(startSetup()); }
+/** Tray › Choose subscription or API key, and the first start after an update that added the question. */
+function beginBrainSetup() { sayInChat(startBrainSetup()); }
 
 /** POST /settings (tray): {awake, meetings, music, water, bed, health}, any subset. */
 async function handleSettings(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -408,6 +474,7 @@ function handleStream(req: http.IncomingMessage, res: http.ServerResponse) {
   req.on('close', () => clients.delete(res));
   // First start: once the island is up, he introduces himself and asks your name and his.
   if (!profile().setup && !setupStage() && !greeted) { greeted = true; setTimeout(beginSetup, 2500); }
+  else if (profile().setup && !hasSavedChoice() && !brainStage() && !greeted && process.env.BOB_PROVIDER === undefined) { greeted = true; setTimeout(beginBrainSetup, 2500); }
 }
 let greeted = false;
 
@@ -437,7 +504,10 @@ server.on('request', (req, res) => {
   if (req.method === 'POST' && path === '/settings') return void handleSettings(req, res);
   if (req.method === 'POST' && path === '/music') return void handleMusic(req, res);
   if (req.method === 'GET' && path === '/now') return handleNow(res);
-  if (req.method === 'POST' && path === '/setup') { beginSetup(); res.writeHead(204).end(); return; }   // tray › Rename
+  if (req.method === 'POST' && path === '/setup') {   // tray › Rename ({}), or › Choose subscription or API key ({"brain": true})
+    readJson(req, 256).then((b) => { if (b.brain === true) beginBrainSetup(); else beginSetup(); res.writeHead(204).end(); });
+    return;
+  }
   if (req.method === 'POST' && path === '/notice') {   // the shell: a short line from Bob ("mic muted")
     readJson(req, 512).then(({ bubble }) => { if (typeof bubble === 'string' && bubble) broadcast({ session: 'ambient', bubble: bubble.slice(0, 40) }); res.writeHead(204).end(); });
     return;
@@ -448,10 +518,11 @@ server.on('request', (req, res) => {
     req.on('data', (c: Buffer) => { if (body.length < 1024) body += c; });
     req.on('end', () => {
       let p = provider();
-      try { p = setProvider(JSON.parse(body).provider); } catch { /* keep it */ }
+      // initial: the shell's saved pick at startup, which only counts if you never chose in the setup chat.
+      try { const b = JSON.parse(body); if (!b.initial || !hasSavedChoice()) p = setProvider(b.provider, !b.initial); } catch { /* keep it */ }
       console.log(`[bob] thinking with ${p}`);
       warmChat();
-      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ provider: p }));
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(thinking()));
     });
     return;
   }
@@ -459,6 +530,20 @@ server.on('request', (req, res) => {
     let body = '';
     req.on('data', (c: Buffer) => { if (body.length < 256) body += c; });
     req.on('end', () => { try { holdCursor('talk', JSON.parse(body).visible === true); } catch { /* ignore */ } res.writeHead(204).end(); });
+    return;
+  }
+  if (req.method === 'POST' && path === '/quiet') {   // the page: listening now, turn other apps down (Windows)
+    let body = '';
+    req.on('data', (c: Buffer) => { if (body.length < 256) body += c; });
+    req.on('end', () => {
+      try { const { who, on } = JSON.parse(body); if (/^[a-z]{1,10}$/.test(who)) quiet(who, on === true); } catch { /* ignore */ }
+      res.writeHead(204).end();
+    });
+    return;
+  }
+  if (req.method === 'POST' && path === '/shutdown') {   // the shell, before an update installs: let go of every file
+    res.writeHead(204).end();
+    stopHands().finally(() => process.exit(0));
     return;
   }
   if (req.method === 'POST' && path === '/stop') { stop(); return res.writeHead(204).end(); }
@@ -480,6 +565,7 @@ server.on('request', (req, res) => {
   if (req.method === 'POST' && path === '/setup') { openSetup().catch(() => {}); return res.writeHead(204).end(); }
   if (req.method === 'POST' && path === '/chat') return handleChat(req, res);
   if (req.method === 'POST' && path === '/listen') return handleListen(req, res);
+  if (req.method === 'POST' && path === '/turn') return void handleTurn(req, res);
   if (req.method === 'POST' && path === '/snap') return handleSnap(req, res);
   if (req.method === 'POST' && path === '/dictate') return handleDictate(req, res);
   if (req.method === 'POST' && path === '/speak') return handleSpeak(req, res);
@@ -512,6 +598,7 @@ server.listen(PORT, HOST, () => {
   watchAgents(broadcast);              // Codex, Cursor, OpenCode, Copilot: no hooks, so a process scan
   if (process.platform !== 'darwin' && process.env.BOB_HANDS !== '0') startHands();   // the dictation key and Esc-twice live in the helper (BOB_HANDS=0: a headless server)
   if (process.platform !== 'darwin') startWhisper().catch(() => {});   // the speech model, so the first dictation doesn't wait
+  startTurn().catch(() => {});         // and the turn model (fetched once, 8.7 MB), so the first sentence ends on time
   warmChat();                          // the Claude subscription: Claude Code started before the first message
   console.log(`[bob] http://${HOST}:${PORT}`);
   if (APP) openApp();

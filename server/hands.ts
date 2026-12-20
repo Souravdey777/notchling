@@ -63,7 +63,15 @@ let onOverlay: (o: Record<string, unknown>) => void = () => {};
 export const watchOverlay = (f: typeof onOverlay) => { onOverlay = f; };
 const OVERLAY = new Set(['show', 'say', 'point', 'glow']);
 /** The helper watches Fn and Esc only while it runs: start one now (it may have just been restarted). */
-const watchFnAgain = () => { helper().catch(() => {}); };
+const watchFnAgain = () => { if (!closing) helper().catch(() => {}); };
+let closing = false;
+/** Updating: the helper exits and stays down, so the installer can replace its file. */
+export async function stopHands() {
+  closing = true;
+  const p = proc;
+  if (!p?.alive()) return;
+  await new Promise<void>((r) => { p.onExit(() => r()); p.kill(); setTimeout(r, 2000); });
+}
 
 /** The helper at the other end: a child on stdin/stdout, or on Windows an elevated one on a named pipe. */
 interface Link { write(line: string): void; alive(): boolean; kill(): void; onExit(f: () => void): void; elevated: boolean }
@@ -108,6 +116,7 @@ async function build() {
 
 async function helper(): Promise<Link> {
   if (proc?.alive()) return proc;
+  if (closing) throw new HandsError('Bob is updating.');
   return (starting ??= (async () => {
     await build();
     const p = LINUX ? spawn('python3', [SRC], { stdio: ['pipe', 'pipe', 'inherit'] })
@@ -121,7 +130,7 @@ async function helper(): Promise<Link> {
 }
 
 /** Starts the helper now (Windows): his dictation key and Esc-twice work from the moment Bob is up. */
-export const startHands = () => { helper().catch((e) => console.error('[bob] hands:', e instanceof Error ? e.message : e)); };
+export const startHands = () => { recoverQuiet(); helper().catch((e) => console.error('[bob] hands:', e instanceof Error ? e.message : e)); };
 export const handsElevated = () => proc?.elevated === true;
 
 /** Windows: restarts his hands as administrator, after Windows' own UAC prompt, so apps running as administrator
@@ -377,6 +386,14 @@ const WIN_SAID: Record<string, string> = { settings: 'ms-settings:', preferences
   calculator: 'calc', calc: 'calc', explorer: 'explorer', fileexplorer: 'explorer', files: 'explorer', finder: 'explorer',
   taskmanager: 'taskmgr', terminal: 'wt', cmd: 'cmd', commandprompt: 'cmd', powershell: 'powershell', notepad: 'notepad',
   paint: 'mspaint', snippingtool: 'snippingtool', store: 'ms-windows-store:', microsoftstore: 'ms-windows-store:', safari: 'msedge', edge: 'msedge' };
+/** Sites you say by name ("open YouTube"): opened in your browser when no installed app has that name. Windows
+ *  can't start a program called "YouTube", so without this the open failed and the model drove the browser instead. */
+const SITES: Record<string, string> = { youtube: 'https://www.youtube.com', youtubemusic: 'https://music.youtube.com', gmail: 'https://mail.google.com',
+  google: 'https://www.google.com', googledrive: 'https://drive.google.com', drive: 'https://drive.google.com', googlecalendar: 'https://calendar.google.com',
+  netflix: 'https://www.netflix.com', primevideo: 'https://www.primevideo.com', hotstar: 'https://www.hotstar.com', github: 'https://github.com',
+  twitter: 'https://x.com', x: 'https://x.com', instagram: 'https://www.instagram.com', facebook: 'https://www.facebook.com', linkedin: 'https://www.linkedin.com',
+  reddit: 'https://www.reddit.com', chatgpt: 'https://chatgpt.com', claude: 'https://claude.ai', gemini: 'https://gemini.google.com',
+  amazon: 'https://www.amazon.in', flipkart: 'https://www.flipkart.com', wikipedia: 'https://www.wikipedia.org', maps: 'https://maps.google.com', googlemaps: 'https://maps.google.com' };
 /** Windows: links, folders, Start Menu apps by (misheard) name, then anything Windows itself can find ("chrome"). */
 async function openWin(t: string) {
   const flat = t.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -389,6 +406,7 @@ async function openWin(t: string) {
   if (/^~|^[a-z]:[\\/]|^\\\\/i.test(t)) return act('open', { target: t.replace(/^~/, os.homedir()) });
   if (WIN_SAID[flat]) return act('open', { target: WIN_SAID[flat] });
   const lnk = pickApp(t, startMenuApps());
+  if (!lnk && SITES[flat]) return act('open', { target: SITES[flat] });
   return act('open', { target: lnk ?? t }).catch(() => { throw new HandsError(`I couldn't find an app called ${t}.`); });
 }
 
@@ -398,7 +416,7 @@ export function openSure(target: string): boolean {
   const t = target.trim().replace(/^["']|["']$/g, '');
   const flat = t.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (/^[a-z][\w+.-]*:/i.test(t) || /^www\./i.test(t) || /^~|^\/|^[a-z]:[\\/]/i.test(t) || FOLDERS.test(t)) return true;
-  if (WIN && (WIN_SAID[flat] || WIN_FOLDERS[flat])) return true;
+  if (WIN && (WIN_SAID[flat] || WIN_FOLDERS[flat] || SITES[flat])) return true;
   return pickApp(t, WIN ? startMenuApps() : LINUX ? desktopApps() : installedApps()) !== undefined;
 }
 
@@ -608,6 +626,73 @@ export function holdCursor(who: string, on: boolean, ms = 0) {
   if (!on && !had) return;
   act('show', { visible: holds.size > 0, follow: !holds.has('hands') }).catch(() => {});
 }
+/** Windows: while he listens, other apps' sound (Spotify, a video in Brave) is turned down, because the mic's echo
+ *  cancellation removes only Bob's own sound and Whisper would hear the music instead of you. Held by who's
+ *  listening ('talk', 'dictate', 'loop'); each hold lets go by itself after 65 s (the longest recording is 60 s),
+ *  and the helper puts it back by itself after 90 s whatever happens. Bob's own window is never turned down. */
+const quietHolds = new Map<string, ReturnType<typeof setTimeout>>();
+const BOB_APPS = [...new Set([path.parse(process.execPath).name, 'electron', 'Bob the Notchling'])];
+export function quiet(who: string, on: boolean) {
+  if (!WIN && !LINUX) return;
+  clearTimeout(quietHolds.get(who));
+  if (on) quietHolds.set(who, setTimeout(() => quiet(who, false), 65_000));
+  else if (!quietHolds.delete(who)) return;
+  if (!on && quietHolds.size) return;
+  const down = quietHolds.size > 0;
+  if (WIN) act('duck', { on: down, level: 0.12, except: BOB_APPS }).catch(() => {});
+  else duckLinux(down, 0.12).catch((e) => console.error('[bob] quiet:', e instanceof Error ? e.message : e));
+}
+
+/** Linux (PipeWire, through its PulseAudio side): every app stream playing but Bob's, to `level` of its volume with
+ *  pactl, then back. Put back only if you didn't change it meanwhile; noted in a file, so a Bob that died mid-sentence
+ *  puts it back at his next start (startHands). */
+const QUIET_NOTE = path.join(os.tmpdir(), `bob-quiet-${os.userInfo().username}.json`);
+type Ducked = { id: number; was: number[]; set: number[] };
+let linuxDucked: Ducked[] | undefined;
+const pactl = async (args: string[]) => (await run('pactl', args, { timeout: 3000 })).stdout;
+async function duckLinux(on: boolean, level: number) {
+  if (!on) {
+    const list = linuxDucked ?? [];
+    linuxDucked = undefined;
+    await restoreLinux(list);
+    fs.rm(QUIET_NOTE, { force: true }, () => {});
+    return;
+  }
+  if (linuxDucked) return;
+  linuxDucked = [];
+  const streams = JSON.parse(await pactl(['-f', 'json', 'list', 'sink-inputs'])) as
+    { index: number; corked?: boolean; volume?: Record<string, { value: number }>; properties?: Record<string, string> }[];
+  for (const st of streams) {
+    const who = `${st.properties?.['application.process.binary'] ?? ''} ${st.properties?.['application.name'] ?? ''}`;
+    if (st.corked || !st.volume || /electron|bob-the-notchling|bob the notchling/i.test(who)) continue;
+    const was = Object.values(st.volume).map((v) => Number(v.value));
+    if (!was.length || was.every((v) => v < 1000)) continue;
+    const set = was.map((v) => Math.round(v * level));
+    await pactl(['set-sink-input-volume', String(st.index), ...set.map(String)]).catch(() => {});
+    linuxDucked.push({ id: st.index, was, set });
+  }
+  fs.writeFileSync(QUIET_NOTE, JSON.stringify(linuxDucked));
+}
+async function restoreLinux(list: Ducked[]) {
+  if (!list.length) return;
+  let now: { index: number; volume?: Record<string, { value: number }> }[] = [];
+  try { now = JSON.parse(await pactl(['-f', 'json', 'list', 'sink-inputs'])); } catch { return; }
+  for (const d of list) {
+    const cur = now.find((x) => x.index === d.id);
+    const vols = cur?.volume ? Object.values(cur.volume).map((v) => Number(v.value)) : [];
+    if (vols.length === d.set.length && vols.every((v, i) => Math.abs(v - d.set[i]) < 700)) {   // still where he left it
+      await pactl(['set-sink-input-volume', String(d.id), ...d.was.map(String)]).catch(() => {});
+    }
+  }
+}
+/** At start: what a Bob that died mid-sentence left quiet. */
+function recoverQuiet() {
+  if (!LINUX || !fs.existsSync(QUIET_NOTE)) return;
+  let list: Ducked[] = [];
+  try { list = JSON.parse(fs.readFileSync(QUIET_NOTE, 'utf8')); } catch { /* broken note */ }
+  restoreLinux(list).finally(() => fs.rm(QUIET_NOTE, { force: true }, () => {}));
+}
+
 // Long replies: the newest part.
 export const sayAtCursor = (text: string, ms = 4000) => act('say', { text: text.length > 700 ? '…' + text.slice(-700) : text, ms }).catch(() => {});
 
@@ -615,6 +700,15 @@ export const sayAtCursor = (text: string, ms = 4000) => act('say', { text: text.
 export async function openSetup() {
   const info = await act<Info>('info');
   settings(!info.accessibility ? 'Privacy_Accessibility' : 'Privacy_ScreenCapture');
+}
+
+/** What you said while his hands were working (brain.ts interject): read at the next step, newest wins. */
+const told: string[] = [];
+/** A follow-up for the running task. False: no task is running. */
+export function tellTask(text: string): boolean {
+  if (!current) return false;
+  told.push(text.slice(0, 500));
+  return true;
 }
 
 /** Does `task` on screen, reporting each step to the island. */
@@ -630,6 +724,8 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
   const quick = instant(task);
   stepsTaken = 0;
   taskApp = '';
+  told.length = 0;
+  const added: string[] = [];   // your follow-ups so far, for every later step
   report({ session: 'hands', work: { task, step: 0, doing: 'Getting ready' } });
   try {
     if (quick?.name === 'quit_app') {   // so does quitting: no model, no reopening to check
@@ -678,8 +774,16 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       const { elements, windows = [] } = await act<{ elements: Element[]; windows?: Win[] }>('elements');
       if (elements.length < 5) needShot = true;
       report({ session: 'hands', work: { task, step, doing: `Looking at ${front.app}` } });
+      const fresh = told.splice(0);
+      if (fresh.length) {
+        added.push(...fresh);
+        for (const f of fresh) history.note(step, `the user added: ${f}`);
+        needShot = true;
+        say('working', 'got it');
+      }
       const content: Anthropic.ContentBlockParam[] = [{ type: 'text', text: [
         `Task: ${task}`,
+        ...(added.length ? [`The user added while you worked (newest last; it wins over the task where they differ): ${added.map((a) => JSON.stringify(a)).join(', ')}`] : []),
         `Your plan:\n${plan || '(none yet: make one this step)'}`,
         `Done so far:\n${history.forModel() || '(nothing yet)'}`,
         `Front app: ${front.app}. Screen: ${Math.round(info.width / scale)}x${Math.round(info.height / scale)} pixels.`,
@@ -703,7 +807,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
         const r = await complete({ model, system: SYSTEM, messages: [{ role: 'user', content: asParts(content) }], tools: PLAIN_TOOLS, maxTokens: 2048, effort: escalated ? 'medium' : 'low', signal: ac.signal });
         if (r.text) { const t = keepPlan(r.text); if (t) { notes.push(t); say('working', t); } }
         console.log(`[bob] hands step ${step} ${model}: ${r.calls.length} actions, ${needShot ? 'screenshot' : 'no screenshot'}, ${elements.length} elements`);
-        if (!r.calls.length) return { state: 'done', notes };
+        if (!r.calls.length && !told.length) return { state: 'done', notes };   // done, unless you just added more
         did.push(...await perform(r.calls, ctx));
       } else {
       // Streamed: each action runs the moment its call is complete, while he's still writing the next one.
@@ -726,7 +830,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       const u = reply.usage;
       console.log(`[bob] hands step ${step} ${model}: ${u.input_tokens} in (+${u.cache_read_input_tokens ?? 0} cached), ${u.output_tokens} out, ${needShot ? 'screenshot' : 'no screenshot'}, ${elements.length} elements`);
       if (reply.stop_reason === 'refusal') return { state: 'refused', notes: [...notes, 'I declined that one.'] };
-      if (!reply.content.some((b) => b.type === 'tool_use')) return { state: 'done', notes };
+      if (!reply.content.some((b) => b.type === 'tool_use') && !told.length) return { state: 'done', notes };   // done, unless you just added more
       }
 
       for (const d of did) history.did(step, d.line, d.risk);

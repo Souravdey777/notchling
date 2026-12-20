@@ -318,6 +318,7 @@ static class Hands {
   // ---- the accessibility list (UI Automation) ----
 
   static List<AutomationElement> elements = new List<AutomationElement>();
+  static List<System.Windows.Rect> rects = new List<System.Windows.Rect>();   // where each was when read: clicks need no second call into the app
 
   static readonly Dictionary<int, string> ROLES = new Dictionary<int, string>();
   static void Role(ControlType t, string ax) { ROLES[t.Id] = ax; }
@@ -355,6 +356,7 @@ static class Hands {
 
   static Dictionary<string, object> ReadElements(int limit) {
     elements = new List<AutomationElement>();
+    rects = new List<System.Windows.Rect>();
     var outList = new List<object>();
     var windows = new List<object>();
     var h = targetWindow != IntPtr.Zero ? targetWindow : Native.GetForegroundWindow();
@@ -409,6 +411,7 @@ static class Hands {
       if (!text && string.IsNullOrEmpty(c.Name) && c.ControlType != ControlType.Edit && c.ControlType != ControlType.Document && c.ControlType != ControlType.ComboBox) continue;
       if (text) labels++;
       elements.Add(e);
+      rects.Add(r);
       var item = Describe(e, c);
       item["id"] = elements.Count;
       item["win"] = 0;
@@ -449,28 +452,86 @@ static class Hands {
     return o;
   }
 
-  static AutomationElement Element(Dictionary<string, object> cmd) {
+  static int ElementId(Dictionary<string, object> cmd) {
     int id = cmd.ContainsKey("element") ? Convert.ToInt32(cmd["element"]) : 0;
     if (id < 1 || id > elements.Count) throw new Fail("no element #" + id + " on screen now");
-    return elements[id - 1];
+    return id;
   }
 
-  static Point Centre(AutomationElement e) {
-    var r = e.Current.BoundingRectangle;
+  // Every call into another app's controls goes through here. Chromium apps (Brave, Chrome, Edge, YouTube in any of
+  // them, Spotify, Discord) answer many of them with a COMException (E_FAIL, "not supported", a stale node), and a
+  // Win32 app showing a dialog can stall one for 20 s. So: its own thread, a deadline, and the caller falls back to
+  // a real click. True: it returned (an exception it threw comes out here); false: still running at the deadline.
+  static bool Uia(Action a, int ms) {
+    Exception err = null;
+    var done = new ManualResetEvent(false);
+    var t = new Thread(() => { try { a(); } catch (Exception e) { err = e; } done.Set(); });
+    t.IsBackground = true;
+    t.Start();
+    if (!done.WaitOne(ms)) return false;
+    if (err != null) throw err;
+    return true;
+  }
+
+  // The element went away since it was read (the page changed or the app redrew): clicking where it was would hit
+  // whatever is there now.
+  static bool Gone(AutomationElement e) {
+    bool gone = true;
+    try { if (!Uia(() => { var r = e.Current.BoundingRectangle; gone = r.IsEmpty || double.IsInfinity(r.X); }, 1500)) return false; }
+    catch { return true; }
+    return gone;
+  }
+
+  // Where it is now (it may have scrolled), else where it was when read.
+  static Point Centre(int id) {
+    var e = elements[id - 1];
+    var r = rects[id - 1];
+    try {
+      System.Windows.Rect now = System.Windows.Rect.Empty;
+      if (Uia(() => { now = e.Current.BoundingRectangle; }, 1500) && !now.IsEmpty && !double.IsInfinity(now.X) && now.Width >= 1) r = now;
+    } catch { }
     return new Point((int)(r.X + r.Width / 2), (int)(r.Y + r.Height / 2));
   }
 
-  static void PressElement(AutomationElement e) {
-    object p;
-    if (e.TryGetCurrentPattern(InvokePattern.Pattern, out p)) { ((InvokePattern)p).Invoke(); return; }
-    if (e.TryGetCurrentPattern(TogglePattern.Pattern, out p)) { ((TogglePattern)p).Toggle(); return; }
-    if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p)) { ((SelectionItemPattern)p).Select(); return; }
-    if (e.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out p)) {
-      var ec = (ExpandCollapsePattern)p;
-      if (ec.Current.ExpandCollapseState == ExpandCollapseState.Expanded) ec.Collapse(); else ec.Expand();
-      return;
-    }
-    Click(Centre(e), "left", 1, new ushort[0]);   // nothing to invoke: a real click on its centre
+  static void PressElement(int id) {
+    var e = elements[id - 1];
+    bool returned;
+    Exception failed = null;
+    try {
+      returned = Uia(() => {
+        object p;
+        if (e.TryGetCurrentPattern(InvokePattern.Pattern, out p)) { ((InvokePattern)p).Invoke(); return; }
+        if (e.TryGetCurrentPattern(TogglePattern.Pattern, out p)) { ((TogglePattern)p).Toggle(); return; }
+        if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p)) { ((SelectionItemPattern)p).Select(); return; }
+        if (e.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out p)) {
+          var ec = (ExpandCollapsePattern)p;
+          if (ec.Current.ExpandCollapseState == ExpandCollapseState.Expanded) ec.Collapse(); else ec.Expand();
+          return;
+        }
+        throw new NotSupportedException();   // nothing to invoke
+      }, 3000);
+    } catch (Exception x) { failed = x; returned = true; }
+    if (!returned || failed == null) return;   // done, or still busy doing it (a dialog opened, a page loading): it went through
+    if (!(failed is NotSupportedException)) Console.Error.WriteLine("[hands] press #" + id + " refused, clicking instead: " + failed.GetType().Name + " " + failed.Message);
+    if (Gone(e)) throw new Fail("element #" + id + " is gone: the screen changed (it may have worked). Look again");
+    Click(Centre(id), "left", 1, new ushort[0]);   // what you'd do: a real click on its centre
+  }
+
+  static void FocusElement(int id) {
+    var e = elements[id - 1];
+    bool ok = false;
+    try { ok = Uia(() => e.SetFocus(), 2000); } catch (Exception x) { Console.Error.WriteLine("[hands] focus #" + id + " refused, clicking instead: " + x.Message); }
+    if (!ok) Click(Centre(id), "left", 1, new ushort[0]);
+  }
+
+  // What the model reads when something still fails: plain words, not a COM error code.
+  static string Explain(Exception e) {
+    if (e is Fail) return e.Message;
+    Console.Error.WriteLine("[hands] " + e);
+    if (e is ElementNotAvailableException) return "that part of the screen is gone (it changed). Look again";
+    if (e is COMException) return "the app didn't let me do that through its controls (0x" + ((COMException)e).ErrorCode.ToString("X8") + "). Click it instead";
+    if (e is TimeoutException) return "the app didn't answer in time. Look again";
+    return e.GetType().Name + ": " + e.Message;
   }
 
   // ---- screenshots ----
@@ -792,12 +853,8 @@ static class Hands {
         if (((List<object>)r["elements"]).Count < 5) { Thread.Sleep(300); r = ReadElements(Int(cmd, "limit", 150)); }
         return r;
       }
-      case "press": PressElement(Element(cmd)); return OK;
-      case "focus": {
-        var e = Element(cmd);
-        try { e.SetFocus(); } catch { Click(Centre(e), "left", 1, new ushort[0]); }
-        return OK;
-      }
+      case "press": PressElement(ElementId(cmd)); return OK;
+      case "focus": FocusElement(ElementId(cmd)); return OK;
       case "cursor": { var p = Pointer(); return new Dictionary<string, object> { { "x", p.X }, { "y", p.Y } }; }
       case "move": Glide(at); MoveTo(at); return OK;
       case "click": Click(at, Str(cmd, "button", "left"), Int(cmd, "count", 1), Mods(cmd)); return OK;
@@ -865,6 +922,14 @@ static class Hands {
       case "activate": return Activate(Str(cmd, "app", ""));
       case "sys": return Sys();
       case "music": return Music();
+      case "duck": {   // quiet while he listens: other apps' sound down, so music and videos don't drown you out
+        bool on = cmd.ContainsKey("on") && cmd["on"] is bool && (bool)cmd["on"];
+        double level = cmd.ContainsKey("level") && cmd["level"] != null ? Convert.ToDouble(cmd["level"]) : 0.15;
+        var except = new List<string>();
+        object ex;
+        if (cmd.TryGetValue("except", out ex) && ex is ArrayList) foreach (var n in (ArrayList)ex) if (n is string) except.Add((string)n);
+        return new Dictionary<string, object> { { "ducked", Quiet.Duck(on, (float)Math.Max(0, Math.Min(1, level)), except) } };
+      }
       case "awake": {   // held by the UI thread, which lives as long as we do
         bool on = cmd.ContainsKey("on") && cmd["on"] is bool && (bool)cmd["on"];
         OnUi(() => Native.SetThreadExecutionState(on ? 0x80000001u /* CONTINUOUS | SYSTEM_REQUIRED */ : 0x80000000u));
@@ -900,6 +965,7 @@ static class Hands {
       var pipe = OpenPipe(args[pi + 1], ti >= 0 && ti + 1 < args.Length ? args[ti + 1] : Guid.NewGuid().ToString(), si >= 0 && si + 1 < args.Length ? args[si + 1] : null);
       input = pipe; stdout = pipe;
     }
+    Quiet.Recover();   // a helper that died while you talked left your music quiet: put it back
     StartUi();
     var stdin = new StreamReader(input, new UTF8Encoding(false));
     string line;
@@ -917,10 +983,11 @@ static class Hands {
         var r = Handle(cmd, reply);
         if (r != null) reply(r);
       } catch (Exception e) {
-        string msg = e is Fail ? e.Message : e.GetType().Name + ": " + e.Message;
+        string msg = Explain(e);
         Send(new Dictionary<string, object> { { "id", id }, { "error", msg } });
       }
     }
+    Quiet.Duck(false, 1, null);
     return 0;
   }
 }
@@ -1066,5 +1133,145 @@ class Glow : Form {
     else if (mode == "look") { level = phase < 0.2 ? phase / 0.2 : Math.Max(0, 1 - (phase - 0.6) / 0.5); if (phase > 1.1) { on = false; tick.Stop(); Hide(); Free(); return; } }
     else level = Math.Min(1, phase / 0.3) * (0.65 + 0.35 * Math.Sin(phase * 3.2));   // breathing
     Render(level);
+  }
+}
+
+
+// Quiet while he listens. The microphone's echo cancellation only removes sound Bob himself plays: Spotify, a video in
+// Brave or a game go straight into the mic, and Whisper writes down the lyrics instead of you. So for as long as he
+// listens, every other app playing sound is turned down in Windows' volume mixer (its own per-app volume, which
+// your Volume slider doesn't move), then put back. Put back only if you didn't change it meanwhile; put back by
+// itself after 90 s whatever happens; and noted in a file, so a helper that was killed mid-sentence is undone by
+// the next one (Windows remembers per-app volumes, even across restarts).
+static class Quiet {
+  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator { }
+  [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDeviceEnumerator { [PreserveSig] int EnumAudioEndpoints(int flow, int state, out IMMDeviceCollection devices); }
+  [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDeviceCollection { [PreserveSig] int GetCount(out int n); [PreserveSig] int Item(int i, out IMMDevice device); }
+  [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDevice { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+  [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioSessionManager2 {
+    [PreserveSig] int GetAudioSessionControl(IntPtr guid, int flags, out IntPtr ctl);
+    [PreserveSig] int GetSimpleAudioVolume(IntPtr guid, int flags, out IntPtr vol);
+    [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator e);
+  }
+  [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioSessionEnumerator { [PreserveSig] int GetCount(out int n); [PreserveSig] int GetSession(int i, [MarshalAs(UnmanagedType.IUnknown)] out object s); }
+  [ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioSessionControl2 {
+    [PreserveSig] int GetState(out int state);
+    [PreserveSig] int GetDisplayName(out IntPtr s);
+    [PreserveSig] int SetDisplayName(IntPtr s, IntPtr ctx);
+    [PreserveSig] int GetIconPath(out IntPtr s);
+    [PreserveSig] int SetIconPath(IntPtr s, IntPtr ctx);
+    [PreserveSig] int GetGroupingParam(out Guid g);
+    [PreserveSig] int SetGroupingParam(IntPtr g, IntPtr ctx);
+    [PreserveSig] int RegisterAudioSessionNotification(IntPtr n);
+    [PreserveSig] int UnregisterAudioSessionNotification(IntPtr n);
+    [PreserveSig] int GetSessionIdentifier(out IntPtr s);
+    [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr s);
+    [PreserveSig] int GetProcessId(out uint pid);
+    [PreserveSig] int IsSystemSoundsSession();
+  }
+  [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface ISimpleAudioVolume {
+    [PreserveSig] int SetMasterVolume(float level, ref Guid ctx);
+    [PreserveSig] int GetMasterVolume(out float level);
+  }
+
+  class Held { public string App; public ISimpleAudioVolume Vol; public float Was, Set; }
+  static readonly object gate = new object();
+  static List<Held> held;
+  static System.Threading.Timer expiry;
+  static Guid me = new Guid("6b0b5e5c-1d4f-4c1e-9a43-0b0b5e5c1d4f");
+  static readonly string NOTE = Path.Combine(Path.GetTempPath(), "bob-quiet.txt");
+
+  // Every session on every active speaker: (app id, process name, state, volume).
+  static IEnumerable<Tuple<string, string, int, ISimpleAudioVolume>> Sessions() {
+    var list = new List<Tuple<string, string, int, ISimpleAudioVolume>>();
+    var en = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+    IMMDeviceCollection devices;
+    if (en.EnumAudioEndpoints(0 /* render */, 1 /* active */, out devices) != 0) return list;
+    int nd; devices.GetCount(out nd);
+    var iid = typeof(IAudioSessionManager2).GUID;
+    for (int d = 0; d < nd; d++) {
+      try {
+        IMMDevice dev; object o;
+        if (devices.Item(d, out dev) != 0 || dev.Activate(ref iid, 0x17 /* CLSCTX_ALL */, IntPtr.Zero, out o) != 0) continue;
+        IAudioSessionEnumerator se;
+        if (((IAudioSessionManager2)o).GetSessionEnumerator(out se) != 0) continue;
+        int ns; se.GetCount(out ns);
+        for (int i = 0; i < ns; i++) {
+          try {
+            object so; if (se.GetSession(i, out so) != 0) continue;
+            var c = (IAudioSessionControl2)so;
+            if (c.IsSystemSoundsSession() == 0) continue;   // Windows' own dings
+            int state; c.GetState(out state);
+            uint pid; c.GetProcessId(out pid);
+            IntPtr sid; string app = "";
+            if (c.GetSessionIdentifier(out sid) == 0 && sid != IntPtr.Zero) { app = Marshal.PtrToStringUni(sid); Marshal.FreeCoTaskMem(sid); }
+            string name = "";
+            try { name = Process.GetProcessById((int)pid).ProcessName; } catch { }
+            list.Add(Tuple.Create(app, name, state, (ISimpleAudioVolume)so));
+          } catch { }
+        }
+      } catch { }
+    }
+    return list;
+  }
+
+  /** On: every app playing sound (but Bob, and `except`) to `level` of its volume. Off: back as they were. */
+  public static int Duck(bool on, float level, List<string> except) {
+    lock (gate) {
+      if (!on) { Restore(); return 0; }
+      if (expiry != null) expiry.Dispose();
+      expiry = new System.Threading.Timer(_ => Duck(false, 1, null), null, 90000, Timeout.Infinite);
+      if (held != null) return held.Count;   // already quiet: just later
+      held = new List<Held>();
+      var skip = new HashSet<string>(except ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+      skip.Add(Process.GetCurrentProcess().ProcessName);
+      try {
+        foreach (var s in Sessions()) {
+          if (s.Item3 != 1 /* playing */ || skip.Contains(s.Item2)) continue;
+          float v;
+          if (s.Item4.GetMasterVolume(out v) != 0 || v < 0.02f) continue;
+          var h = new Held { App = s.Item1, Vol = s.Item4, Was = v, Set = v * level };
+          if (h.Vol.SetMasterVolume(h.Set, ref me) == 0) held.Add(h);
+        }
+      } catch (Exception e) { Console.Error.WriteLine("[hands] quiet: " + e.Message); }
+      try { File.WriteAllLines(NOTE, held.Select(h => h.App + "\t" + h.Was.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\t" + h.Set.ToString(System.Globalization.CultureInfo.InvariantCulture))); } catch { }
+      return held.Count;
+    }
+  }
+
+  static void Restore() {
+    if (expiry != null) { expiry.Dispose(); expiry = null; }
+    if (held == null) return;
+    foreach (var h in held) {
+      try { float now; if (h.Vol.GetMasterVolume(out now) == 0 && Math.Abs(now - h.Set) < 0.01f) h.Vol.SetMasterVolume(h.Was, ref me); } catch { }
+    }
+    held = null;
+    try { File.Delete(NOTE); } catch { }
+  }
+
+  /** At start: undo what a helper that was killed while ducking left behind. */
+  public static void Recover() {
+    try {
+      if (!File.Exists(NOTE)) return;
+      var was = new Dictionary<string, float[]>();
+      foreach (var line in File.ReadAllLines(NOTE)) {
+        var f = line.Split('\t');
+        float a, b;
+        if (f.Length == 3 && float.TryParse(f[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out a)
+          && float.TryParse(f[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out b)) was[f[0]] = new[] { a, b };
+      }
+      foreach (var s in Sessions()) {
+        float[] wb; float now;
+        if (was.TryGetValue(s.Item1, out wb) && s.Item4.GetMasterVolume(out now) == 0 && Math.Abs(now - wb[1]) < 0.01f) s.Item4.SetMasterVolume(wb[0], ref me);
+      }
+      File.Delete(NOTE);
+    } catch (Exception e) { Console.Error.WriteLine("[hands] quiet recover: " + e.Message); }
   }
 }

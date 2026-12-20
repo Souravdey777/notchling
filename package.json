@@ -19,10 +19,13 @@
     "package": "sh scripts/package.sh",
     "package:win": "node scripts/package-win.mjs",
     "package:linux": "node scripts/package-linux.mjs",
-    "setup:linux": "sh scripts/linux-setup.sh"
+    "setup:linux": "sh scripts/linux-setup.sh",
+    "release": "node scripts/release.mjs",
+    "pr": "node scripts/pr.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",
+    "electron-updater": "^6.8.11",
     "jsqr": "^1.4.0",
     "kokoro-js": "^1.2.1",
     "three": "^0.186.1"
@@ -39,5 +42,8 @@
     "bob": "scripts/cli.ts"
   },
   "main": "electron/main.mjs",
-  "productName": "Bob the Notchling"
+  "productName": "Bob the Notchling",
+  "bob": {
+    "updateRepo": "Souravdey777/notchling"
+  }
 }

@@ -3,6 +3,7 @@
 import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, systemPreferences } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { menuItems } from './menu.mjs';
+import updater from 'electron-updater';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -101,10 +102,11 @@ function sendSettings(tries = 20) {
     .catch(() => { if (tries > 0) setTimeout(() => sendSettings(tries - 1), 1000); });
 }
 
-/** Tray › Thinks with: tell the server (it may still be starting, so retry a few times). */
-function sendProvider(tries = 20) {
-  fetch(`${URL}model`, { method: 'POST', body: JSON.stringify({ provider: prefs.provider }) })
-    .catch(() => { if (tries > 0) setTimeout(() => sendProvider(tries - 1), 1000); });
+/** Tray › Bob's brain: tell the server (it may still be starting, so retry a few times). initial: the pick saved here,
+ *  sent at startup, which the server uses only if you never chose in its setup chat (~/.bob/brain.json wins). */
+function sendProvider(tries = 20, initial = false) {
+  fetch(`${URL}model`, { method: 'POST', body: JSON.stringify({ provider: prefs.provider, initial }) })
+    .catch(() => { if (tries > 0) setTimeout(() => sendProvider(tries - 1, initial), 1000); });
 }
 function toggle(key) { prefs[key] = !prefs[key]; save(); applyPrefs(); if (SERVER_PREFS.includes(key)) sendSettings(); }
 
@@ -142,10 +144,26 @@ async function allow(kind) {
   shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${PANES[kind]}`);
 }
 
-// Updates: no auto-install without a Developer ID. Bob tells you himself (a bubble once per version and an
-// update tile until you install it), with the release's headline, and the tile downloads the DMG directly.
-const RELEASES = 'https://api.github.com/repos/Souravdey777/notchling/releases/latest';
-let update = null;   // { version, url, dmg, headline } when GitHub has a newer release
+// Updates. Windows (the NSIS installer) and Linux (the AppImage, or the .deb in /opt) update in the app: the new version
+// downloads in the background from the GitHub releases of package.json's "bob.updateRepo" (BOB_UPDATE_REPO overrides),
+// then the update tile and the tray say "Restart to update", and it installs by itself the next time you quit anyway.
+// The Mac has no auto-install without a Developer ID: Bob tells you (a bubble once per version and an update tile until
+// you install it) and the tile downloads the DMG.
+const PKG = (() => { try { return JSON.parse(fs.readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')); } catch { return {}; } })();
+const [OWNER, REPO] = String(process.env.BOB_UPDATE_REPO ?? PKG.bob?.updateRepo ?? 'Souravdey777/notchling').split('/');
+const RELEASES = `https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`;
+/** The updater for how this copy was installed, or null (the Mac, npm run dev, a plain unpacked folder). */
+function inAppUpdater() {
+  if (!app.isPackaged || process.env.BOB_NO_UPDATE) return null;
+  const feed = { provider: 'github', owner: OWNER, repo: REPO };
+  if (process.platform === 'win32') return new updater.NsisUpdater(feed);
+  if (process.platform === 'linux' && process.env.APPIMAGE) return new updater.AppImageUpdater(feed);
+  // The .deb installs into /opt and updates through dpkg (Ubuntu asks for your password once per update).
+  if (process.platform === 'linux' && process.execPath.startsWith('/opt/') && fs.existsSync('/usr/bin/dpkg')) return new updater.DebUpdater(feed);
+  return null;
+}
+const inApp = inAppUpdater();
+let update = null;   // { version, url, dmg, headline, ready } when GitHub has a newer release
 const newer = (a, b) => {   // is version a newer than b? ("v0.1.0" vs "0.0.1")
   const n = (v) => String(v).replace(/^v/, '').split('.').map((x) => parseInt(x) || 0);
   const [x, y] = [n(a), n(b)];
@@ -153,15 +171,26 @@ const newer = (a, b) => {   // is version a newer than b? ("v0.1.0" vs "0.0.1")
   return false;
 };
 /** The release notes' first real line, as plain text: "Bob can now watch Codex and Cursor". */
-const headline = (body = '') => (body.split('\n').map((l) => l.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[\s#>*-]+|[*_`]/g, '').trim())
+const headline = (body = '') => (String(body).replace(/<[^>]+>/g, '\n').split('\n').map((l) => l.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[\s#>*-]+|[*_`]/g, '').trim())
   .find((l) => l && !/^(what'?s (new|changed)|changes|changelog|release notes)\b:?$/i.test(l)) ?? '').split(/(?<=[.!?])\s/)[0].slice(0, 90);
+if (inApp) {
+  inApp.autoDownload = true;
+  inApp.autoInstallOnAppQuit = true;   // downloaded but not restarted: it goes in when you quit
+  inApp.logger = { info: (m) => console.log('[bob] update:', m), warn: (m) => console.warn('[bob] update:', m), error: (e) => console.warn('[bob] update failed:', e?.message ?? e), debug: () => {} };
+  inApp.on('update-downloaded', (info) => {
+    const notes = Array.isArray(info.releaseNotes) ? info.releaseNotes.map((n) => n.note ?? '').join('\n') : info.releaseNotes ?? '';
+    update = { version: info.version, url: 'bob:install', dmg: 'bob:install', headline: headline(notes), ready: true };
+    tellUpdate();
+  });
+}
 async function checkUpdate() {
+  if (inApp) return void inApp.checkForUpdates().catch(() => {});   // offline: try again later
   try {
     const r = await (await fetch(RELEASES, { headers: { Accept: 'application/vnd.github+json' } })).json();
     if (r.tag_name && newer(r.tag_name, app.getVersion())) {
       const dmg = r.assets?.find((a) => a.name.endsWith('.dmg') && a.name.includes(process.arch))?.browser_download_url
         ?? r.assets?.find((a) => a.name.endsWith('.dmg'))?.browser_download_url;
-      update = { version: r.tag_name.replace(/^v/, ''), url: r.html_url, dmg: dmg ?? r.html_url, headline: headline(r.body) };
+      update = { version: r.tag_name.replace(/^v/, ''), url: r.html_url, dmg: (process.platform === 'darwin' && dmg) || r.html_url, headline: headline(r.body) };
       tellUpdate();
     }
   } catch {}   // offline: try again tomorrow
@@ -175,9 +204,18 @@ async function tellUpdate(tries = 20) {
     if (say && r.heard) { prefs.updateSaid = update.version; save(); }
   } catch { if (tries > 0) setTimeout(() => tellUpdate(tries - 1), 3000); }   // the server is still starting
 }
+/** Restart into the downloaded version. The server and his hands helper let go of their files first (the installer
+ *  replaces them), then the installer runs silently and starts the new Bob. */
+async function installUpdate() {
+  if (!inApp || !update?.ready) return;
+  await Promise.race([post('shutdown', {}).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+  server?.kill();
+  setTimeout(() => inApp.quitAndInstall(true, true), 800);
+}
+ipcMain.on('install-update', installUpdate);
 
 const ACTIONS = {
-  update: () => shell.openExternal(update.dmg),
+  update: () => (update?.ready ? installUpdate() : shell.openExternal(update.dmg)),
   listen: () => talk(),
   type: () => talk('openChat'),
   ask: (text) => { talk('openChat'); post('chat', { text }).catch(() => {}); },
@@ -207,6 +245,7 @@ const ACTIONS = {
   // Linux: forget GNOME's "Allow remote interaction" answer, so it asks again (another screen, or it was refused).
   resetPortal: () => fs.rmSync(path.join(BOB_HOME, 'portal-token'), { force: true }),
   rename: () => { talk('openChat'); post('setup', {}).catch(() => {}); },
+  brainSetup: () => { talk('openChat'); post('setup', { brain: true }).catch(() => {}); },
   dance: () => post('event', { hook_event_name: 'BobDance' }).catch(() => {}),
   open: (url) => shell.openExternal(url),
   report: () => shell.openExternal(`https://github.com/Souravdey777/notchling/issues/new?body=${encodeURIComponent(`Bob v${app.getVersion()} · ${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux'} ${os.release()} · ${process.arch}\n\nWhat happened:\n`)}`),
@@ -223,9 +262,10 @@ async function openMenu(show) {
     within(inputVolume(), NaN),
     within(fetch(`${URL}now`).then((r) => r.json()), {}),
   ]);
+  if (now.thinking?.chosen && now.thinking.chosen !== prefs.provider) { prefs.provider = now.thinking.chosen; save(); }   // chosen in his setup chat
   show(Menu.buildFromTemplate(menuItems({
     version: app.getVersion(), platform: process.platform, elevated: now.elevated === true, name: now.name, user: now.user, update, listening, micMuted: mic === 0, micFixed: Number.isNaN(mic), visible: win.isVisible(),
-    track: now.track ?? null, focusEnds: now.focusEnds ?? 0, prefs, perms: permissions(now.perms),
+    thinking: now.thinking, track: now.track ?? null, focusEnds: now.focusEnds ?? 0, prefs, perms: permissions(now.perms),
   }, ACTIONS)));
 }
 const trayMenu = () => openMenu((m) => tray.popUpContextMenu(m));
@@ -273,11 +313,11 @@ app.whenReady().then(() => {
   tray.on('click', trayMenu);
   tray.on('right-click', trayMenu);
   createWindow();
-  sendProvider();
+  sendProvider(20, true);
   sendSettings();
   if (!globalShortcut.register('Alt+Shift+M', toggleMic)) console.warn('[bob] ⌥⇧M is taken by another app');
   checkUpdate();
-  setInterval(checkUpdate, 24 * 60 * 60 * 1000).unref();
+  setInterval(checkUpdate, (inApp ? 4 : 24) * 60 * 60 * 1000).unref();
   // Another app may own ⇧⌘Space already; macOS then refuses it without an error, so say so.
   if (!globalShortcut.register(TALK, () => talk())) console.warn(`[bob] ${TALK} is taken by another app; use the tray's Talk to me or click the island`);
   else console.log(`[bob] talk shortcut: ${TALK}`);

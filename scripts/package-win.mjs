@@ -1,5 +1,8 @@
 // Builds the Windows app and its installer: dist/Bob-the-Notchling-<version>-Setup.exe, a one-click install into
 // your user folder (no administrator needed), with a Start Menu entry. `npm run package:win`.
+// In-app updates: the installed Bob checks the GitHub releases of package.json's "bob.updateRepo" (BOB_UPDATE_REPO
+// overrides) every 4 hours, downloads a newer installer in the background and installs it when you restart him. For
+// that, upload dist/latest.yml, the Setup.exe and its .blockmap to a release tagged v<version> (scripts/release.mjs).
 // Like scripts/package.sh for the Mac: the voice and speech models ship inside, so users download nothing, and the
 // hands helper ships built. Unsigned: SmartScreen says "Windows protected your PC" the first time (More info > Run anyway).
 import { execFileSync } from 'node:child_process';
@@ -8,7 +11,9 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 process.chdir(root);
-const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+const { version } = pkg;
+const [owner, repo] = String(process.env.BOB_UPDATE_REPO ?? pkg.bob?.updateRepo ?? 'Souravdey777/notchling').split('/');
 // npx through Node itself, no shell: cmd.exe would eat the | and ^ in the --ignore patterns.
 const NPX = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
 const npx = (args) => execFileSync(process.execPath, [NPX, ...args], { stdio: 'inherit' });
@@ -21,6 +26,16 @@ if (!fs.existsSync(`${cache}/Kokoro-82M-v1.0-ONNX/onnx/model_quantized.onnx`)) {
 }
 console.log('fetching his speech model…');
 execFileSync(process.execPath, ['-e', "import('./server/whisper.ts').then(async (w) => { await w.startWhisper(); process.exit(0) })"], { stdio: 'inherit' });
+
+// 1b. The turn model (server/turn.ts: has the speaker finished?), shipped in models/ so nothing downloads on first use.
+const turnModel = path.join('models', 'smart-turn-v3.2-cpu.onnx');
+if (!fs.existsSync(turnModel)) {
+  console.log('fetching the turn model…');
+  const res = await fetch('https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/main/smart-turn-v3.2-cpu.onnx');
+  if (!res.ok) throw new Error(`turn model: HTTP ${res.status}`);
+  fs.mkdirSync('models', { recursive: true });
+  fs.writeFileSync(turnModel, Buffer.from(await res.arrayBuffer()));
+}
 
 // 2. The hands helper, built now (the installed app could build it too, but why make users wait). Into dist/, not
 // native/.build/: a Bob running from this folder may hold that one open.
@@ -61,9 +76,15 @@ fs.copyFileSync(path.join('dist', 'bob-hands.exe'), path.join(app, 'native', '.b
 // Newer than its source, so the installed app never tries to rebuild it.
 const later = new Date(Date.now() + 60_000);
 fs.utimesSync(path.join(app, 'native', '.build', 'bob-hands.exe'), later, later);
+// Where the installed app looks for updates (electron-updater reads it from resources/).
+fs.writeFileSync(path.join('dist', 'Bob the Notchling-win32-x64', 'resources', 'app-update.yml'),
+  `provider: github\nowner: ${owner}\nrepo: ${repo}\nupdaterCacheDirName: bob-the-notchling-updater\n`);
 
 // 5. The installer, from that folder.
 npx(['--yes', 'electron-builder@26', '--win', 'nsis', '--x64', '--prepackaged', path.join('dist', 'Bob the Notchling-win32-x64'),
   '-c.appId=com.notchling.bob', '-c.productName=Bob the Notchling', '-c.directories.output=dist', `-c.win.icon=${ico}`,
-  '-c.nsis.oneClick=true', '-c.nsis.perMachine=false', `-c.nsis.artifactName=Bob-the-Notchling-${version}-Setup.exe`, '--publish=never']);
+  '-c.nsis.oneClick=true', '-c.nsis.perMachine=false', '-c.nsis.runAfterFinish=true', `-c.nsis.artifactName=Bob-the-Notchling-${version}-Setup.exe`,
+  // The update feed: with this, electron-builder writes dist/latest.yml (and the .blockmap for small downloads).
+  '-c.publish.provider=github', `-c.publish.owner=${owner}`, `-c.publish.repo=${repo}`, '--publish=never']);
 console.log(`Installer: dist/Bob-the-Notchling-${version}-Setup.exe`);
+console.log(`For in-app updates, put it on a v${version} release of ${owner}/${repo}: node scripts/release.mjs`);

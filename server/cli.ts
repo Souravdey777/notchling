@@ -168,10 +168,46 @@ export class CliError extends Error {
   constructor(message: string, kind: CliError['kind']) { super(message); this.kind = kind; }
 }
 
+// How each CLI says its plan is used up: Claude Code "Claude AI usage limit reached|1766232000" (older) or
+// "5-hour limit reached ∙ resets 3pm" / "You've hit your limit · resets 3pm (Asia/Calcutta)", Codex "You've hit your usage
+// limit", Gemini CLI "Quota exceeded" / RESOURCE_EXHAUSTED, OpenCode passing on its provider's 429.
+const LIMIT = /usage limit|limit reached|hit your limit|out of (?:extra )?usage|rate.?limit|quota|resource.?exhausted|too many requests|\b429\b/;
+
+/** When a used-up plan works again, from the CLI's message: an epoch after "|", or "resets 3pm" / "resets 15:30"
+ *  (the next time it is that o'clock here). Undefined when it doesn't say. */
+export function resetAt(message: string, now = new Date()): number | undefined {
+  const epoch = /\|(\d{10})\b/.exec(message);
+  if (epoch) return Number(epoch[1]) * 1000;
+  const m = /resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(message);
+  if (!m) return undefined;
+  let h = Number(m[1]);
+  const min = Number(m[2] ?? 0), ampm = m[3]?.toLowerCase();
+  if (ampm === 'pm' && h < 12) h += 12;
+  if (ampm === 'am' && h === 12) h = 0;
+  if (h > 23 || min > 59) return undefined;
+  const at = new Date(now);
+  at.setHours(h, min, 0, 0);
+  if (at.getTime() <= now.getTime()) at.setDate(at.getDate() + 1);
+  return at.getTime();
+}
+
+/** Is this CLI on this computer? (Signed in or not: that shows on first use.) */
+export function installed(cli: Cli, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (cli === 'claude-code') {
+    const exe = claudeExe(env);
+    if (exe !== 'claude') return true;
+    return onPath(WIN ? 'claude.exe' : 'claude', env);
+  }
+  if (WIN) return winCommand(COMMAND[cli], env) !== undefined;
+  return onPath(COMMAND[cli], env);
+}
+const onPath = (file: string, env: NodeJS.ProcessEnv) =>
+  (env.PATH ?? env.Path ?? '').split(path.delimiter).some((dir) => dir && fs.existsSync(path.join(dir, file)));
+
 /** What went wrong, from the exit and whatever it printed. */
 export function classify(cli: Cli, code: number | null, output: string): CliError {
   const o = output.toLowerCase();
-  if (/usage limit|rate.?limit|quota|too many requests|429/.test(o)) return new CliError(o.slice(0, 300), 'limit');
+  if (LIMIT.test(o)) return new CliError(output.slice(0, 300), 'limit');
   if (/log ?in|sign ?in|not (logged|signed)|authenticat|unauthori[sz]ed|\b401\b|credentials/.test(o)) return new CliError(o.slice(0, 300), 'signin');
   return new CliError(`${COMMAND[cli]} exited ${code}: ${output.slice(-300)}`, 'other');
 }
