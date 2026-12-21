@@ -5,6 +5,11 @@
 <h1 align="center">Bob the Notchling</h1>
 
 <p align="center">
+  <a href="https://peerlist.io/souravdey777/project/bob-the-notchling"><img src="site/media/peerlist-badge-dark.svg" width="245" height="72" alt="Bob the Notchling is live on Peerlist Launchpad"></a><br>
+  🚀 Bob is on Peerlist Launchpad this week. If he lives in your notch, an upvote helps a lot.
+</p>
+
+<p align="center">
   A small furry creature who lives in your Mac's notch.<br>
   He keeps an eye on your AI coding sessions, does things on your Mac when you ask,<br>
   and types what you say wherever your cursor is.

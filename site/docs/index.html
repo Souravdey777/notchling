@@ -66,6 +66,10 @@
   .menu div { padding: 4px 10px; border-radius: 5px; display: flex; justify-content: space-between; gap: 12px; line-height: 1.35; } .menu div small { color: #8a8a8e; }
   .menu hr { border: 0; border-top: 1px solid #dcdcdc; margin: 5px 10px; } .menu .sub small { font-size: 11px; }
   @media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); gap: 0; } aside { display: none; } h1 { font-size: 34px; } }
+  .peerlist { position: fixed; right: 20px; bottom: 20px; z-index: 20; display: block; line-height: 0; border-radius: 16px; box-shadow: 0 8px 24px rgba(0,0,0,.18); transition: transform .25s cubic-bezier(.32,.72,0,1); }
+  .peerlist:hover { transform: translateY(-2px); }
+  .peerlist img { width: 196px; height: auto; }
+  @media (max-width: 640px) { .peerlist { right: 12px; bottom: 12px; } .peerlist img { width: 160px; } }
 </style>
 </head>
 <body>
@@ -338,5 +342,6 @@
     { rootMargin: '-40% 0px -55% 0px' });
   document.querySelectorAll('main section').forEach(s => io.observe(s));
 </script>
+<a class="peerlist" href="https://peerlist.io/souravdey777/project/bob-the-notchling" target="_blank" rel="noopener"><img src="../media/peerlist-badge-dark.svg" width="245" height="72" alt="Bob the Notchling is live on Peerlist Launchpad. Upvote him"></a>
 </body>
 </html>
