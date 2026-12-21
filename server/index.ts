@@ -370,7 +370,9 @@ server.on('request', (req, res) => {
   if (req.method === 'POST' && path === '/music') return void handleMusic(req, res);
   if (req.method === 'GET' && path === '/now') return handleNow(res);
   if (req.method === 'POST' && path === '/notice') {   // the shell: a short line from Bob ("mic muted")
-    readJson(req, 512).then(({ bubble }) => { if (typeof bubble === 'string' && bubble) broadcast({ session: 'ambient', bubble: bubble.slice(0, 120) }); sendJson(res, { heard: clients.size > 0 }); });
+    readJson(req, 512).then(({ bubble, wait }) => {
+      if (wait === true && !quiet()) return sendJson(res, { heard: false, held: true });   // not now: the shell asks again
+      if (typeof bubble === 'string' && bubble) broadcast({ session: 'ambient', bubble: bubble.slice(0, 120) }); sendJson(res, { heard: clients.size > 0 }); });
     return;
   }
   if (req.method === 'POST' && path === '/confirm') return handleConfirm(req, res);

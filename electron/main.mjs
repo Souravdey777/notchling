@@ -137,11 +137,20 @@ const BREW = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'].find((b) => fs.ex
 const brewed = () => !!BREW && (appPath().includes('/Caskroom/') || fs.existsSync(`/opt/homebrew/Caskroom/${CASK}`) || fs.existsSync(`/usr/local/Caskroom/${CASK}`));
 const logUpdate = (msg) => { try { fs.appendFileSync(path.join(BOB_HOME, 'app.log'), `[bob] update: ${msg}\n`); } catch {} };
 /** A line from Bob; a page that isn't listening yet (just launched) gets it a few seconds later. */
-async function say(bubble, tries = 10) {
-  const r = await post('notice', { bubble }).then((res) => res.json()).catch(() => ({}));
-  if (!r.heard && tries > 0) setTimeout(() => say(bubble, tries - 1), 3000);
+/** wait: not during a meeting, focus or an AI session; the server holds it and Bob asks again each minute.
+ *  Resolves true once a page heard it. */
+async function say(bubble, wait = false) {
+  for (let misses = 0; misses < 10;) {
+    const r = await post('notice', { bubble, wait }).then((res) => res.json()).catch(() => ({}));
+    if (r.heard) return true;
+    if (!r.held) misses++;
+    await new Promise((ok) => setTimeout(ok, r.held ? 60_000 : 3000));
+  }
+  return false;
 }
-function failed(why) { logUpdate(`didn't finish: ${why}`); say("Update didn't finish, try again"); }
+function failed(why, wait = false) { logUpdate(`didn't finish: ${why}`); say("Update didn't finish, try again", wait); }
+/** The version the Homebrew tap offers: brew can only upgrade to that, and the tap is bumped after the release. */
+const caskVersion = async () => (await (await fetch('https://raw.githubusercontent.com/Souravdey777/homebrew-tap/HEAD/Casks/bob-the-notchling.rb')).text()).match(/^\s*version "([^"]+)"/m)?.[1];
 
 /** The release's DMG for this Mac, in ~/.bob/updates, only if its SHA-256 matches GitHub's. */
 async function download(asset) {
@@ -176,12 +185,15 @@ async function checkUpdate() {
     const r = await (await fetch(RELEASES, { headers: { Accept: 'application/vnd.github+json' } })).json();
     latest = r;
     greet();
+    if (!app.isPackaged && !process.env.BOB_APP) return;   // from source: there's no installed app to replace
     if (!r.tag_name || !newer(r.tag_name, app.getVersion())) return;
     const version = r.tag_name.replace(/^v/, '');
     if (update?.version === version) return tellUpdate();
     const next = { version, url: r.html_url, headline: headline(r.body) };
-    if (brewed()) next.brew = true;
-    else {
+    if (brewed()) {
+      if (await caskVersion() !== version) return logUpdate(`v${version} isn't in the Homebrew tap yet`);
+      next.brew = true;
+    } else {
       const asset = r.assets?.find((a) => a.name.endsWith('.dmg') && a.name.includes(process.arch)) ?? r.assets?.find((a) => a.name.endsWith('.dmg'));
       if (!asset) throw new Error('no DMG in the release');
       fs.mkdirSync(UPDATES, { recursive: true });
@@ -212,8 +224,8 @@ async function tellUpdate(tries = 20) {
  *  quit keeps this Bob running. Homebrew installs upgrade through brew instead. */
 const SWAP = `APP="$1"; NEW="$2"
 for p in $3; do while kill -0 "$p" 2>/dev/null; do sleep 0.1; done; done
-if [ -z "$NEW" ]; then :
-elif mv "$APP" "$APP.old" && mv "$NEW" "$APP"; then rm -rf "$APP.old"; echo "[bob] update: installed"
+if [ -z "$NEW" ]; then open -b com.notchling.bob || open "$APP"; exit; fi   # brew: wherever it put the new app
+if mv "$APP" "$APP.old" && mv "$NEW" "$APP"; then rm -rf "$APP.old"; echo "[bob] update: installed"
 else [ -d "$APP" ] || mv "$APP.old" "$APP"; echo "[bob] update: didn't finish: the swap failed, kept the old app"; fi
 open "$APP"`;
 let installing = false;
@@ -224,7 +236,9 @@ async function install() {
     const target = appPath();
     if (update.brew) {
       say('updating…');
-      await run(BREW, ['upgrade', '--cask', CASK], { env: { ...process.env, PATH: `${path.dirname(BREW)}:/usr/bin:/bin` } });
+      // HOMEBREW_AUTO_UPDATE_SECS=0: refresh the tap first, so brew sees the new version. A password prompt or a
+      // stuck download gives up after 5 minutes instead of hanging the update for good.
+      await run(BREW, ['upgrade', '--cask', CASK], { timeout: 300_000, env: { ...process.env, HOMEBREW_AUTO_UPDATE_SECS: '0', PATH: `${path.dirname(BREW)}:/usr/bin:/bin` } });
     } else {
       try { fs.accessSync(path.dirname(target), fs.constants.W_OK); } catch {
         failed(`${path.dirname(target)} isn't writable; opened the DMG instead`);
@@ -237,7 +251,7 @@ async function install() {
     Object.assign(prefs, { permsBefore: now.perms ?? {}, updating: update.version, lastVersion: app.getVersion() });
     save();
     const log = fs.openSync(path.join(BOB_HOME, 'app.log'), 'a');
-    const pids = [process.pid, server?.pid].filter(Boolean).join(' ');
+    const pids = [process.pid, server?.exitCode === null && server.pid].filter(Boolean).join(' ');   // an exited server's pid may be someone else's now
     spawn('/bin/sh', ['-c', SWAP, 'bob-update', target, update.brew ? '' : update.app, pids], { detached: true, stdio: ['ignore', log, log] }).unref();
     app.quit();
   } catch (e) { failed(e.message); } finally { installing = false; }
@@ -248,7 +262,7 @@ async function install() {
 function afterUpdate() {
   const cur = app.getVersion();
   whatsNew = prefs.lastVersion ? newer(cur, prefs.lastVersion) : prefs.updateSaid === cur;
-  if (prefs.updating && prefs.updating !== cur) failed(`still v${cur} after updating to v${prefs.updating}`);
+  if (prefs.updating && prefs.updating !== cur) failed(`still v${cur} after updating to v${prefs.updating}`, true);
   if (whatsNew && prefs.permsBefore) permsLost(prefs.permsBefore);
   Object.assign(prefs, { lastVersion: cur, updating: undefined, permsBefore: undefined });
   save();
@@ -257,7 +271,7 @@ function greet() {
   if (!whatsNew || greeted || latest?.tag_name?.replace(/^v/, '') !== app.getVersion()) return;
   greeted = true;
   const line = headline(latest.body);
-  say(line ? `new me · ${line}` : `I'm v${app.getVersion()} now`);
+  say(line ? `new me · ${line}` : `I'm v${app.getVersion()} now`, true);
 }
 let greeted = false;
 async function permsLost(before, tries = 20) {
@@ -266,8 +280,7 @@ async function permsLost(before, tries = 20) {
   const lost = ['accessibility', 'screen'].find((k) => before[k] && !perms[k]);
   if (!lost) return;
   logUpdate(`${lost} was lost with the update`);
-  say(`the update lost ${lost === 'screen' ? 'Screen Recording' : 'Accessibility'} · allow it again`);
-  allow(lost);
+  if (await say(`the update lost ${lost === 'screen' ? 'Screen Recording' : 'Accessibility'} · allow it again`, true)) allow(lost);
 }
 
 const ACTIONS = {
