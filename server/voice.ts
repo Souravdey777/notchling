@@ -38,7 +38,7 @@ const VOCAB = ['Bob', 'Claude', 'Claude Code', 'Anthropic', 'Whisper', 'GitHub',
 export const hint = () => `Vocabulary: ${[...new Set([profile().name, profile().user, ...VOCAB, ...appNames().slice(0, 80), ...(settings.vocabulary ?? [])].filter(Boolean))].join(', ')}.`;
 
 /** Whisper when a model is installed (the "more accurate" upgrade), else Apple's built-in speech on a Mac, and
- *  Whisper through transformers.js (whisper.ts, nothing to install) on Windows. */
+ *  Whisper through transformers.js (whisper.ts, nothing to install) on Windows and Linux. */
 export async function transcribe(wav: Buffer): Promise<string> {
   const model = modelPath();
   if (!model && process.platform !== 'darwin') {

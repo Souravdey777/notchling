@@ -1,5 +1,5 @@
 // Quick commands that need no model: "lock the screen", "dark mode", "what's on port 3000", "kill port 3000",
-// "pause the music", "copy the text on screen", "read the QR code", "volume up". On macOS and Windows.
+// "pause the music", "copy the text on screen", "read the QR code", "volume up". On macOS, Windows and Linux.
 // Anything that can't be undone (emptying the trash, killing a process) asks first.
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -13,6 +13,7 @@ import type { MusicCmd } from './ambient.ts';
 const run = promisify(execFile);
 const osa = (script: string) => run('osascript', ['-e', script]);
 const WIN = process.platform === 'win32';
+const LINUX = process.platform === 'linux';
 const ps = (script: string) => run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true });
 const PERSONALIZE = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
 
@@ -61,7 +62,7 @@ export function listeners(out: string) {
   }
   return list;
 }
-const onPort = async (port: number) => WIN ? winListeners(port) : listeners((await run('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-FpcL']).catch(() => ({ stdout: '' }))).stdout);
+const onPort = async (port: number) => WIN ? winListeners(port) : LINUX ? linuxListeners(port) : listeners((await run('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-FpcL']).catch(() => ({ stdout: '' }))).stdout);
 
 /** `netstat -ano -p tcp` output (IPv4 and IPv6) -> the pids listening on port. */
 export function netstatPids(out: string, port: number): number[] {
@@ -71,6 +72,27 @@ export function netstatPids(out: string, port: number): number[] {
     if (m && Number(m[1]) === port && Number(m[2]) > 0) pids.add(Number(m[2]));
   }
   return [...pids];
+}
+/** `ss -ltnpH` output -> the processes listening on port (ss names only your own processes without root). */
+export function ssListeners(out: string, port: number): { pid: number; name: string }[] {
+  const found = new Map<number, string>();
+  for (const line of out.split('\n')) {
+    const cols = line.trim().split(/\s+/);
+    const local = cols[3] ?? '';
+    if (Number(local.slice(local.lastIndexOf(':') + 1)) !== port) continue;
+    for (const m of line.matchAll(/\("([^"]+)",pid=(\d+)/g)) found.set(Number(m[2]), m[1]);
+  }
+  return [...found].map(([pid, name]) => ({ pid, name }));
+}
+/** Linux: who listens on port, from ss, owned as /proc says. */
+async function linuxListeners(port: number) {
+  const out = (await run('ss', ['-ltnpH']).catch(() => ({ stdout: '' }))).stdout;
+  const me = os.userInfo();
+  return ssListeners(out, port).map((p) => {
+    let mine = false;
+    try { mine = fs.statSync(`/proc/${p.pid}`).uid === me.uid; } catch { /* gone */ }
+    return { ...p, user: mine ? me.username : '' };
+  });
 }
 /** Windows: who listens on port, from netstat, named and owned as tasklist says. */
 async function winListeners(port: number) {
@@ -84,7 +106,7 @@ async function winListeners(port: number) {
   return list;
 }
 
-const copy = (text: string) => WIN ? act('copy', { text }).then(() => {})
+const copy = (text: string) => WIN || LINUX ? act('copy', { text }).then(() => {})
   : new Promise<void>((resolve) => { const p = spawn('pbcopy'); p.on('close', () => resolve()); p.stdin.end(text); });
 
 export interface MacDeps { ask(question: string): Promise<boolean>; music(arg: MusicCmd): Promise<{ name: string; playing: boolean } | null> }
@@ -93,7 +115,7 @@ export interface MacDeps { ask(question: string): Promise<boolean>; music(arg: M
 export async function runMac(c: MacCommand, deps: MacDeps): Promise<string> {
   switch (c.cmd) {
     case 'lock':
-      if (WIN) { await act('lock'); return 'Locked.'; }
+      if (WIN || LINUX) { await act('lock'); return 'Locked.'; }
       await act('key', { text: 'ctrl+cmd+q' });   // his hands helper holds Accessibility; osascript would need its own
       return 'Locked.';
     case 'screen_text': {
@@ -109,15 +131,17 @@ export async function runMac(c: MacCommand, deps: MacDeps): Promise<string> {
       return `Copied: ${codes[0].slice(0, 200)}${codes.length > 1 ? ` (and ${codes.length - 1} more)` : ''}`;
     }
     case 'sleep_display':
-      if (WIN) await act('display_off'); else await run('pmset', ['displaysleepnow']);
+      if (WIN || LINUX) await act('display_off'); else await run('pmset', ['displaysleepnow']);
       return 'Display off.';
     case 'empty_trash':
       if (!(await deps.ask(WIN ? 'Empty the Recycle Bin? This can’t be undone.' : 'Empty the trash? This can’t be undone.'))) return 'Left it alone.';
       if (WIN) { await ps('Clear-RecycleBin -Force -ErrorAction SilentlyContinue'); return 'Recycle Bin emptied.'; }
+      if (LINUX) { await run('gio', ['trash', '--empty']); return 'Trash emptied.'; }
       await osa('tell application "Finder" to empty trash');
       return 'Trash emptied.';
     case 'eject': {
       if (WIN) return 'Use “Safely Remove Hardware” in the taskbar to eject on Windows.';
+      if (LINUX) return 'Use the eject button next to the drive in Files to eject on Linux.';
       const { stdout } = await osa('tell application "Finder" to set d to every disk whose ejectable is true\nset n to count of d\ntell application "Finder" to eject d\nreturn n');
       return Number(stdout) ? `Ejected ${Number(stdout)} disk${Number(stdout) > 1 ? 's' : ''}.` : 'Nothing to eject.';
     }
@@ -131,23 +155,32 @@ export async function runMac(c: MacCommand, deps: MacDeps): Promise<string> {
         for (const v of ['AppsUseLightTheme', 'SystemUsesLightTheme']) await run('reg', ['add', PERSONALIZE, '/v', v, '/t', 'REG_DWORD', '/d', light ? '1' : '0', '/f'], { windowsHide: true });
         return light ? 'Light mode.' : 'Dark mode.';
       }
+      if (LINUX) {   // GNOME: the interface colour scheme (apps follow it)
+        const KEY = ['org.gnome.desktop.interface', 'color-scheme'];
+        let dark = c.cmd === 'dark';
+        if (c.cmd === 'toggle_dark') dark = !/dark/.test((await run('gsettings', ['get', ...KEY]).catch(() => ({ stdout: '' }))).stdout);
+        await run('gsettings', ['set', ...KEY, dark ? 'prefer-dark' : 'default']);
+        return dark ? 'Dark mode.' : 'Light mode.';
+      }
       const to = c.cmd === 'toggle_dark' ? 'not dark mode' : String(c.cmd === 'dark');
       await osa(`tell application "System Events" to tell appearance preferences to set dark mode to ${to}`);
       return c.cmd === 'light' ? 'Light mode.' : c.cmd === 'dark' ? 'Dark mode.' : 'Switched.';
     }
     case 'hide_icons': case 'show_icons':
       if (WIN) { await act('key', { text: 'super+d' }); return 'Showing the desktop. Press Win+D to go back.'; }
+      if (LINUX) return 'GNOME has no desktop icons to hide unless an extension adds them.';
       await run('defaults', ['write', 'com.apple.finder', 'CreateDesktop', '-bool', String(c.cmd === 'show_icons')]);
       await run('killall', ['Finder']).catch(() => {});
       return c.cmd === 'hide_icons' ? 'Desktop icons hidden. Say "show desktop icons" to bring them back.' : 'Desktop icons are back.';
     case 'volume':
-      if (WIN) await act('key', { text: c.arg === 'up' ? 'volumeup' : c.arg === 'down' ? 'volumedown' : 'volumemute', repeat: c.arg === 'mute' ? 1 : 5 });
+      if (LINUX) await run('wpctl', c.arg === 'mute' ? ['set-mute', '@DEFAULT_AUDIO_SINK@', 'toggle'] : ['set-volume', '-l', '1.0', '@DEFAULT_AUDIO_SINK@', c.arg === 'up' ? '10%+' : '10%-']);
+      else if (WIN) await act('key', { text: c.arg === 'up' ? 'volumeup' : c.arg === 'down' ? 'volumedown' : 'volumemute', repeat: c.arg === 'mute' ? 1 : 5 });
       else if (c.arg === 'mute') await osa('set volume output muted not (output muted of (get volume settings))');
       else await osa(`set volume output volume ((output volume of (get volume settings)) ${c.arg === 'up' ? '+' : '-'} 10)`);
       return c.arg === 'up' ? 'Louder.' : c.arg === 'down' ? 'Quieter.' : 'Toggled mute.';
     case 'music': {
       const t = await deps.music(c.arg);
-      if (!t && WIN) return 'Sent the media key.';
+      if (!t && (WIN || LINUX)) return 'Sent the media key.';
       return t ? (c.arg === 'play' || c.arg === 'pause' || c.arg === 'playpause' ? `${t.playing ? 'Playing' : 'Paused'} ${t.name}.` : `Now: ${t.name}.`) : 'Nothing is playing in Spotify or Music.';
     }
     case 'port': {

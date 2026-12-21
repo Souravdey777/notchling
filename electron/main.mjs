@@ -8,6 +8,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+const LINUX = process.platform === 'linux';
+// Linux on Wayland (Ubuntu 26.04 is Wayland only): a plain Wayland client can't stay on top or sit at a fixed spot,
+// so run through XWayland, where always-on-top, positions and click-through work, with see-through windows.
+if (LINUX) {
+  app.commandLine.appendSwitch('ozone-platform', 'x11');
+  app.commandLine.appendSwitch('enable-transparent-visuals');
+  app.commandLine.appendSwitch('disable-gpu-compositing');   // transparent XWayland windows draw black on some GPUs otherwise
+}
 const PORT = process.env.BOB_PORT ?? '4848';
 const URL = `http://127.0.0.1:${PORT}/`;
 // The single-instance lock and window.json live in userData: give each extra port its own, so a
@@ -58,6 +66,27 @@ function createWindow() {
   win.webContents.on('did-fail-load', () => setTimeout(() => win.loadURL(URL), 1000));
   win.once('ready-to-show', () => win.showInactive());
   win.loadURL(URL);
+  if (LINUX) createOverlay();
+}
+
+// Linux: his glow round the screen, his drop where he clicks and his bubble, in a see-through window over
+// everything that never takes a click (on Windows and macOS the hands helper draws these itself).
+let overlay;
+function createOverlay() {
+  const { bounds } = screen.getPrimaryDisplay();
+  overlay = new BrowserWindow({
+    ...bounds, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, focusable: false,
+    resizable: false, movable: false, skipTaskbar: true, alwaysOnTop: true, show: false, enableLargerThanScreen: true,
+  });
+  overlay.setIgnoreMouseEvents(true);
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  const fit = () => overlay.setBounds(screen.getPrimaryDisplay().bounds);
+  screen.on('display-metrics-changed', fit);
+  overlay.webContents.on('did-fail-load', () => setTimeout(() => overlay.loadURL(`${URL}overlay.html`), 1000));
+  overlay.once('ready-to-show', () => overlay.showInactive());
+  overlay.loadURL(`${URL}overlay.html`);
+  win.on('show', () => win.moveTop());   // the island above the overlay
 }
 
 function applyPrefs() {
@@ -115,7 +144,7 @@ async function allow(kind) {
   shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${PANES[kind]}`);
 }
 
-// Updates. Windows (the NSIS installer) updates in the app: the new version
+// Updates. Windows (the NSIS installer) and Linux (the AppImage, or the .deb in /opt) update in the app: the new version
 // downloads in the background from the GitHub releases of package.json's "bob.updateRepo" (BOB_UPDATE_REPO overrides),
 // then the update tile and the tray say "Restart to update", and it installs by itself the next time you quit anyway.
 // The Mac has no auto-install without a Developer ID: Bob tells you (a bubble once per version and an update tile until
@@ -128,6 +157,9 @@ function inAppUpdater() {
   if (!app.isPackaged || process.env.BOB_NO_UPDATE) return null;
   const feed = { provider: 'github', owner: OWNER, repo: REPO };
   if (process.platform === 'win32') return new updater.NsisUpdater(feed);
+  if (process.platform === 'linux' && process.env.APPIMAGE) return new updater.AppImageUpdater(feed);
+  // The .deb installs into /opt and updates through dpkg (Ubuntu asks for your password once per update).
+  if (process.platform === 'linux' && process.execPath.startsWith('/opt/') && fs.existsSync('/usr/bin/dpkg')) return new updater.DebUpdater(feed);
   return null;
 }
 const inApp = inAppUpdater();
@@ -210,14 +242,17 @@ const ACTIONS = {
     shell.openExternal('https://calendar.google.com/calendar/r/settings');
   },
   elevate: () => post('elevate', {}).catch(() => {}),
+  // Linux: forget GNOME's "Allow remote interaction" answer, so it asks again (another screen, or it was refused).
+  resetPortal: () => fs.rmSync(path.join(BOB_HOME, 'portal-token'), { force: true }),
   rename: () => { talk('openChat'); post('setup', {}).catch(() => {}); },
   brainSetup: () => { talk('openChat'); post('setup', { brain: true }).catch(() => {}); },
   dance: () => post('event', { hook_event_name: 'BobDance' }).catch(() => {}),
   open: (url) => shell.openExternal(url),
   report: () => shell.openExternal(`https://github.com/Souravdey777/notchling/issues/new?${new URLSearchParams({
     template: 'bug_report.yml', version: app.getVersion(),
-    // The form's "macOS version" box: the real macOS version (not the Darwin kernel's), or the Windows one.
-    macos: process.platform === 'darwin' ? `macOS ${process.getSystemVersion()}` : `Windows ${process.getSystemVersion()} · ${process.arch}`,
+    // The form's "macOS version" box: the real macOS version (not the Darwin kernel's), or the Windows or Linux one.
+    macos: process.platform === 'darwin' ? `macOS ${process.getSystemVersion()}`
+      : `${process.platform === 'win32' ? 'Windows' : 'Linux'} ${process.platform === 'win32' ? process.getSystemVersion() : os.release()} · ${process.arch}`,
   })}`),
   log: () => shell.openPath(path.join(BOB_HOME, 'app.log')),
   lab: () => shell.openExternal(`${URL}?lab`),
@@ -268,9 +303,10 @@ if (app.isPackaged) {
     cwd: app.getAppPath(), stdio: ['ignore', log, log],
     // Opened from Finder, PATH is bare: add Homebrew's, for whisper-cli, and where the coding CLIs install
     // themselves (claude, opencode), for the subscription brains.
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', PATH: [
+    // Linux: started from the dock, the same; plus npm's and snap's, and how GNOME should start Bob (its .desktop file).
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', BOB_APP_EXEC: process.env.APPIMAGE ?? process.execPath, PATH: [
       '/opt/homebrew/bin', '/usr/local/bin', path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.opencode', 'bin'),
-      path.join(os.homedir(), '.claude', 'local'), process.env.PATH ?? '/usr/bin:/bin',
+      path.join(os.homedir(), '.claude', 'local'), path.join(os.homedir(), '.npm-global', 'bin'), '/snap/bin', process.env.PATH ?? '/usr/bin:/bin',
     ].join(path.delimiter) },
   });
 }

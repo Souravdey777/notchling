@@ -22,6 +22,8 @@ export interface BuddyEvent {
   card?: Card;                // a tile that isn't a Claude Code session: a meeting, the focus timer (ambient.ts)
   uncard?: string;            // that tile's id: gone
   mirror?: boolean;          // before a meeting: the page shows your camera for a few seconds
+  talk?: boolean;            // Linux: the desktop's talk shortcut fired (it reaches the helper, not the window)
+  overlay?: Record<string, unknown>;   // Linux: his glow, drop and bubble, drawn by overlay.html
   snap?: string;             // look_at_camera: the page takes one photo and posts it to /snap with this id
   dictate?: 'start' | 'stop' | 'cancel';   // hold-Fn dictation: the page records while it's held
 }
@@ -39,7 +41,7 @@ export interface Card {
 // fork; index.ts passes it): its page, or its installer for this system. Links anywhere else are refused.
 const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const releaseUrl = (repo = 'Souravdey777/notchling') =>
-  new RegExp(`^https://github\\.com/${esc(/^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : 'Souravdey777/notchling')}/releases/(download/v[\\d.]+/[\\w.-]+\\.(dmg|exe)|tag/v[\\d.]+)$`);
+  new RegExp(`^https://github\\.com/${esc(/^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : 'Souravdey777/notchling')}/releases/(download/v[\\d.]+/[\\w.-]+\\.(dmg|exe|AppImage|deb)|tag/v[\\d.]+)$`);
 export const RELEASE_URL = releaseUrl();
 /** The update tile's link once the new version is downloaded in the app: the click restarts into it. */
 export const INSTALL_URL = 'bob:install';

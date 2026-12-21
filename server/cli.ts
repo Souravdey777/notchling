@@ -9,10 +9,27 @@ import path from 'node:path';
 
 const WIN = process.platform === 'win32';
 
+/** Linux: claude on PATH, else where its installer, npm or the VS Code extension put it (an app started from the
+ *  dock gets a bare PATH, without ~/.local/bin or nvm's). */
+export function linuxClaude(env: NodeJS.ProcessEnv, home: string): string {
+  for (const dir of (env.PATH ?? '').split(path.delimiter)) if (dir && fs.existsSync(path.join(dir, 'claude'))) return path.join(dir, 'claude');
+  const nvm = path.join(home, '.nvm', 'versions', 'node');
+  let nodes: string[] = [];
+  try { nodes = fs.readdirSync(nvm).sort().reverse().map((v) => path.join(nvm, v, 'bin', 'claude')); } catch { /* no nvm */ }
+  for (const p of [path.join(home, '.local', 'bin', 'claude'), path.join(home, '.claude', 'local', 'claude'), path.join(home, '.npm-global', 'bin', 'claude'), ...nodes, '/usr/local/bin/claude', '/usr/bin/claude', '/snap/bin/claude']) if (fs.existsSync(p)) return p;
+  for (const root of ['.vscode', '.vscode-insiders', '.cursor', '.windsurf'].map((d) => path.join(home, d, 'extensions'))) {
+    let dirs: string[] = [];
+    try { dirs = fs.readdirSync(root).filter((d) => d.startsWith('anthropic.claude-code-')).sort().reverse(); } catch { continue; }
+    for (const d of dirs) { const p = path.join(root, d, 'resources', 'native-binary', 'claude'); if (fs.existsSync(p)) return p; }
+  }
+  return 'claude';
+}
+
 /** Windows: the claude.exe to run. A bare "claude" only finds a real .exe on PATH (npm's claude.cmd shim can't be
  *  spawned without a shell), so look where Claude Code installs itself, then in the newest VS Code extension. */
 export function claudeExe(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string {
   if (env.BOB_CLAUDE_PATH) return env.BOB_CLAUDE_PATH;
+  if (process.platform === 'linux') return linuxClaude(env, home);
   if (!WIN) return 'claude';
   for (const dir of (env.PATH ?? env.Path ?? '').split(path.delimiter)) {
     if (dir && fs.existsSync(path.join(dir, 'claude.exe'))) return path.join(dir, 'claude.exe');

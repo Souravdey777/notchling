@@ -1,11 +1,12 @@
 // Mac or PC: the island's words and key caps follow the computer it runs on (Bob started Mac-only).
 export const WINDOWS = /Windows/i.test(navigator.userAgent);
+export const LINUX = !WINDOWS && /Linux/i.test(navigator.userAgent);
 /** "Mac", "PC": what the computer is called in the island's lines ("On your PC"). */
-export const COMPUTER = WINDOWS ? 'PC' : 'Mac';
+export const COMPUTER = WINDOWS || LINUX ? 'PC' : 'Mac';
 
-/** Rewrites the Mac key caps and titles in the page for Windows: ⇧⌘Space -> Ctrl Shift Space, ↩ -> Enter. */
+/** Rewrites the Mac key caps and titles in the page for Windows and Linux: ⇧⌘Space -> Ctrl Shift Space, ↩ -> Enter. */
 export function localizeKeys(root: ParentNode = document) {
-  if (!WINDOWS) return;
+  if (!WINDOWS && !LINUX) return;
   root.querySelectorAll('.talk, .stop').forEach((el) => {
     const caps = [...el.querySelectorAll('kbd')];
     if (caps.map((k) => k.textContent).join('') !== '⇧⌘Space') return;
@@ -14,4 +15,4 @@ export function localizeKeys(root: ParentNode = document) {
   root.querySelectorAll<HTMLElement>('[title*="⇧⌘Space"]').forEach((el) => { el.title = el.title.replace('⇧⌘Space', 'Ctrl+Shift+Space'); });
 }
 /** A key cap's text for this computer ("↩" is "Enter" on a PC). */
-export const keyCap = (mac: string) => (WINDOWS ? ({ '↩': 'Enter', '⌘': 'Ctrl', '⇧': 'Shift', '⌥': 'Alt' } as Record<string, string>)[mac] ?? mac : mac);
+export const keyCap = (mac: string) => (WINDOWS || LINUX ? ({ '↩': 'Enter', '⌘': 'Ctrl', '⇧': 'Shift', '⌥': 'Alt' } as Record<string, string>)[mac] ?? mac : mac);

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<!-- Linux only: a see-through, click-through window over the whole screen (electron/main.mjs) where Bob's
+     glow, his drop cursor and his bubble are drawn. On Windows and macOS the hands helper draws these itself;
+     on Wayland a helper can't put a window on top, so the server sends them here as {overlay} events. -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Bob overlay</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; pointer-events: none; font: 14px system-ui, sans-serif; }
+  #glow { position: fixed; inset: 0; opacity: 0; transition: opacity .4s; box-shadow: inset 0 0 40px 10px rgba(255, 170, 60, .55); }
+  #glow.work { opacity: 1; animation: breathe 2.4s ease-in-out infinite; }
+  #glow.look { opacity: 1; box-shadow: inset 0 0 50px 14px rgba(120, 190, 255, .6); animation: pulse .9s ease-out 1; }
+  @keyframes breathe { 50% { opacity: .45; } }
+  @keyframes pulse { from { opacity: 0; } 30% { opacity: 1; } to { opacity: .2; } }
+  #drop { position: fixed; left: 0; top: 0; width: 22px; height: 22px; margin: -4px 0 0 -4px; opacity: 0;
+          transition: transform .35s cubic-bezier(.2, .8, .2, 1), opacity .25s; }
+  #drop.on { opacity: 1; }
+  #drop svg { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .35)); }
+  #bubble { position: fixed; left: 0; top: 0; max-width: 340px; padding: 8px 12px; border-radius: 14px; color: #fff;
+            background: rgba(28, 24, 20, .92); white-space: pre-wrap; opacity: 0; transition: opacity .25s, transform .35s; }
+  #bubble.on { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="glow"></div>
+<div id="drop"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M4 3 L18 11 L11 12.5 L8 19 Z" fill="#ffb347" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+<div id="bubble"></div>
+<script>
+  const glow = document.getElementById('glow'), drop = document.getElementById('drop'), bubble = document.getElementById('bubble');
+  // Wayland never says where the real pointer is: the drop waits bottom-right until he touches something.
+  let at = [innerWidth - 80, innerHeight - 120], bubbleTimer = 0, glowTimer = 0;
+  const place = () => {
+    drop.style.transform = `translate(${at[0]}px, ${at[1]}px)`;
+    const x = Math.min(at[0] + 24, innerWidth - 360), y = Math.min(at[1] + 24, innerHeight - 80);
+    bubble.style.transform = `translate(${Math.max(8, x)}px, ${Math.max(8, y)}px)`;
+  };
+  place();
+  const handle = (o) => {
+    if (o.op === 'glow') {
+      clearTimeout(glowTimer);
+      glow.className = o.on ? (o.mode === 'look' ? 'look' : 'work') : '';
+      if (o.on && o.mode === 'look') glowTimer = setTimeout(() => { glow.className = ''; }, 1200);
+    } else if (o.op === 'show') {
+      drop.classList.toggle('on', !!o.visible);
+      if (!o.visible) bubble.classList.remove('on');
+    } else if (o.op === 'point' && Array.isArray(o.at)) {
+      at = [Number(o.at[0]) || 0, Number(o.at[1]) || 0];
+      place();
+    } else if (o.op === 'say' && typeof o.text === 'string') {
+      bubble.textContent = o.text;
+      bubble.classList.add('on');
+      clearTimeout(bubbleTimer);
+      bubbleTimer = setTimeout(() => bubble.classList.remove('on'), Number(o.ms) || 4000);
+    }
+  };
+  new EventSource('/stream').onmessage = (m) => { try { const ev = JSON.parse(m.data); if (ev.overlay) handle(ev.overlay); } catch { /* not ours */ } };
+</script>
+</body>
+</html>

@@ -19,7 +19,7 @@ import { answerSetup, profile, renameIn, saveProfile, setupStage, startSetup } f
 import { answerBrain, brainStage, keyIn, saveKey, startBrainSetup } from './brainsetup.ts';
 import { macCommand, runMac } from './mac.ts';
 import { watchSnap } from './hands.ts';
-import { act, answer, ask, elevate, HandsError, handsElevated, holdCursor, instant, open as openTarget, openSetup, openSure, quiet, runTask, sayAtCursor, startHands, stop, stopHands, taskApp, watchFn } from './hands.ts';
+import { act, answer, ask, elevate, HandsError, handsElevated, holdCursor, instant, open as openTarget, openSetup, openSure, quiet, runTask, sayAtCursor, startHands, stop, stopHands, taskApp, watchFn, watchOverlay, watchTalk } from './hands.ts';
 import { startWhisper, wavSamples } from './whisper.ts';
 import { startTurn, turnDone } from './turn.ts';
 import { tidy } from './dictate.ts';
@@ -167,6 +167,9 @@ watchFn(async (what) => {
 
 // look_at_camera: the page (in front of you, mirror showing) takes one photo and posts it back. Never stored.
 const snaps = new Map<string, { resolve: (jpeg: string) => void; reject: (e: Error) => void }>();
+// Linux: the talk shortcut and his overlay come through the helper; the page and overlay.html act on them.
+watchTalk(() => broadcast({ talk: true }));
+watchOverlay((o) => broadcast({ overlay: o }));
 watchSnap(() => new Promise<string>((resolve, reject) => {
   const id = Math.random().toString(36).slice(2);
   const timer = setTimeout(() => { snaps.delete(id); reject(new HandsError("I couldn't get a picture from your camera.")); }, 12_000);
@@ -310,10 +313,11 @@ function claudeThread(session: string, dir = THREADS): string | undefined {
     } catch { /* half-written record: skip */ }
   }
 }
-const OPENS = ['darwin', 'win32'].includes(process.platform);
+const OPENS = ['darwin', 'win32', 'linux'].includes(process.platform);
 /** A checked https link, in the default browser. */
 const openUrl = (url: string) => {
   if (process.platform === 'win32') act('open', { target: url }).catch(() => {});
+  else if (process.platform === 'linux') spawn('gio', ['open', url], { stdio: 'ignore' }).on('error', () => {});
   else spawn('open', [url], { stdio: 'ignore' }).on('error', () => {});
 };
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -344,6 +348,7 @@ function handleFocus(req: http.IncomingMessage, res: http.ServerResponse) {
     // His last-task tile: bring that app forward (a name, never a path or flag).
     if (typeof app === 'string' && /^[\p{L}\p{N} .&'’()+-]{1,60}$/u.test(app) && !app.startsWith('-') && OPENS) {
       if (process.platform === 'win32') act('activate', { app }).catch(() => {});
+      else if (process.platform === 'linux') openTarget(app).catch(() => {});
       else spawn('open', ['-a', app], { stdio: 'ignore' }).on('error', () => {});
       return;
     }

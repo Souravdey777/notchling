@@ -66,5 +66,5 @@ export function answerSetup(text: string): string {
   if (!name) return 'What name would you like to give me? One to three words.';
   saveProfile({ name, setup: true });
   stage = undefined;
-  return `${name} it is! ${process.platform === 'darwin' ? 'Hold Fn to dictate, press ⇧⌘Space' : 'Hold Ctrl+Win to dictate, press Ctrl+Shift+Space'} to talk to me, or just type here.`;
+  return `${name} it is! ${process.platform === 'darwin' ? 'Hold Fn to dictate, press ⇧⌘Space' : process.platform === 'linux' ? 'Hold Ctrl+Super+Space to dictate, press Ctrl+Shift+Space' : 'Hold Ctrl+Win to dictate, press Ctrl+Shift+Space'} to talk to me, or just type here.`;
 }

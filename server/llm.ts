@@ -14,7 +14,7 @@ type Models = { fast?: string; strong?: string };
 interface Brain { provider?: Provider; fallback?: Provider[] | false; gemini?: Models; local?: { url?: string } & Models; 'claude-code'?: Models; codex?: Models; 'gemini-cli'?: Models; opencode?: Models }
 
 const cfg = (JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8')) as { brain?: Brain }).brain ?? {};
-// Windows without an API key: think through the Claude subscription Claude Code is signed in to.
+// Windows and Linux without an API key: think through the Claude subscription Claude Code is signed in to.
 // env.ts has already read ~/.bob/.env, so a key there counts.
 const noKey = process.platform !== 'darwin' && !env('ANTHROPIC_API_KEY');
 const SAVED = () => path.join(HOME, 'brain.json');

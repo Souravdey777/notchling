@@ -606,6 +606,8 @@ function handle(ev: BuddyEvent) {
   if (ev.dictate) return dictate(ev.dictate);
   if (ev.mirror) cameraCheck();
   if (ev.snap) return void snap(ev.snap);
+  if (ev.talk) return talkKey();   // Linux: the desktop's Ctrl+Shift+Space, through his hands helper
+  if (ev.overlay) return;          // Linux: drawn by overlay.html
   if (ev.session === 'hands' && (ev.work || ev.state)) handsJoined();
   if (ev.card || ev.uncard) presence.setCard(ev);   // a meeting or the focus timer: a tile of its own
   // Tray › Show Claude Code sessions off: they never reach the island (no tiles, questions, chimes).

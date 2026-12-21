@@ -314,7 +314,7 @@ export class Presence {
         ? this.tile(c.playing ? 'music' : 'music paused', i, c.playing ? ICON.playing : ICON.paused, c.title, status, '', tip)
         : this.tile(c.kind, i, ICON[c.kind], c.kind === 'update' ? `${c.title} is out` : c.title, status, '', tip);
     tile.onclick = () => {
-      // A downloaded update (Windows): the shell restarts into it. Anything else opens its link.
+      // A downloaded update (Windows, Linux): the shell restarts into it. Anything else opens its link.
       if (c.kind === 'update' && c.url === 'bob:install') (window as unknown as { bobDesktop?: { installUpdate?: () => void } }).bobDesktop?.installUpdate?.();
       else if ((c.kind === 'meeting' || c.kind === 'update') && c.url) fetch('/focus', { method: 'POST', body: JSON.stringify({ url: c.url }) }).catch(() => {});
       if (c.kind === 'music') {   // flip now, then show what the player really did (a failed pause flips back)

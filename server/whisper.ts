@@ -1,4 +1,4 @@
-// Listening on Windows, with nothing to install: Whisper through transformers.js (the same library that
+// Listening on Windows and Linux, with nothing to install: Whisper through transformers.js (the same library that
 // speaks for him in kokoro.ts), on this computer's CPU. The model is fetched once (~100 MB for base.en) into the
 // transformers.js cache, then everything stays local: audio never leaves the machine.
 // config.json "whisper": "tiny" | "base" | "small" (default base); with "language": "en" the English-only model.

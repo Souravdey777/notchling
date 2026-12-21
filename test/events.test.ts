@@ -121,7 +121,7 @@ describe('updateCard', () => {
     expect(updateCard(null)).toBeNull();
   });
 
-  it('takes the Windows installer, a downloaded update, and a fork named in package.json', () => {
+  it('takes installers for Windows and Linux, a downloaded update, and a fork named in package.json', () => {
     const exe = 'https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-Setup.exe';
     expect(updateCard({ version: '0.0.4', url: exe })?.url).toBe(exe);
     expect(updateCard({ version: '0.0.4', url: 'bob:install' })?.note).toMatch(/restart/);

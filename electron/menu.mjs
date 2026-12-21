@@ -4,6 +4,8 @@
 
 // Windows: no macOS shortcuts behind these, so things his hands and brain do well there.
 export const ASK_PC = ['Open Notepad and write a haiku', 'Search YouTube for lo-fi music', 'Copy the text on screen', 'Read the QR code on screen', "What's next on my calendar?", 'Turn on dark mode', 'Empty the Recycle Bin', "What's on port 3000?"];
+// Linux (GNOME): the same, with its own apps and words.
+export const ASK_LINUX = ['Open Text Editor and write a haiku', 'Search YouTube for lo-fi music', 'Copy the text on screen', 'Read the QR code on screen', "What's next on my calendar?", 'Turn on dark mode', 'Empty the trash', "What's on port 3000?"];
 export const ASK = ['Lock the screen', 'Turn on dark mode', "What's on port 3000?", 'Copy the text on screen', 'Read the QR code on screen', 'Empty the trash'];
 export const BRAINS = [
   ['claude', 'Claude', 'ANTHROPIC_API_KEY in ~/.bob/.env'],
@@ -25,7 +27,7 @@ const mins = (ms) => Math.max(1, Math.round(ms / 60_000));
  */
 export function menuItems(s, a, now = Date.now()) {
   const p = s.prefs, perms = s.perms;
-  const mac = (s.platform ?? 'darwin') === 'darwin', win = s.platform === 'win32';
+  const mac = (s.platform ?? 'darwin') === 'darwin', win = s.platform === 'win32', linux = s.platform === 'linux';
   const pc = mac ? 'Mac' : 'PC';
   const bob = s.name || 'Bob';   // the name you gave him
   const known = Object.values(perms).filter((v) => v !== undefined);
@@ -46,8 +48,8 @@ export function menuItems(s, a, now = Date.now()) {
 
     { label: `${bob} is listening`, type: 'checkbox', checked: s.listening, accelerator: 'CommandOrControl+Shift+Space', click: a.listen },
     { label: `Type to ${bob}`, click: a.type },
-    { label: mac ? 'Hold fn anywhere to dictate' : 'Hold Ctrl+Win anywhere to dictate', enabled: false },
-    { label: `What can ${bob} do?`, submenu: (mac ? ASK : ASK_PC).map((t) => ({ label: `"${t}"`, click: () => a.ask(t) })) },
+    { label: mac ? 'Hold fn anywhere to dictate' : linux ? 'Hold Ctrl+Super+Space anywhere to dictate' : 'Hold Ctrl+Win anywhere to dictate', enabled: false },
+    { label: `What can ${bob} do?`, submenu: (mac ? ASK : linux ? ASK_LINUX : ASK_PC).map((t) => ({ label: `"${t}"`, click: () => a.ask(t) })) },
     { type: 'separator' },
 
     ...(s.track ? [{ label: `${s.track.name} · ${s.track.artist}`, submenu: [
@@ -90,6 +92,8 @@ export function menuItems(s, a, now = Date.now()) {
       ...(mac ? [perm('Use your Mac (Accessibility)', 'accessibility', () => a.allow('accessibility')),
         perm('See your screen', 'screen', () => a.allow('screen'))] : []),
       perm('Camera (meeting check)', 'camera', () => a.allow('camera')),
+      // Linux: GNOME asks once ("Allow remote interaction?", then which screen); forgetting it asks again.
+      ...(linux ? [{ label: 'Use and see your screen', sublabel: 'GNOME asks once when he first needs it', click: a.resetPortal }] : []),
     ] },
     // Windows: an app running as administrator ignores a normal process's clicks and keys (UIPI).
     ...(win ? [{ label: `Let ${bob} use admin apps`, type: 'checkbox', checked: !!s.elevated, enabled: !s.elevated,

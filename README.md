@@ -18,7 +18,7 @@
 <p align="center"><b>An open-source alternative to OpenAI's Skydive</b> that lives in your notch and runs on the model you choose, including one on your Mac.<br>
   <a href="https://notchling.souravdey.space">notchling.souravdey.space</a> · <a href="https://github.com/Souravdey777/notchling/releases/latest">Download for Mac</a> · <a href="CONTRIBUTING.md">Contribute</a></p>
 
-<p align="center"><b>macOS</b> (Apple Silicon recommended), <b>Windows</b> preview · Claude, Gemini or a local model, or a plan you already pay for · MIT</p>
+<p align="center"><b>macOS</b> (Apple Silicon recommended), <b>Windows</b> and <b>Linux</b> preview · Claude, Gemini or a local model, or a plan you already pay for · MIT</p>
 
 <p align="center">
   <img src="docs/images/island.webp" width="880" alt="Bob's island in a MacBook notch, looping: hovering shows the hint row (click to talk, ⇧⌘Space hands-free, hold fn to dictate) and three session tiles, then he texts Jev step by step in Contacts and Messages with a Stop button, asks Allow or Cancel before sending, and says Done">
@@ -106,6 +106,27 @@ npx bob install          # hook it into Claude Code
 - **Quick commands, no model:** lock the PC, turn the display off, dark/light mode, volume up/down/mute, empty the Recycle Bin (asks first), "what's on port 3000" and "kill port 3000" (asks first, only your own processes), play/pause/next.
 - **Around you.** Battery, memory and disk warnings, a busy CPU, the Spotify song (with play/pause/next through the media keys), the focus timer, water and bedtime nudges, and keeping the PC awake while Claude Code works.
 - **Not on Windows yet:** the mic mute shortcut, ejecting disks, and code signing: the first launch shows SmartScreen's "Windows protected your PC" (More info, then Run anyway). UAC prompts themselves can never be clicked by an app, by design.
+
+## Linux (preview): Ubuntu 26.04, GNOME on Wayland
+
+Bob runs on Ubuntu 26.04 (GNOME 50, Wayland only) and other GNOME-on-Wayland desktops (Ubuntu 24.04 and later, Fedora), and thinks through your Claude subscription like on Windows. Once, install the system pieces his hands use, then run him from source:
+
+```sh
+sh scripts/linux-setup.sh   # python3-gi, AT-SPI, PipeWire for GStreamer, wl-clipboard, tesseract; turns on GNOME's accessibility bus
+npm install
+npm run dev                 # server on 127.0.0.1:4848 + the island
+npx bob install             # hook it into Claude Code
+```
+
+`npm run package:linux`, run on Ubuntu, makes a `.deb` (which pulls in those pieces itself) and an AppImage in `dist/`, plus `latest-linux.yml`. Both update in the app like on Windows: the AppImage replaces itself, the `.deb` installs through dpkg (Ubuntu asks for your password). `npm run release` on the Ubuntu machine adds them to the same release.
+
+- **Wayland's way.** A Wayland app can't read the screen or send clicks and keys by itself, so Bob's hands (`native/hands-linux.py`, Python with GObject, nothing to build) go through GNOME's own portals: Remote Desktop for the mouse and keyboard, Screen Cast for the screen, Global Shortcuts for his keys. The first time he looks at or uses your screen, GNOME asks **Allow remote interaction?** and which screen; allow it once and he remembers (a restore token in `~/.bob/portal-token`; tray › Permissions › **Use and see your screen** forgets it so GNOME asks again). A small orange icon shows in the top bar while he can.
+- **Keys.** **Ctrl+Super+Space** (hold) dictates into the app in front, **Ctrl+Shift+Space** talks hands-free, **Ctrl+Super+Esc** stops a task. GNOME asks you to confirm them the first time and lists them in Settings › Keyboard › Keyboard Shortcuts, where you can change them.
+- **Buttons and fields.** He reads the front window's buttons and fields through AT-SPI (the accessibility bus) and presses them by name, so a click lands even where Wayland hides window positions; for everything else he clicks from the screenshot.
+- **The island.** It runs through XWayland so it can stay on top at the top of the screen; his glow round the screen, his drop where he acts and his bubble are drawn in a see-through window over everything that never takes a click (`overlay.html`). Wayland never tells an app where your pointer is, so his drop waits in the corner until he acts.
+- **Apps.** "Open Text Editor" finds it among your apps' .desktop files (yours, the system's, Flatpak's and Snap's) and starts it with `gio launch`; links and folders open with `gio open`. Whisper is told those app names, like on Windows.
+- **The same as Windows:** the Claude, ChatGPT and Google subscription brains (`claude` found on your PATH, in `~/.local/bin`, npm's or nvm's folders, or the VS Code extension), naming him, his sounds and camera look, meetings from your calendar's iCal address, and the quick commands: lock (`loginctl`), display off, dark/light mode (GNOME's colour scheme), volume (`wpctl`), empty the trash (`gio`), "what's on port 3000" (`ss`), and the song from any player through MPRIS. Screen text comes from Tesseract; QR codes from jsQR.
+- **Not on Linux yet:** admin apps (a Wayland portal can't type into a password prompt), ejecting disks, KDE and other non-GNOME desktops (their portals differ), and X11-only sessions. Tested here only for its logic: the portal flow needs a real GNOME session, so please report what breaks.
 
 ## Quick start
 
@@ -208,7 +229,7 @@ Tray → **Bob's brain** picks who thinks for him. Besides Claude (API key), Gem
 
 **By voice, hands-free.** Press **⇧⌘Space** (or the menu's *Bob is listening*) once and just talk: an orange dot on the island shows he's listening and pulses with your voice. Each time you finish a sentence it goes to him, he answers, and he listens again; silence doesn't end it.
 
-**How he knows you've finished.** After a 200 ms pause a small turn model on your computer ([Smart Turn v3](https://github.com/pipecat-ai/smart-turn), 8.7 MB, BSD-2) judges from your words and your voice whether you've finished: if you have, he goes at once; if not ("open my notes and…"), he waits up to 3 s for the rest instead of cutting you off. The same pause starts writing down what you said, so the words are ready the moment you stop. Then it's his turn: the orange dot goes hollow while he thinks, works and answers, and fills again when he's listening for you, so he never hears himself. On Windows, other apps' sound (music, a video) is turned down while he listens, because the mic's echo cancellation only removes his own voice, and put back after. Press **⇧⌘Space** again, or click the orange dot, to stop. The chat's mic button still asks one question at a time.
+**How he knows you've finished.** After a 200 ms pause a small turn model on your computer ([Smart Turn v3](https://github.com/pipecat-ai/smart-turn), 8.7 MB, BSD-2) judges from your words and your voice whether you've finished: if you have, he goes at once; if not ("open my notes and…"), he waits up to 3 s for the rest instead of cutting you off. The same pause starts writing down what you said, so the words are ready the moment you stop. Then it's his turn: the orange dot goes hollow while he thinks, works and answers, and fills again when he's listening for you, so he never hears himself. On Windows and Linux, other apps' sound (music, a video) is turned down while he listens, because the mic's echo cancellation only removes his own voice, and put back after. Press **⇧⌘Space** again, or click the orange dot, to stop. The chat's mic button still asks one question at a time.
 
 **Dictation: hold Fn.** Hold **Fn** (🌐) anywhere, talk, let go: what you said is typed where your caret is. It's transcribed on your Mac (Apple speech, or Whisper if you've installed it), then the fast model of the brain you picked removes the ums and false starts and formats it for the app in front: an email in Mail, a chat message in Slack or Messages, a clear prompt in Claude or a terminal. Your clipboard is put back afterwards. Fn with another key (Fn+arrow) is left alone, and a quick tap does nothing. Set *System Settings › Keyboard › Press 🌐 key to* **Do Nothing** so macOS doesn't open its own picker. `"dictation": "raw"` in `config.json` pastes exactly what was heard, without the model.
 
