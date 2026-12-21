@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { answer, ask, doing, gate, HandsError, History, instant, pickApp, plan, riskLine, table, type Ctx } from '../server/hands';
+import { answer, ask, doing, gate, HandsError, History, instant, openSure, pickApp, plan, riskLine, table, type Ctx } from '../server/hands';
 import { decide } from '../server/risk';
 import type { BuddyEvent } from '../server/events';
 
@@ -142,5 +142,14 @@ describe('pickApp', () => {
   it('leaves unknown names alone', () => {
     expect(pickApp('xyzzy', apps)).toBeUndefined();
     expect(pickApp('code', apps)).toBe('/Applications/Visual Studio Code.app');   // a whole word, not "Xcode"
+  });
+});
+
+describe('opening by name only when sure', () => {
+  it('trusts links, folders and paths, not a name no app has', () => {
+    expect(openSure('https://youtube.com')).toBe(true);
+    expect(openSure('www.github.com')).toBe(true);
+    expect(openSure('Downloads')).toBe(true);
+    expect(openSure('zzqx no such app')).toBe(false);
   });
 });

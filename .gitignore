@@ -4,3 +4,6 @@ dist
 native/.build
 node_modules
 rig-work
+
+# the turn model, fetched by the packaging scripts
+/models/

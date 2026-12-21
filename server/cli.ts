@@ -2,10 +2,54 @@
 // (Claude Code, Codex, Gemini CLI or OpenCode) for one answer at a time and reads its reply. None of them
 // expose function calling to a script, so tools are described in the prompt and the model answers with a
 // JSON object of calls, which complete() in llm.ts turns back into the same Reply the API path gives.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+
+const WIN = process.platform === 'win32';
+
+/** Windows: the claude.exe to run. A bare "claude" only finds a real .exe on PATH (npm's claude.cmd shim can't be
+ *  spawned without a shell), so look where Claude Code installs itself, then in the newest VS Code extension. */
+export function claudeExe(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string {
+  if (env.BOB_CLAUDE_PATH) return env.BOB_CLAUDE_PATH;
+  if (!WIN) return 'claude';
+  for (const dir of (env.PATH ?? env.Path ?? '').split(path.delimiter)) {
+    if (dir && fs.existsSync(path.join(dir, 'claude.exe'))) return path.join(dir, 'claude.exe');
+  }
+  for (const p of [path.join(home, '.local', 'bin', 'claude.exe'), path.join(home, '.claude', 'local', 'claude.exe')]) if (fs.existsSync(p)) return p;
+  for (const root of ['.vscode', '.vscode-insiders', '.cursor', '.windsurf'].map((d) => path.join(home, d, 'extensions'))) {
+    let dirs: string[] = [];
+    try { dirs = fs.readdirSync(root).filter((d) => d.startsWith('anthropic.claude-code-')); } catch { continue; }
+    const ver = (d: string) => (/-(\d+)\.(\d+)\.(\d+)/.exec(d) ?? []).slice(1).map(Number);
+    dirs.sort((a, b) => { const [x, y] = [ver(a), ver(b)]; for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0); return 0; });
+    for (const d of dirs) { const p = path.join(root, d, 'resources', 'native-binary', 'claude.exe'); if (fs.existsSync(p)) return p; }
+  }
+  return 'claude';
+}
+
+/** Windows: how to run an npm-installed CLI (codex, gemini, opencode). npm makes a .cmd shim, which can't be spawned
+ *  without a shell (and a shell would mangle the prompt), so run the script it points at with node instead.
+ *  A real .exe on PATH wins. Undefined: not installed. */
+export function winCommand(name: string, env: NodeJS.ProcessEnv = process.env): { cmd: string; pre: string[] } | undefined {
+  const dirs = [...(env.PATH ?? env.Path ?? '').split(path.delimiter), env.APPDATA && path.join(env.APPDATA, 'npm')].filter(Boolean) as string[];
+  for (const dir of dirs) {
+    const exe = path.join(dir, `${name}.exe`);
+    if (fs.existsSync(exe)) return { cmd: exe, pre: [] };
+    const shim = path.join(dir, `${name}.cmd`);
+    if (!fs.existsSync(shim)) continue;
+    const text = fs.readFileSync(shim, 'utf8');
+    const js = /"%~?dp0%?\\([^"]+?\.(?:c|m)?js)"/i.exec(text)?.[1];
+    if (js) {
+      const script = path.join(dir, js);
+      const node = fs.existsSync(path.join(dir, 'node.exe')) ? path.join(dir, 'node.exe') : 'node';
+      if (fs.existsSync(script)) return { cmd: node, pre: [script] };
+    }
+    const bin = /"%~?dp0%?\\([^"]+?\.exe)"/i.exec(text)?.[1];   // a shim around a native binary
+    if (bin && fs.existsSync(path.join(dir, bin))) return { cmd: path.join(dir, bin), pre: [] };
+  }
+  return undefined;
+}
 
 export type Cli = 'claude-code' | 'codex' | 'gemini-cli' | 'opencode';
 export const CLIS: Cli[] = ['claude-code', 'codex', 'gemini-cli', 'opencode'];
@@ -14,6 +58,13 @@ export const isCli = (p: string): p is Cli => (CLIS as string[]).includes(p);
 export const COMMAND: Record<Cli, string> = { 'claude-code': 'claude', codex: 'codex', 'gemini-cli': 'gemini', opencode: 'opencode' };
 /** What to run once in a terminal when the CLI isn't signed in. */
 export const SIGN_IN: Record<Cli, string> = { 'claude-code': 'claude', codex: 'codex login', 'gemini-cli': 'gemini', opencode: 'opencode auth login' };
+/** How to get it, for when it isn't installed. */
+export const INSTALL: Record<Cli, string> = {
+  'claude-code': 'install Claude Code (claude.ai/download), then run "claude" once to sign in',
+  codex: 'run "npm i -g @openai/codex", then "codex login" to sign in with ChatGPT',
+  'gemini-cli': 'run "npm i -g @google/gemini-cli", then "gemini" once to sign in with Google',
+  opencode: 'run "npm i -g opencode-ai", then "opencode auth login"',
+};
 /** Gemini CLI has no documented way to pass a picture to a one-shot prompt. */
 export const SEES: Record<Cli, boolean> = { 'claude-code': true, codex: true, 'gemini-cli': false, opencode: true };
 
@@ -23,7 +74,16 @@ export type Piece = { text: string } | { image: string; mediaType: string };
 export interface Call { cmd: string; args: string[]; stdin?: string; outFile?: string }
 
 /** The command line for one answer. dir: an empty folder of Bob's, for pictures and the reply file. */
-export function buildCall(cli: Cli, req: { model?: string; system: string; pieces: Piece[]; dir: string }): Call {
+export type Effort = 'low' | 'medium' | 'high';
+export function buildCall(cli: Cli, req: { model?: string; system: string; pieces: Piece[]; dir: string; effort?: Effort }): Call {
+  const call = buildCallFor(cli, req);
+  if (WIN && cli !== 'claude-code') {
+    const w = winCommand(call.cmd);
+    if (w) return { ...call, cmd: w.cmd, args: [...w.pre, ...call.args] };
+  }
+  return call;
+}
+function buildCallFor(cli: Cli, req: { model?: string; system: string; pieces: Piece[]; dir: string; effort?: Effort }): Call {
   const files: string[] = [];
   let text = '';
   for (const p of req.pieces) {
@@ -41,9 +101,13 @@ export function buildCall(cli: Cli, req: { model?: string; system: string; piece
       // no MCP servers, nothing saved: just the model.
       const content = req.pieces.map((p) => ('text' in p ? { type: 'text', text: p.text }
         : { type: 'image', source: { type: 'base64', media_type: p.mediaType, data: p.image } }));
+      // The system prompt goes in a file: Windows caps a command line at 32,767 characters, and hands' prompt is long.
+      const systemFile = path.join(req.dir, 'system.txt');
+      fs.writeFileSync(systemFile, req.system);
       return {
-        cmd: 'claude',
-        args: ['-p', ...model, '--system-prompt', req.system, '--tools', '', '--settings', '{"disableAllHooks":true}', '--strict-mcp-config',
+        cmd: claudeExe(),
+        // --effort: how long it thinks first. Low answers a short request in ~1 s instead of ~3 s.
+        args: ['-p', ...model, ...(req.effort ? ['--effort', req.effort] : []), '--system-prompt-file', systemFile, '--tools', '', '--settings', '{"disableAllHooks":true}', '--strict-mcp-config',
           '--disable-slash-commands', '--no-session-persistence', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
         stdin: JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n',
       };
@@ -87,32 +151,143 @@ export class CliError extends Error {
   constructor(message: string, kind: CliError['kind']) { super(message); this.kind = kind; }
 }
 
+// How each CLI says its plan is used up: Claude Code "Claude AI usage limit reached|1766232000" (older) or
+// "5-hour limit reached ∙ resets 3pm" / "You've hit your limit · resets 3pm (Asia/Calcutta)", Codex "You've hit your usage
+// limit", Gemini CLI "Quota exceeded" / RESOURCE_EXHAUSTED, OpenCode passing on its provider's 429.
+const LIMIT = /usage limit|limit reached|hit your limit|out of (?:extra )?usage|rate.?limit|quota|resource.?exhausted|too many requests|\b429\b/;
+
+/** When a used-up plan works again, from the CLI's message: an epoch after "|", or "resets 3pm" / "resets 15:30"
+ *  (the next time it is that o'clock here). Undefined when it doesn't say. */
+export function resetAt(message: string, now = new Date()): number | undefined {
+  const epoch = /\|(\d{10})\b/.exec(message);
+  if (epoch) return Number(epoch[1]) * 1000;
+  const m = /resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(message);
+  if (!m) return undefined;
+  let h = Number(m[1]);
+  const min = Number(m[2] ?? 0), ampm = m[3]?.toLowerCase();
+  if (ampm === 'pm' && h < 12) h += 12;
+  if (ampm === 'am' && h === 12) h = 0;
+  if (h > 23 || min > 59) return undefined;
+  const at = new Date(now);
+  at.setHours(h, min, 0, 0);
+  if (at.getTime() <= now.getTime()) at.setDate(at.getDate() + 1);
+  return at.getTime();
+}
+
+/** Is this CLI on this computer? (Signed in or not: that shows on first use.) */
+export function installed(cli: Cli, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (cli === 'claude-code') {
+    const exe = claudeExe(env);
+    if (exe !== 'claude') return true;
+    return onPath(WIN ? 'claude.exe' : 'claude', env);
+  }
+  if (WIN) return winCommand(COMMAND[cli], env) !== undefined;
+  return onPath(COMMAND[cli], env);
+}
+const onPath = (file: string, env: NodeJS.ProcessEnv) =>
+  (env.PATH ?? env.Path ?? '').split(path.delimiter).some((dir) => dir && fs.existsSync(path.join(dir, file)));
+
 /** What went wrong, from the exit and whatever it printed. */
 export function classify(cli: Cli, code: number | null, output: string): CliError {
   const o = output.toLowerCase();
-  if (/usage limit|rate.?limit|quota|too many requests|429/.test(o)) return new CliError(o.slice(0, 300), 'limit');
+  if (LIMIT.test(o)) return new CliError(output.slice(0, 300), 'limit');
   if (/log ?in|sign ?in|not (logged|signed)|authenticat|unauthori[sz]ed|\b401\b|credentials/.test(o)) return new CliError(o.slice(0, 300), 'signin');
   return new CliError(`${COMMAND[cli]} exited ${code}: ${output.slice(-300)}`, 'other');
 }
 
 /** One answer from the CLI, as text. Throws CliError. */
-export async function ask(cli: Cli, req: { model?: string; system: string; pieces: Piece[]; signal?: AbortSignal; timeoutMs?: number }): Promise<string> {
+type Run = { code: number | null; stdout: string; stderr: string };
+/** A started CLI: its stdin still open, its whole output collected until it exits. */
+interface Started { child: ChildProcess; dir: string; done: Promise<Run>; cmd: string }
+
+function start(cmd: string, args: string[], dir: string, env: NodeJS.ProcessEnv): Started {
+  const child = spawn(cmd, args, { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const done = new Promise<Run>((resolve, reject) => {
+    let stdout = '', stderr = '';
+    child.stdout!.on('data', (d) => { stdout += d; });
+    child.stderr!.on('data', (d) => { stderr += d; });
+    child.on('error', (e: NodeJS.ErrnoException) => reject(e.code === 'ENOENT' ? new CliError(`${cmd} not found`, 'missing') : e));
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+  });
+  done.catch(() => {});
+  child.stdin!.on('error', () => { /* it exited before reading: the exit says why */ });
+  return { child, dir, done, cmd };
+}
+
+// Speed: Claude Code takes 1–3 s to start, more than many answers take. Each answer leaves the next process for
+// the same model, effort and system prompt already started, waiting on stdin, so a hands task's next step skips
+// that. Still one process per answer: nothing carries over between them. Three at most, each gone after 90 s
+// unused, except the chat one (prewarm with keep), which is always ready: ~100 MB, and no usage until asked.
+const WARM = process.env.BOB_WARM !== '0' && !process.env.VITEST;
+type WarmReq = { model?: string; system: string; effort?: Effort };
+const warm = new Map<string, { s: Started; timer: NodeJS.Timeout }>();
+const slots = new Map<string, string>();   // a kept kind of answer ("chat") -> its key
+const kept = { has: (key: string) => [...slots.values()].includes(key) };
+const keyOf = (req: WarmReq) => `${req.model ?? ''}\0${req.effort ?? ''}\0${req.system}`;
+const drop = (key: string) => {
+  const w = warm.get(key);
+  if (!w) return;
+  warm.delete(key);
+  clearTimeout(w.timer);
+  w.s.child.kill();
+  w.s.done.finally(() => fs.rmSync(w.s.dir, { recursive: true, force: true }));
+};
+const claudeEnv = () => {
+  // Claude Code prefers an API key when it sees one; this is the subscription path, so it doesn't get one.
+  const env = { ...process.env };
+  delete env.ANTHROPIC_API_KEY; delete env.CLAUDECODE;   // CLAUDECODE: Bob may start from inside a session
+  return env;
+};
+function prestart(req: WarmReq) {
+  if (!WARM) return;
+  const key = keyOf(req);
+  if (warm.get(key)?.s.child.exitCode === null) return;
+  drop(key);
+  while (warm.size >= 3) drop([...warm.keys()].find((k) => !kept.has(k)) ?? warm.keys().next().value!);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-cli-'));
+  const call = buildCall('claude-code', { ...req, pieces: [], dir });
+  const s = start(call.cmd, call.args, dir, claudeEnv());
+  // A kept one is renewed every 10 minutes, so a sign-in refresh or an update to claude.exe is picked up.
+  const timer = setTimeout(() => { drop(key); if (kept.has(key)) prestart(req); }, kept.has(key) ? 10 * 60_000 : 90_000);
+  timer.unref();
+  warm.set(key, { s, timer });
+}
+/** Starts Claude Code for this kind of answer now, so the first one doesn't wait for it. slot: keep one ready for
+ *  it from now on ("chat"); a new prompt for the same slot (an app installed, soul.md edited) replaces the old one. */
+export function prewarm(req: WarmReq, slot?: string) {
+  if (slot) {
+    const old = slots.get(slot), key = keyOf(req);
+    slots.set(slot, key);
+    if (old && old !== key && !kept.has(old)) drop(old);
+  }
+  prestart(req);
+}
+function takeWarm(req: WarmReq): Started | undefined {
+  const key = keyOf(req);
+  const w = warm.get(key);
+  if (!w) return;
+  warm.delete(key);
+  clearTimeout(w.timer);
+  if (w.s.child.exitCode !== null) { fs.rmSync(w.s.dir, { recursive: true, force: true }); return; }
+  return w.s;
+}
+
+/** One answer from the CLI, as text. Throws CliError. */
+export async function ask(cli: Cli, req: { model?: string; system: string; pieces: Piece[]; effort?: Effort; signal?: AbortSignal; timeoutMs?: number }): Promise<string> {
+  let started = cli === 'claude-code' ? takeWarm(req) : undefined;
+  const dir = started?.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'bob-cli-'));
   try {
     const call = buildCall(cli, { ...req, dir });
-    // Claude Code prefers an API key when it sees one; this is the subscription path, so it doesn't get one.
-    const env = { ...process.env };
-    if (cli === 'claude-code') delete env.ANTHROPIC_API_KEY;
-    const { code, stdout, stderr } = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-      const child = spawn(call.cmd, call.args, { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'], signal: req.signal, timeout: req.timeoutMs ?? 120_000 });
-      let stdout = '', stderr = '';
-      child.stdout.on('data', (d) => { stdout += d; });
-      child.stderr.on('data', (d) => { stderr += d; });
-      child.on('error', (e: NodeJS.ErrnoException) => reject(e.code === 'ENOENT' ? new CliError(`${call.cmd} not found`, 'missing') : e));
-      child.on('close', (code) => resolve({ code, stdout, stderr }));
-      child.stdin.on('error', () => { /* it exited before reading: the exit says why */ });
-      child.stdin.end(call.stdin ?? '');
-    });
+    started ??= start(call.cmd, call.args, dir, cli === 'claude-code' ? claudeEnv() : { ...process.env });
+    if (cli === 'claude-code') prestart(req);   // the next one starts while this one thinks
+    const s = started;
+    s.child.stdin!.end(call.stdin ?? '');
+    const stop = () => s.child.kill();
+    req.signal?.addEventListener('abort', stop);
+    const timer = setTimeout(stop, req.timeoutMs ?? 120_000);
+    let r: Run;
+    try { r = await s.done; } finally { clearTimeout(timer); req.signal?.removeEventListener('abort', stop); }
+    const { code, stdout, stderr } = r;
     if (req.signal?.aborted) throw req.signal.reason;
     if (code === null) throw new CliError(`${call.cmd} timed out or was stopped`, 'other');
     let reply = '';

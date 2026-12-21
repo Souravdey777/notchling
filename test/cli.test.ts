@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { buildCall, classify, firstObject, readReply } from '../server/cli.ts';
+import { buildCall, claudeExe, classify, firstObject, readReply, winCommand } from '../server/cli.ts';
 import { asTools, complete, models, setProvider } from '../server/llm.ts';
 
 const PNG = Buffer.from('fake picture').toString('base64');
@@ -12,12 +12,12 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'bob-cli-test-'));
 describe('command lines', () => {
   it('Claude Code: no tools, hooks or MCP, the picture inline', () => {
     const c = buildCall('claude-code', { model: 'haiku', system: 'sys', pieces, dir: tmp() });
-    expect(c.cmd).toBe('claude');
+    expect(c.cmd).toBe(claudeExe());
     expect(c.args).toEqual(expect.arrayContaining(['-p', '--tools', '', '--strict-mcp-config', '--no-session-persistence']));
     expect(c.args[c.args.indexOf('--input-format') + 1]).toBe('stream-json');
     expect(c.args[c.args.indexOf('--output-format') + 1]).toBe('stream-json');
     expect(c.args[c.args.indexOf('--settings') + 1]).toBe('{"disableAllHooks":true}');
-    expect(c.args[c.args.indexOf('--system-prompt') + 1]).toBe('sys');
+    expect(fs.readFileSync(c.args[c.args.indexOf('--system-prompt-file') + 1], 'utf8')).toBe('sys');   // a file: Windows' command-line cap
     expect(JSON.parse(c.stdin!).message.content[1]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } });
   });
 
@@ -56,6 +56,27 @@ describe('command lines', () => {
   });
 });
 
+describe.runIf(process.platform === 'win32')('claude.exe on Windows', () => {
+  it('takes BOB_CLAUDE_PATH, then PATH, then the newest VS Code extension', () => {
+    const home = tmp();
+    expect(claudeExe({ BOB_CLAUDE_PATH: 'C:\\x\\claude.exe' }, home)).toBe('C:\\x\\claude.exe');
+    expect(claudeExe({ PATH: '' }, home)).toBe('claude');
+    const ext = (v: string) => {
+      const dir = path.join(home, '.vscode', 'extensions', `anthropic.claude-code-${v}-win32-x64`, 'resources', 'native-binary');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'claude.exe'), '');
+      return path.join(dir, 'claude.exe');
+    };
+    ext('2.1.9');
+    const newest = ext('2.1.10');   // by number, not by name
+    expect(claudeExe({ PATH: '' }, home)).toBe(newest);
+    const onPath = path.join(home, 'bin');
+    fs.mkdirSync(onPath);
+    fs.writeFileSync(path.join(onPath, 'claude.exe'), '');
+    expect(claudeExe({ PATH: onPath }, home)).toBe(path.join(onPath, 'claude.exe'));
+  });
+});
+
 describe('failures', () => {
   it('tells a usage limit and a missing sign-in apart', () => {
     expect(classify('codex', 1, "ERROR: You've hit your usage limit.").kind).toBe('limit');
@@ -72,7 +93,9 @@ describe('firstObject', () => {
   });
 });
 
-describe('through complete()', () => {
+// The stand-in CLIs are #!/usr/bin/env node scripts, which Windows can't run without a shell: skipped there, so a
+// test can never reach the real, signed-in claude.exe instead.
+describe.skipIf(process.platform === 'win32')('through complete()', () => {
   const bin = tmp();
   const capture = path.join(bin, 'capture.json');
   const PATH = process.env.PATH;
@@ -173,5 +196,20 @@ let stdin = ''; process.stdin.on('data', (d) => stdin += d).on('end', () => {
     expect(Date.now() - started).toBeLessThan(5000);
     expect(err.name === 'AbortError' || /stopped by you/.test(err.message)).toBe(true);
     expect(err.constructor.name).not.toBe('LLMError');
+  });
+});
+
+describe('subscription CLIs installed by npm on Windows', () => {
+  it('runs the script behind an npm .cmd shim with node, and prefers a real .exe', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-npm-'));
+    fs.mkdirSync(path.join(dir, 'node_modules', '@google', 'gemini-cli', 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'node_modules', '@google', 'gemini-cli', 'dist', 'index.js'), '');
+    fs.writeFileSync(path.join(dir, 'gemini.cmd'), '@ECHO off\r\nSETLOCAL\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@google\\gemini-cli\\dist\\index.js" %*\r\n');
+    const env = { PATH: dir };
+    expect(winCommand('gemini', env)).toEqual({ cmd: 'node', pre: [path.join(dir, 'node_modules', '@google', 'gemini-cli', 'dist', 'index.js')] });
+    fs.writeFileSync(path.join(dir, 'codex.exe'), '');
+    expect(winCommand('codex', env)).toEqual({ cmd: path.join(dir, 'codex.exe'), pre: [] });
+    expect(winCommand('opencode', env)).toBeUndefined();
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

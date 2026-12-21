@@ -6,32 +6,46 @@ const FRAME = 1024;           // 64 ms per check
 const MIN_SPEECH = 0.012;     // RMS floor for "talking", however quiet the room
 const OVER_NOISE = 3;         // ...and this many times the room's own noise level
 const SPOKE_MS = 250;         // this much talking before a pause can end it (a cough isn't a question)
-const SILENCE_MS = 1000;      // this long quiet after you've spoken -> done
+// When you've finished: a short pause asks a small
+// turn model (server/turn.ts) whether you sound finished. Yes: he answers after that pause. No ("open my notes and…"):
+// he keeps listening for up to WAIT_MS, so a breath in the middle of a request doesn't cut it in half.
+export const PAUSE_MS = 200;  // the pause that asks
+const DONE_MS = 300;          // finished, by the model: this much quiet and it's over
+const WAIT_MS = 3000;         // not finished, by the model: wait this long for the rest
+const SILENCE_MS = 1500;      // no model (still loading, or it failed): this much quiet
 const CALIBRATE_MS = 200;     // the room's own noise, measured right after the mic opens
 const NOTHING_MS = 6000;      // never started talking -> give up
-const MAX_MS = 60_000;
+const MAX_MS = 30_000;         // hands-free: Whisper's own window (longer was 40 transcriptions of noise)
+const HELD_MS = 60_000;        // holding the key: as long as you hold it (sent to Whisper in 30 s pieces)
+
+/** The turn model's verdict on the pause you're in: finished, not yet, or no answer (yet). */
+export type Verdict = 'complete' | 'incomplete' | undefined;
 
 /**
  * End-of-speech detection that adapts to the room: measures the background level for the first moment,
  * keeps tracking it while you're quiet, and counts as speech only what stands well above it.
- * Feed one RMS per frame.
+ * Feed one RMS per frame, and the turn model's verdict on the current pause once it has one.
+ * `pause`: true on the one frame a pause reaches PAUSE_MS (time to ask the model).
  */
 export function endpointer(frameMs: number) {
   let noise = 0, talked = 0, quiet = 0, total = 0;
-  return (rms: number) => {
+  return (rms: number, verdict?: Verdict) => {
     total += frameMs;
     if (total <= CALIBRATE_MS) {                       // nobody talks within 200 ms of pressing the key
       noise = Math.max(noise, rms);
-      return { spoke: false, done: false };
+      return { spoke: false, speech: false, pause: false, done: false };
     }
     const speech = rms > Math.max(MIN_SPEECH, noise * OVER_NOISE);
+    const was = quiet;
     if (speech) { talked += frameMs; quiet = 0; }
     else {
       quiet += frameMs;
       noise += (rms - noise) * (rms < noise ? 0.3 : 0.05);   // settles fast when it gets quieter, slowly when louder
     }
     const spoke = talked >= SPOKE_MS;
-    return { spoke, done: (spoke && quiet >= SILENCE_MS) || (!spoke && total >= NOTHING_MS) || total >= MAX_MS };
+    const pause = spoke && was < PAUSE_MS && quiet >= PAUSE_MS;
+    const enough = verdict === 'complete' ? DONE_MS : verdict === 'incomplete' ? WAIT_MS : SILENCE_MS;
+    return { spoke, speech, pause, done: (spoke && quiet >= enough) || (!spoke && total >= NOTHING_MS) || total >= MAX_MS };
   };
 }
 
@@ -51,41 +65,70 @@ export function encodeWav(samples: Float32Array, rate = RATE): ArrayBuffer {
  * A recording in progress: ends by itself when you pause, or when you call stop(). Resolves null if you
  * said nothing. `onLevel` gets 0..1 per frame, for showing that he hears you. `held`: pauses don't end it,
  * only stop() (or the 60 s cap) does: hold-Fn dictation, where you stop by letting go.
+ * `quiet`: other apps' sound is turned down while it records (Windows; see quiet() in server/hands.ts), from the
+ * start, or with `onSpeech` only once you start talking (hands-free listens all the time: music stays up until then).
  */
-export function record(onLevel?: (level: number) => void, held = false) {
+export function record(onLevel?: (level: number) => void, held = false, quiet?: { who: string; onSpeech?: boolean }) {
   let stop = () => {};
+  let ducked = false;
+  const duck = (on: boolean) => {
+    if (!quiet || ducked === on) return;
+    ducked = on;
+    fetch('/quiet', { method: 'POST', body: JSON.stringify({ who: quiet.who, on }) }).catch(() => {});
+  };
+  if (quiet && !quiet.onSpeech) duck(true);   // before the mic opens: the room's noise is measured without the music
+  // This turn's id: the server writes down what you said at each pause, and /listen?id= picks that up when it ends.
+  const id = crypto.randomUUID();
   const done = (async (): Promise<Blob | null> => {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
-    const ctx = new AudioContext({ sampleRate: RATE });
-    const src = ctx.createMediaStreamSource(stream);
-    // ponytail: ScriptProcessor is deprecated but tiny; move to an AudioWorklet if Chromium drops it
-    const proc = ctx.createScriptProcessor(FRAME, 1, 1), mute = ctx.createGain();
-    mute.gain.value = 0;
-    src.connect(proc).connect(mute).connect(ctx.destination);
-    const chunks: Float32Array[] = [];
-    const end = endpointer((FRAME / RATE) * 1000);
-    let spoke = false;
-    await new Promise<void>((resolve) => {
-      stop = resolve;
-      proc.onaudioprocess = (e) => {
-        const data = new Float32Array(e.inputBuffer.getChannelData(0));
-        chunks.push(data);
-        const rms = Math.sqrt(data.reduce((a, s) => a + s * s, 0) / data.length);
-        onLevel?.(Math.min(1, rms * 10));
-        const r = end(rms);
-        spoke = r.spoke;
-        if (r.done && (!held || chunks.length * FRAME >= (MAX_MS / 1000) * RATE)) resolve();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      const ctx = new AudioContext({ sampleRate: RATE });
+      const src = ctx.createMediaStreamSource(stream);
+      // ponytail: ScriptProcessor is deprecated but tiny; move to an AudioWorklet if Chromium drops it
+      const proc = ctx.createScriptProcessor(FRAME, 1, 1), mute = ctx.createGain();
+      mute.gain.value = 0;
+      src.connect(proc).connect(mute).connect(ctx.destination);
+      const chunks: Float32Array[] = [];
+      const end = endpointer((FRAME / RATE) * 1000);
+      let spoke = false, verdict: Verdict, asked = 0, judged = 0;   // judged: how many chunks the verdict heard
+      const join = (n: number) => {
+        const all = new Float32Array(n * FRAME);
+        for (let i = 0; i < n; i++) all.set(chunks[i], i * FRAME);
+        return all;
       };
-    });
-    proc.onaudioprocess = null;
-    stream.getTracks().forEach((t) => t.stop());
-    await ctx.close();
-    if (!spoke) return null;
-    const all = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
-    chunks.reduce((at, c) => (all.set(c, at), at + c.length), 0);
-    return new Blob([encodeWav(all)], { type: 'audio/wav' });
+      await new Promise<void>((resolve) => {
+        stop = resolve;
+        proc.onaudioprocess = (e) => {
+          const data = new Float32Array(e.inputBuffer.getChannelData(0));
+          chunks.push(data);
+          const rms = Math.sqrt(data.reduce((a, s) => a + s * s, 0) / data.length);
+          onLevel?.(Math.min(1, rms * 10));
+          const r = end(rms, verdict);
+          spoke = r.spoke;
+          if (spoke) duck(true);
+          if (r.speech) verdict = undefined;   // talking again: that pause's verdict is stale
+          if (r.pause && !held) {               // a short pause: does that sound finished?
+            const n = chunks.length, ask = ++asked;
+            fetch(`/turn?id=${id}`, { method: 'POST', body: encodeWav(join(n)) })
+              .then((res) => res.json() as Promise<{ complete: number | null }>)
+              .then(({ complete }) => {
+                if (ask !== asked || complete === null) return;   // a newer pause asked since, or no model
+                verdict = complete > 0.5 ? 'complete' : 'incomplete';
+                judged = n;
+              }, () => {});
+          }
+          if (r.done && (!held || chunks.length * FRAME >= (HELD_MS / 1000) * RATE)) resolve();
+        };
+      });
+      proc.onaudioprocess = null;
+      stream.getTracks().forEach((t) => t.stop());
+      await ctx.close();
+      if (!spoke) return null;
+      // Ended on the model's "finished": exactly the audio it heard, which the server is already writing down.
+      return new Blob([encodeWav(join(verdict === 'complete' && judged ? judged : chunks.length))], { type: 'audio/wav' });
+    } finally { duck(false); }
   })();
-  return { done, stop: () => stop() };
+  return { done, stop: () => stop(), id };
 }
 
 /**
