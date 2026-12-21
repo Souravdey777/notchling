@@ -1,0 +1,22 @@
+# Bob the Notchling
+
+> Bob the Notchling is a free, open-source (MIT) helper that lives in the notch of a Mac. He watches AI coding sessions (Claude Code, Codex, Cursor, OpenCode, Copilot CLI), does tasks on the Mac while you watch, talks, and types what you say wherever the cursor is. He runs on Apple silicon Macs and uses the model you pick: Claude, Gemini, or a local one in Ollama or LM Studio.
+
+Key facts:
+
+- Price: free. You pay only for the model you choose; a local model costs nothing.
+- Platform: macOS on Apple silicon (M1 and later). Works on Macs without a notch too.
+- Privacy: speech is transcribed on the Mac and the audio deleted. With a local model nothing leaves the Mac.
+- Safety: before sending, posting, deleting, paying, accepting terms or changing settings he asks first; that check runs in code. He never types passwords, card numbers or one-time codes.
+- Install: download the .dmg from GitHub releases, or with Homebrew: `brew tap souravdey777/tap && brew trust souravdey777/tap && brew install --cask bob-the-notchling`.
+- Made by Sourav Dey (https://souravdey.space).
+
+## Pages
+
+- [Home](https://notchling.souravdey.space/): what Bob does, a comparison with Skydive and Freefall, what works and what doesn't, download, and common questions
+- [Docs](https://notchling.souravdey.space/docs/): install, set-up, permissions, models, coding sessions, talking and dictation, hands, instant commands, privacy, troubleshooting
+- [Changelog](https://notchling.souravdey.space/docs/changelog/): what changed in each version, with a download for every release
+
+## Source
+
+- [GitHub repository](https://github.com/Souravdey777/notchling): code, issues and releases
