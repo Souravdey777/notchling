@@ -120,6 +120,19 @@
   tbody th { font-weight: 500; color: var(--mute); width: 24%; }
   td { width: 38%; }
   #compare td { width: 25.3%; }
+  /* Phones: no sideways scroll. Each row becomes a block, each answer labelled with whose it is. */
+  @media (max-width: 720px) {
+    #compare table { min-width: 0; font-size: 15px; }
+    #compare thead { display: none; }
+    #compare tbody tr { display: block; padding: 20px; border-top: 1px solid var(--line); }
+    #compare tbody tr:first-child { border-top: 0; }
+    #compare tbody th { display: block; width: auto; padding: 0 0 4px; border: 0; font-size: 17px; font-weight: 600; color: var(--ink); }
+    #compare td { display: grid; grid-template-columns: 68px 1fr; gap: 12px; width: auto; padding: 8px 0 0; border: 0; }
+    #compare td::before { font-size: 13px; font-weight: 600; line-height: 22px; color: var(--mute); }
+    #compare td:nth-child(2)::before { content: "Bob"; color: var(--blue); }
+    #compare td:nth-child(3)::before { content: "Skydive"; }
+    #compare td:nth-child(4)::before { content: "Freefall"; }
+  }
   .note { font-size: 13px; color: var(--mute); margin: 20px 4px 0; line-height: 1.5; }
 
   .download { text-align: center; }
