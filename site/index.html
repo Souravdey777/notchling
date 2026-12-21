@@ -119,6 +119,7 @@
   thead th:nth-child(2) { color: var(--blue); }
   tbody th { font-weight: 500; color: var(--mute); width: 24%; }
   td { width: 38%; }
+  #compare td { width: 25.3%; }
   .note { font-size: 13px; color: var(--mute); margin: 20px 4px 0; line-height: 1.5; }
 
   .download { text-align: center; }
@@ -252,7 +253,7 @@
 
 <nav><div class="in">
   <a class="brand" href="#"><img src="media/icon.webp" alt="">Bob the Notchling</a>
-  <span class="links"><a href="#features">Features</a><a href="#how">How it works</a><a href="#faq">FAQ</a><a class="keep" href="/docs/">Docs</a><a href="https://github.com/Souravdey777/notchling">GitHub</a></span>
+  <span class="links"><a href="#features">Features</a><a href="#how">How it works</a><a href="#compare">Compare</a><a href="#faq">FAQ</a><a class="keep" href="/docs/">Docs</a><a href="https://github.com/Souravdey777/notchling">GitHub</a></span>
   <a class="cta dmg" href="#download">Download</a>
 </div></nav>
 
@@ -360,7 +361,33 @@
   </div>
 </section>
 
-<section id="support" class="gray">
+<section id="compare" class="gray">
+  <div class="wrap">
+    <h2 class="reveal">Bob, Skydive and Freefall.</h2>
+    <p class="sub reveal">Three ways to have your Mac do things when you ask. Here's how they differ, and where the other two are ahead.</p>
+    <div class="table-wrap reveal">
+      <table>
+        <thead><tr><th></th><th>Bob the Notchling</th><th>Skydive</th><th>Freefall</th></tr></thead>
+        <tbody>
+          <tr><th>What it is</th><td>A helper in your notch that watches your coding sessions, does tasks, talks and dictates</td><td>A mode in the ChatGPT Mac app that watches your screen and acts</td><td>A menu-bar voice and screen agent</td></tr>
+          <tr><th>Cost</th><td>Free and open source (MIT). You pay for the model you pick, or nothing with a local one</td><td>ChatGPT Pro or Business Premium, from $100 a month</td><td>Free and open source (MIT). You pay for the model you pick, or nothing with a local one</td></tr>
+          <tr><th>Models</th><td>Claude, Gemini, or a local model in Ollama or LM Studio</td><td>OpenAI's only</td><td>OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, or a local model</td></tr>
+          <tr><th>Runs on</th><td>Macs with Apple silicon</td><td>macOS. Windows is planned</td><td>macOS 14+ on Apple silicon. Windows and Linux in preview</td></tr>
+          <tr><th>How it sees</th><td>The buttons, fields and labels of the app it's working in, plus at most one screenshot per step</td><td>A live video of your whole desktop, with continuous audio</td><td>Screen images after each change, plus the app's buttons and labels</td></tr>
+          <tr><th>How it acts</th><td>Presses buttons directly without moving your pointer. Clicks by position only when it has to</td><td>Moves the cursor and types while you watch, and yields when you move the mouse</td><td>In the background by default, so you keep the pointer. Also a preview mode and one that guides you</td></tr>
+          <tr><th>Asks before</th><td>Sending, deleting, paying, accepting, installing. Checked in code before every action</td><td>Things like sending a message or permanently deleting files</td><td>Sending, deleting, paying, entering credentials</td></tr>
+          <tr><th>Your voice</th><td>Transcribed on your Mac</td><td>Streamed to OpenAI</td><td>Transcribed on your Mac, or sent to a live voice model</td></tr>
+          <tr><th>What leaves your Mac</th><td>That list of buttons and at most one screenshot per step, to the model you picked. Nothing with a local model</td><td>Screen video and microphone audio, to OpenAI, which says it doesn't keep them</td><td>Screen images and the app's text, to the model you picked. Nothing with a fully local setup</td></tr>
+          <tr><th>Coding sessions</th><td>Shows Claude Code, Codex, Cursor, OpenCode and Copilot CLI sessions on the island</td><td>None mentioned at launch</td><td>Coding agents can drive it through an MCP server</td></tr>
+          <tr><th>Where it's ahead</th><td>Keeping an eye on your coding sessions unasked, dictating anywhere, and the reminders around your day</td><td>Speed. OpenAI reports about 2 minutes per benchmark task, down from 11 with its earlier computer-use feature</td><td>Choice: more providers, a preview before it acts, and early Windows and Linux builds</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note reveal">Skydive is OpenAI's; <a href="https://github.com/walidboulanouar/freefall">Freefall</a> is an independent open-source project. Their columns come from what was published when they launched in December 2026, not from side-by-side testing, and both are changing quickly.</p>
+  </div>
+</section>
+
+<section id="support">
   <div class="wrap">
     <h2 class="reveal">What works, and what doesn't.</h2>
     <p class="sub reveal">An honest list, so you know before you download.</p>
