@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Changelog · Bob the Notchling</title>
+<meta name="description" content="What changed in each version of Bob the Notchling, newest first, with a download for every release.">
+<link rel="canonical" href="https://notchling.souravdey.space/docs/changelog/">
+<link rel="icon" href="/media/icon.webp">
+<meta property="og:title" content="Bob the Notchling · Changelog">
+<meta property="og:description" content="What changed in each version of Bob, the helper in your Mac's notch.">
+<meta property="og:image" content="https://notchling.souravdey.space/media/og.jpg">
+<meta property="og:url" content="https://notchling.souravdey.space/docs/changelog/">
+<meta name="twitter:card" content="summary_large_image">
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-BJ96LSKFFB"></script>
+<script>window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-BJ96LSKFFB');</script>
+<style>
+  :root { --ink: #1d1d1f; --mute: #6e6e73; --line: #e5e5ea; --soft: #f5f5f7; --blue: #0071e3; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+  body { margin: 0; color: var(--ink); background: #fff; font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: var(--blue); text-decoration: none; } a:hover { text-decoration: underline; }
+  nav { position: sticky; top: 0; z-index: 10; background: rgba(255,255,255,.8); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid rgba(0,0,0,.06); transition: box-shadow .3s; }
+  nav.scrolled { box-shadow: 0 1px 12px rgba(0,0,0,.06); }
+  /* Same nav on / and /docs/: keep the two copies in step. */
+  nav .in { max-width: 1180px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; gap: 28px; height: 52px; font-size: 14px; }
+  nav .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ink); margin-right: auto; }
+  nav .brand img { width: 24px; height: 24px; }
+  nav .links { display: flex; gap: 28px; }
+  nav .links a { color: var(--mute); transition: color .2s; }
+  nav .links a:hover { color: var(--ink); text-decoration: none; }
+  nav .links a[aria-current] { color: var(--ink); font-weight: 600; }
+  nav .cta { background: var(--blue); color: #fff; padding: 5px 14px; border-radius: 980px; }
+  nav .cta:hover { text-decoration: none; background: #0077ed; }
+  @media (max-width: 640px) { nav .in { gap: 18px; } nav .links a:not(.keep) { display: none; } }
+  .layout { max-width: 1180px; margin: 0 auto; padding: 0 24px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; }
+  aside { position: sticky; top: 76px; align-self: start; padding: 32px 0; font-size: 14px; max-height: calc(100vh - 76px); overflow: auto; }
+  aside b { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--mute); margin-bottom: 10px; }
+  aside a { display: block; color: var(--ink); padding: 5px 10px; border-radius: 8px; }
+  aside a:hover { background: var(--soft); text-decoration: none; } aside a.on { background: var(--soft); color: var(--blue); font-weight: 600; }
+  main { padding: 32px 0 96px; max-width: 760px; }
+  h1 { font-size: 44px; line-height: 1.1; letter-spacing: -.02em; margin: 8px 0 12px; }
+  .lede { font-size: 20px; color: var(--mute); margin: 0 0 24px; }
+  section { padding-top: 40px; border-top: 1px solid var(--line); margin-top: 40px; }
+  h2 { font-size: 30px; letter-spacing: -.015em; margin: 0 0 14px; } h3 { font-size: 19px; margin: 28px 0 8px; }
+  p, li { color: #3a3a3c; } ul, ol { padding-left: 22px; } li { margin: 6px 0; }
+  code { font: 14px/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--soft); padding: 2px 6px; border-radius: 6px; }
+  .k { display: inline-block; font: 600 13px/1 -apple-system, sans-serif; background: #fff; border: 1px solid #d2d2d7; border-bottom-width: 2px; border-radius: 6px; padding: 3px 7px; }
+  .cmd { display: flex; gap: 12px; align-items: center; background: #1d1d1f; border-radius: 12px; padding: 12px 12px 12px 16px; margin: 12px 0; }
+  .cmd code { flex: 1; min-width: 0; background: none; color: #f5f5f7; padding: 0; font-size: 13px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .copy { border: 0; border-radius: 8px; background: #3a3a3c; color: #fff; font: 500 13px -apple-system, sans-serif; padding: 6px 12px; cursor: pointer; }
+  figure { margin: 20px 0; } figure img { width: 100%; height: auto; display: block; border-radius: 14px; background: var(--soft); }
+  .cap { font-size: 14px; color: var(--mute); text-align: center; margin: 8px 0 0; }
+  figcaption { font-size: 14px; color: var(--mute); margin-top: 8px; text-align: center; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; margin: 12px 0; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; } th { color: var(--mute); font-weight: 600; }
+  .note { background: var(--soft); border-radius: 12px; padding: 14px 18px; font-size: 15px; margin: 14px 0; }
+  /* Drawn diagrams (not screenshots): drag to Applications, the Open Anyway path, the menu. */
+  .diagram { background: var(--soft); border-radius: 16px; padding: 28px; display: flex; align-items: center; justify-content: center; gap: 28px; flex-wrap: wrap; margin: 20px 0 6px; }
+  .diagram .item { text-align: center; font-size: 13px; color: var(--mute); } .diagram .item img, .diagram .item svg { width: 88px; height: 88px; display: block; margin: 0 auto 6px; }
+  .diagram .arrow { font-size: 34px; color: var(--blue); }
+  .path { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+  .path span { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font-size: 14px; } .path i { font-style: normal; color: var(--mute); }
+  .path span.btn { background: var(--blue); color: #fff; border-color: var(--blue); }
+  .menu { width: 320px; background: rgba(246,246,246,.97); border: 1px solid #d6d6d6; border-radius: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.16); padding: 5px; font: 13px/1 -apple-system, sans-serif; color: #1d1d1f; text-align: left; }
+  .menu div { padding: 4px 10px; border-radius: 5px; display: flex; justify-content: space-between; gap: 12px; line-height: 1.35; } .menu div small { color: #8a8a8e; }
+  .menu hr { border: 0; border-top: 1px solid #dcdcdc; margin: 5px 10px; } .menu .sub small { font-size: 11px; }
+  @media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); gap: 0; } aside { display: none; } h1 { font-size: 34px; } }
+  /* Changelog only. */
+  .ver { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+  .ver h2 { margin: 0; } .ver h2 a { color: var(--ink); } .ver h2 a:hover { text-decoration: none; color: var(--blue); }
+  .ver time, .ver .tag { color: var(--mute); font-size: 15px; }
+  .ver .dl { margin-left: auto; font-size: 14px; background: var(--soft); padding: 5px 14px; border-radius: 980px; }
+  .ver .dl:hover { text-decoration: none; background: #e8e8ed; }
+  section > p:first-of-type { font-size: 18px; color: var(--ink); }
+  aside small { color: var(--mute); font-weight: 400; margin-left: 4px; }
+</style>
+</head>
+<body>
+<nav><div class="in">
+  <a class="brand" href="/"><img src="/media/icon.webp" alt="">Bob the Notchling</a>
+  <span class="links"><a href="/#features">Features</a><a href="/#how">How it works</a><a href="/#faq">FAQ</a><a class="keep" href="/docs/" aria-current="page">Docs</a><a href="https://github.com/Souravdey777/notchling">GitHub</a></span>
+  <a class="cta" href="/#download">Download</a>
+</div></nav>
+
+<div class="layout">
+<aside>
+  <b>Changelog</b>
+  <a href="#unreleased">Unreleased</a>
+  <a href="#v0.0.4">0.0.4 <small>20 December 2026</small></a>
+  <a href="#v0.0.3">0.0.3 <small>18 December 2026</small></a>
+  <a href="#v0.0.2">0.0.2 <small>17 December 2026</small></a>
+  <a href="#v0.0.1">0.0.1 <small>16 December 2026</small></a>
+  <b style="margin-top:22px">More</b>
+  <a href="/docs/">Docs</a>
+  <a href="https://github.com/Souravdey777/notchling/releases">All releases on GitHub</a>
+</aside>
+
+<main>
+<h1>Changelog</h1>
+<p class="lede">What changed in each version of Bob, newest first. Every release is for Macs with Apple silicon. Not notarized yet: the first time, right-click the app in Applications and choose Open (<a href="/docs/#first-open">more</a>).</p>
+
+<section id="unreleased">
+  <div class="ver"><h2><a class="anchor" href="#unreleased">Unreleased</a></h2><span class="tag">On main, not in a release yet</span></div>
+  <h3>Added</h3>
+  <ul>
+    <li>Issue forms for bug reports and feature requests, and a pull request template (<a href="https://github.com/Souravdey777/notchling/pull/24">#24</a>).
+</li></ul>
+</section>
+<section id="v0.0.4">
+  <div class="ver"><h2><a class="anchor" href="#v0.0.4">0.0.4</a></h2><time datetime="2026-12-20">20 December 2026</time><a class="dl" href="https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-arm64.dmg" data-v="0.0.4">Download 0.0.4</a></div>
+  <p>Your API key now works without a restart, and keypad Enter asks before it sends.</p>
+  <h3>Fixed</h3>
+  <ul>
+    <li>An API key added with menu › Bob's brain › Add an API key… now works on your next message. You no longer have to quit and reopen Bob. This works for Claude and Gemini keys (<a href="https://github.com/Souravdey777/notchling/pull/37">#37</a>, reported in <a href="https://github.com/Souravdey777/notchling/issues/32">#32</a>).
+</li>
+    <li>New setups get a <code>~/.bob/.env</code> with the key lines ready to fill in, no longer commented out. Set up on 0.0.3 and your file says <code># ANTHROPIC_API_KEY=sk-…</code>? Delete the <code>#</code> at the start of that line (<a href="https://github.com/Souravdey777/notchling/pull/37">#37</a>).
+</li>
+    <li>When Bob is using your Mac, a keypad Enter that would send a message now gets the same "is this consequential?" check as Return. Before, it could skip that check (<a href="https://github.com/Souravdey777/notchling/pull/38">#38</a>).
+</li></ul>
+  <h3>Added</h3>
+  <ul>
+    <li>On the website: a <a href="/docs/">docs page</a> with pictures, and a Homebrew install line (<a href="https://github.com/Souravdey777/notchling/pull/28">#28</a>).
+</li></ul>
+  <p>Thanks to <a href="https://github.com/CoachSteff">@CoachSteff</a>, who wrote both fixes with tests, and to <a href="https://github.com/ruputpalpaul">@ruputpalpaul</a>, who reported the API key bug.</p>
+</section>
+<section id="v0.0.3">
+  <div class="ver"><h2><a class="anchor" href="#v0.0.3">0.0.3</a></h2><time datetime="2026-12-18">18 December 2026</time><a class="dl" href="https://github.com/Souravdey777/notchling/releases/download/v0.0.3/Bob-the-Notchling-0.0.3-arm64.dmg" data-v="0.0.3">Download 0.0.3</a></div>
+  <p>Bob watches more AI coding agents, gets a calmer notch, and runs many commands instantly with no model. He also tells you about new versions himself.</p>
+  <h3>Added</h3>
+  <ul>
+    <li>Codex, Cursor, OpenCode and Copilot CLI sessions show as tiles too, with no setup. Bob finds their processes, so no hooks are needed (<a href="https://github.com/Souravdey777/notchling/pull/14">#14</a>).
+</li>
+    <li>The song playing gets its own tile: ▶ Playing in pink or ❚❚ Paused in grey. Click it to play or pause (<a href="https://github.com/Souravdey777/notchling/pull/15">#15</a>).
+</li>
+    <li>Camera check: about 2 minutes before a meeting, Bob shows your camera for 15 seconds (<a href="https://github.com/Souravdey777/notchling/pull/14">#14</a>).
+</li>
+    <li>Instant commands with no model: lock, dark mode, empty the trash, eject, desktop icons, music controls, and ports ("kill port 3000") (<a href="https://github.com/Souravdey777/notchling/pull/14">#14</a>).
+</li>
+    <li>Open any installed app by whatever name you call it: "chrome" opens Google Chrome, and "spotfy" still finds Spotify (<a href="https://github.com/Souravdey777/notchling/pull/13">#13</a>).
+</li>
+    <li>"Copy the text on screen" and "read the QR code", done on your Mac by Apple's Vision (<a href="https://github.com/Souravdey777/notchling/pull/14">#14</a>).
+</li>
+    <li>Keeps your Mac awake while an AI session is working, and a system-wide mic mute on ⌥⇧M (<a href="https://github.com/Souravdey777/notchling/pull/14">#14</a>).
+</li>
+    <li>Update notices: a bubble once per version, an update tile with the release's headline, and a one-click DMG download.
+</li></ul>
+  <h3>Changed</h3>
+  <ul>
+    <li>Eight clear states. Bob listens when you send a prompt, keeps working through a single failed tool, and shows Stopped when a turn ends in an error (<a href="https://github.com/Souravdey777/notchling/pull/18">#18</a>).
+</li>
+    <li>Tiles fold away 5 s after you use the notch. They stay while the pointer is on one, and each has a × to dismiss it.
+</li>
+    <li>The right side of the notch keeps what lasts: dictation with a running time while you hold fn, a meeting starting now or soon, the focus timer, or the song playing. Messages take that spot for 4 s, and long text scrolls.
+</li>
+    <li>A clearer hint under the island: "Click to talk", with real keycaps.
+</li>
+    <li>A new menu bar menu: plain labels, one tick for AI coding sessions, and live rows for the song, focus and permissions. Demo mode is gone (<a href="https://github.com/Souravdey777/notchling/pull/14">#14</a>, <a href="https://github.com/Souravdey777/notchling/pull/19">#19</a>).
+</li>
+    <li>Subagents no longer add copies of Bob beside the island. He stays alone in the notch (<a href="https://github.com/Souravdey777/notchling/pull/17">#17</a>).
+</li>
+    <li>His own finished task leaves after 10 minutes.
+</li>
+    <li>Releases and downloads now live in <a href="https://github.com/Souravdey777/notchling/releases">Souravdey777/notchling</a>.
+</li></ul>
+  <h3>Fixed</h3>
+  <ul>
+    <li>A PR's "ready" tile clears itself once <code>gh pr merge</code> runs in any session (<a href="https://github.com/Souravdey777/notchling/pull/21">#21</a>).
+</li>
+    <li>Tiles no longer blink under the pointer, and clicks beside a tile reach the app underneath.
+</li>
+    <li>A spoken "pause" pauses and "play" plays, instead of toggling.
+</li></ul>
+</section>
+<section id="v0.0.2">
+  <div class="ver"><h2><a class="anchor" href="#v0.0.2">0.0.2</a></h2><time datetime="2026-12-17">17 December 2026</time><a class="dl" href="https://github.com/Souravdey777/notchling/releases/download/v0.0.2/Bob-the-Notchling-0.0.2-arm64.dmg" data-v="0.0.2">Download 0.0.2</a></div>
+  <p>A smaller download: 209 MB, down from 347 MB. The app is the same, with Bob's voice still built in.</p>
+  <h3>Changed</h3>
+  <ul>
+    <li>Dev tools and files that only the website and docs use are no longer bundled, and the disk image uses stronger compression (<a href="https://github.com/Souravdey777/notchling/pull/10">#10</a>).
+</li></ul>
+  <h3>Added</h3>
+  <ul>
+    <li>Install with Homebrew: <code>brew tap souravdey777/tap &amp;&amp; brew trust souravdey777/tap &amp;&amp; brew install --cask bob-the-notchling</code> (<a href="https://github.com/Souravdey777/notchling/pull/10">#10</a>).
+</li></ul>
+  <h3>Fixed</h3>
+  <ul>
+    <li>Safer hands, from a security review (<a href="https://github.com/Souravdey777/notchling/pull/1">#1</a>):
+<ul>
+<li>Bob always asks before he presses or types in a window that is not in front.
+</li>
+<li>The model's own notes no longer reach the "is this consequential?" check.
+</li>
+<li>Bob reads on-screen elements only from the app he is working in. He skips password fields, password managers and Keychain Access.
+</ul></li></ul>
+</section>
+<section id="v0.0.1">
+  <div class="ver"><h2><a class="anchor" href="#v0.0.1">0.0.1</a></h2><time datetime="2026-12-16">16 December 2026</time><a class="dl" href="https://github.com/Souravdey777/notchling/releases/download/v0.0.1/Bob-the-Notchling-0.0.1-arm64.dmg" data-v="0.0.1">Download 0.0.1</a></div>
+  <p>First release, for Macs with Apple silicon.</p>
+  <h3>Added</h3>
+  <ul>
+    <li>Your Claude Code sessions at a glance: Bob reacts as each session reads, edits, runs and finishes, and hovering the island shows one tile per session.
+</li>
+    <li>Hands: ask Bob to do something on your Mac and he does it while you watch, asking Allow / Cancel before anything consequential.
+</li>
+    <li>Talk and dictate: ⇧⌘Space to talk to him hands-free, or hold fn anywhere to dictate into the app in front.
+</li>
+    <li>A one-click setup checklist for the permissions his hands need.
+</li></ul>
+</section>
+</main>
+</div>
+
+<script>
+  const nav = document.querySelector('nav');
+  addEventListener('scroll', () => nav.classList.toggle('scrolled', scrollY > 8), { passive: true });
+  const track = (name, params) => { if (window.gtag) gtag('event', name, params); };
+  document.querySelectorAll('.dl').forEach(a => a.addEventListener('click', () => track('changelog_download', { version: a.dataset.v })));
+  // Highlight the version you're reading in the side list.
+  const links = new Map([...document.querySelectorAll('aside a')].map(a => [a.hash.slice(1), a]));
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { links.forEach(a => a.classList.remove('on')); links.get(e.target.id)?.classList.add('on'); } }),
+    { rootMargin: '-40% 0px -55% 0px' });
+  document.querySelectorAll('main section').forEach(s => io.observe(s));
+</script>
+</body>
+</html>
