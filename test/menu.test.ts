@@ -18,6 +18,9 @@ describe('menu', () => {
   it('shows the update and the song only when there is one', () => {
     expect(find(menuItems(base, a), 'Update')).toBeUndefined();
     expect(find(menuItems({ ...base, update: { version: '0.0.4', headline: 'x' } }, a), 'Update to v0.0.4')?.sublabel).toBe('x');
+    expect(find(menuItems(base, a), "What's new")).toBeUndefined();
+    expect(find(menuItems({ ...base, whatsNew: true }, a), "What's new in v0.0.3")).toBeDefined();
+    expect(find(menuItems({ ...base, whatsNew: true, update: { version: '0.0.4' } }, a), "What's new")).toBeUndefined();
     expect(find(menuItems({ ...base, track: { name: 'Song', artist: 'Band', playing: false } }, a), 'Song · Band')?.submenu?.[0].label).toBe('Play');
   });
   it('merges every agent into one tick and names the brain', () => {

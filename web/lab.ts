@@ -186,7 +186,7 @@ export function lab(m: Bob) {
   // The tour: the notch's features one after another, hands off. [row, how long it gets (ms)].
   const TOUR: [string, number][] = [['Three at once', 3500], ['Tests fail', 5000], ['Opens a pull request', 4000], ['Does a task', 8000],
     ['He answers', 4000], ['A song plays', 2500], ['In 3 minutes', 3500], ['Focus on', 3000], ['Water break', 2500],
-    ['An update is out', 2500], ['Dance!', 8500]];
+    ['An update is ready', 2500], ['Dance!', 8500]];
   let tourTimers: number[] = [];
   const tourButton = button('Take the tour', () => (tourTimers.length ? stopTour() : startTour()));
   const stopTour = () => { tourTimers.forEach(clearTimeout); tourTimers = []; tourButton.textContent = 'Take the tour'; tourButton.classList.remove('on'); };
@@ -276,7 +276,10 @@ export function lab(m: Bob) {
   ]);
 
   feature('Bob himself', [
-    ['An update is out', 'a tile that downloads it', once(tile('update'))],
+    ['An update is ready', 'downloaded and checked; the tile restarts into it', once(tile('update'))],
+    ["Update didn't finish", 'a failed check, mount or copy; the old Bob keeps running', once(amb({ bubble: "Update didn't finish, try again" }))],
+    ["What's new", 'the first launch of a new version', once(amb({ bubble: 'new me · Your API key now works without a restart' }))],
+    ['Permission lost', 'after an update, if macOS forgot one', once(amb({ bubble: 'the update lost Accessibility · allow it again' }))],
     ['Dance!', 'tray › Make Bob dance', () => hooks([[0, 'dance']])],
   ]);
 

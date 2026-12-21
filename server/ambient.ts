@@ -120,7 +120,7 @@ export function startAmbient(send: (ev: BuddyEvent) => void) {
   const reminded = new Set<string>(), checked = new Set<string>();
   const session = 'ambient';
   // While focusing, only meetings get through: everything else is held and counted on the focus tile.
-  let held: string[] = [], focusEnds = 0;
+  let held: string[] = [], focusEnds = 0, meetingAt = 0;
   const focusCard = () => send({ card: { id: 'focus', kind: 'focus', title: s.focus ? 'Focus' : 'Held back', at: s.focus ? focusEnds : undefined, held } });
   const say = (bubble: string, urgent = false, icon?: BuddyEvent['icon']) => {
     if (s.focus && !urgent) { held.push(bubble); focusCard(); return; }
@@ -161,6 +161,7 @@ export function startAmbient(send: (ev: BuddyEvent) => void) {
         if (!checked.has(key) && e.start - Date.now() <= CAMERA_CHECK) { checked.add(key); send({ mirror: true, bubble: 'camera check', session }); }
         if (reminded.has(key)) continue;
         reminded.add(key);
+        meetingAt = Math.max(meetingAt, e.start);
         send({ card: { id: `meeting:${key}`, kind: 'meeting', title: e.title || 'Meeting', at: e.start, url: callLink(e.url, e.location, e.notes) } });
         say(`${short(e.title || 'meeting', 20)} in ${Math.max(1, Math.round((e.start - Date.now()) / MIN))}`, true, 'clock');
       }
@@ -197,7 +198,8 @@ export function startAmbient(send: (ev: BuddyEvent) => void) {
     if (!prefs.health) Object.assign(s, { lowBattery: false, hot: false });
   }
   /** The tray's live rows: the song and the focus timer. */
-  const now = () => ({ track: prefs.music ? track : null, focus: s.focus, focusEnds: s.focus ? focusEnds : 0 });
+  // ponytail: a meeting counts from its reminder until 45 min after it starts (the calendar query has no end); read the event's end if that's too rough.
+  const now = () => ({ track: prefs.music ? track : null, focus: s.focus, focusEnds: s.focus ? focusEnds : 0, meeting: Date.now() < meetingAt + 45 * MIN });
   async function music(cmd: MusicCmd) {
     await control(track, cmd);
     await new Promise((r) => setTimeout(r, 400));   // let the player settle, then read it back
