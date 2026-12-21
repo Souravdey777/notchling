@@ -165,15 +165,16 @@ static class Hands {
     } finally { foreach (var m in mods.Reverse()) Input(Key(m, false, 0)); }
   }
 
+  // One character at a time, with a breath between, like hands.swift's small chunks (a Windows key event carries one
+  // character, a Mac one up to 16): Windows 11's Notepad and other WinUI text boxes drop and repeat characters that
+  // arrive in a burst ("the kettle" came out as "the sssssss"). The clipboard is never touched.
   static void TypeText(string text) {
-    var list = new List<Native.INPUT>();
     foreach (var raw in text.Replace("\r\n", "\n")) {
-      if (raw == '\n') { list.Add(Key(0x0D, true, 0)); list.Add(Key(0x0D, false, 0)); }
-      else if (raw == '\t') { list.Add(Key(0x09, true, 0)); list.Add(Key(0x09, false, 0)); }
-      else { list.Add(Unicode(raw, true)); list.Add(Unicode(raw, false)); }
-      if (list.Count >= 40) { Input(list.ToArray()); list.Clear(); Thread.Sleep(5); }
+      if (raw == '\n') Input(Key(0x0D, true, 0), Key(0x0D, false, 0));
+      else if (raw == '\t') Input(Key(0x09, true, 0), Key(0x09, false, 0));
+      else Input(Unicode(raw, true), Unicode(raw, false));
+      Thread.Sleep(raw == '\n' ? 30 : 12);
     }
-    Input(list.ToArray());
   }
 
   // xdotool-style names, as Claude's computer-use tools send them ("ctrl+shift+Tab", "Return", "super+r").

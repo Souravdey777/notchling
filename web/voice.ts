@@ -27,13 +27,16 @@ export type Verdict = 'complete' | 'incomplete' | undefined;
  * Feed one RMS per frame, and the turn model's verdict on the current pause once it has one.
  * `pause`: true on the one frame a pause reaches PAUSE_MS (time to ask the model).
  */
-export function endpointer(frameMs: number) {
+export function endpointer(frameMs: number, known?: number) {
   let noise = 0, talked = 0, quiet = 0, total = 0;
   return (rms: number, verdict?: Verdict) => {
     total += frameMs;
     if (total <= CALIBRATE_MS) {                       // nobody talks within 200 ms of pressing the key
       noise = Math.max(noise, rms);
-      return { spoke: false, speech: false, pause: false, done: false };
+      // Listening again right away (hands-free): you may already be talking, and your voice isn't the room's noise.
+      // When those first 200 ms already sound like speech against the level the last recording settled on, keep that.
+      if (known !== undefined && total + frameMs > CALIBRATE_MS && noise > Math.max(MIN_SPEECH, known * OVER_NOISE)) noise = known;
+      return { spoke: false, speech: false, pause: false, done: false, noise };
     }
     const speech = rms > Math.max(MIN_SPEECH, noise * OVER_NOISE);
     const was = quiet;
@@ -45,7 +48,7 @@ export function endpointer(frameMs: number) {
     const spoke = talked >= SPOKE_MS;
     const pause = spoke && was < PAUSE_MS && quiet >= PAUSE_MS;
     const enough = verdict === 'complete' ? DONE_MS : verdict === 'incomplete' ? WAIT_MS : SILENCE_MS;
-    return { spoke, speech, pause, done: (spoke && quiet >= enough) || (!spoke && total >= NOTHING_MS) || total >= MAX_MS };
+    return { spoke, speech, pause, done: (spoke && quiet >= enough) || (!spoke && total >= NOTHING_MS) || total >= MAX_MS, noise };
   };
 }
 
@@ -60,6 +63,9 @@ export function encodeWav(samples: Float32Array, rate = RATE): ArrayBuffer {
   samples.forEach((s, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 0x7fff, true));
   return buf;
 }
+
+/** The room's background level as the last recording left it: the next one starts from it (endpointer's `known`). */
+let roomNoise: number | undefined;
 
 /**
  * A recording in progress: ends by itself when you pause, or when you call stop(). Resolves null if you
@@ -89,7 +95,8 @@ export function record(onLevel?: (level: number) => void, held = false, quiet?: 
       mute.gain.value = 0;
       src.connect(proc).connect(mute).connect(ctx.destination);
       const chunks: Float32Array[] = [];
-      const end = endpointer((FRAME / RATE) * 1000);
+      const end = endpointer((FRAME / RATE) * 1000, roomNoise);
+      let noise: number | undefined;
       let spoke = false, verdict: Verdict, asked = 0, judged = 0;   // judged: how many chunks the verdict heard
       const join = (n: number) => {
         const all = new Float32Array(n * FRAME);
@@ -104,6 +111,7 @@ export function record(onLevel?: (level: number) => void, held = false, quiet?: 
           const rms = Math.sqrt(data.reduce((a, s) => a + s * s, 0) / data.length);
           onLevel?.(Math.min(1, rms * 10));
           const r = end(rms, verdict);
+          noise = r.noise;
           spoke = r.spoke;
           if (spoke) duck(true);
           if (r.speech) verdict = undefined;   // talking again: that pause's verdict is stale
@@ -123,6 +131,7 @@ export function record(onLevel?: (level: number) => void, held = false, quiet?: 
       proc.onaudioprocess = null;
       stream.getTracks().forEach((t) => t.stop());
       await ctx.close();
+      if (noise !== undefined) roomNoise = noise;
       if (!spoke) return null;
       // Ended on the model's "finished": exactly the audio it heard, which the server is already writing down.
       return new Blob([encodeWav(join(verdict === 'complete' && judged ? judged : chunks.length))], { type: 'audio/wav' });

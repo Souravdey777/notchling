@@ -320,9 +320,11 @@ if (desktop) {
     const inside = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     // The tiles row is 440px wide even with one tile: only the tiles themselves catch the pointer.
     // His hands at work (Windows): only Stop catches the pointer, so a click he aims at what's under the island
-    // (which his screenshots now show) gets there instead of landing on Bob.
+    // (which his screenshots now show) gets there instead of landing on Bob. While he asks Allow / Cancel the Stop
+    // button is hidden and the question shows instead: then the question card catches the pointer, so its buttons click.
     const busy = !!work && desktop.platform === 'win32';
-    const now = inside((busy ? workBox.querySelector('.stop')! : island).getBoundingClientRect())
+    const target = !busy ? island : attn ? msgBox : workBox.querySelector('.stop')!;
+    const now = inside(target.getBoundingClientRect())
       || (!card.hidden && !card.classList.contains('leaving') && [...card.children].some((t) => inside(t.getBoundingClientRect())));
     if (now !== over) desktop.hover((over = now));
   };
@@ -350,8 +352,8 @@ const chatInput = chatBox.querySelector('input')!;
 const CHAT_LINGER = 30_000;
 const speaker = new Speaker(config.voice, true);   // server voice first (bundled Kokoro or your clone), macOS voice as fallback
 let chatTimer = 0, spokenTurn = false, conversing = false;
-// He's working on what you said (from send() until his reply is done). Meanwhile he keeps listening: what you add then
-// goes to him as a follow-up that steers the same request (server: interject), so you never have to wait to add to it.
+// He's working on what you said (from send() until his reply is done). Something typed meanwhile goes to him as a
+// follow-up that steers the same request (server: interject).
 let thinking = false;
 type Recording = ReturnType<typeof record> & { cancelled?: boolean };
 let recording: Recording | undefined;
@@ -402,34 +404,26 @@ function hear(onLevel: (l: number) => void, who: string, onSpeech = false): Reco
   }, false, { who, onSpeech });
   return rec;
 }
-const talkByVoice = () => listenOnce(false);
-/** follow: listening on while he works on what you just said (no beep, doesn't interrupt him). */
-async function listenOnce(follow: boolean) {
+async function talkByVoice() {
   presence.show();
   if (recording) return recording.stop();              // pressed again: that's all, send it now
   conversing = true;
-  if (!follow) speaker.stop();                         // talking over him interrupts him
+  speaker.stop();                                      // talking over him interrupts him
   openChat();
   chatBox.classList.add('rec');
-  chatInput.placeholder = follow ? 'Listening… (add to it, or type)' : 'Listening… (or type)';
-  if (!forced && !follow) play('listening');
-  if (!follow) beep('listen');
+  chatInput.placeholder = 'Listening… (or type)';
+  if (!forced) play('listening');
+  beep('listen');
   const rec = hear((level) => chatBox.style.setProperty('--level', level.toFixed(2)), 'talk');
   recording = rec;
   try {
     const wav = await rec.done;
     if (rec.cancelled) return rest('listening');
-    // You stayed quiet: the conversation is over, unless he's still working (his reply listens again after).
-    if (!wav) { if (!thinking) conversing = false; return rest('listening'); }
+    if (!wav) { conversing = false; return rest('listening'); }   // you stayed quiet: conversation over
     chatInput.placeholder = 'Got it…';
     beep('heard');
     const heard: { text?: string; error?: string } = await (await fetch(`/listen?id=${rec.id}`, { method: 'POST', body: wav })).json();
-    if (heard.text) {
-      await send(heard.text, true);
-      // Keep listening while he works on it: more of the request, or a change of mind, goes straight to him.
-      if (conversing && thinking) setTimeout(() => { if (conversing && thinking && !recording && !speaker.speaking) listenOnce(true); }, 0);
-      return;
-    }
+    if (heard.text) return send(heard.text, true);
     chatReply.textContent = heard.error ?? "I didn't catch that.";
     conversing = false;
     rest('listening');
@@ -484,14 +478,17 @@ let loopRun = 0;
 async function listenLoop() {
   const run = ++loopRun;                                  // turning it off and on again must not leave two loops
   while (handsFree && run === loopRun) {
+    if (speaker.speaking) micDot.classList.add('waiting');
     while (speaker.speaking && handsFree && run === loopRun) await new Promise((r) => setTimeout(r, 200));   // never listen while he talks
+    if (!handsFree || run !== loopRun) break;
+    micDot.classList.remove('waiting');                   // the mic is open: your turn
     const rec = hear((l) => micDot.style.setProperty('--level', l.toFixed(2)), 'loop', true);
     handsRec = rec;
     const began = performance.now();
     let wav: Blob | null;
     try { wav = await rec.done; }
     catch { chatReply.textContent = "I can't hear you: allow the microphone for Bob the Notchling (tray › Microphone access…)."; openChat(); return setHandsFree(false); }
-    finally { micDot.style.setProperty('--level', '0'); }
+    finally { micDot.style.setProperty('--level', '0'); micDot.classList.add('waiting'); }
     if (!handsFree) break;
     if (rec.cancelled || !wav) continue;                  // he started talking, or quiet for a while: listen again
     const heard: { text?: string } = await (await fetch(`/listen?id=${rec.id}`, { method: 'POST', body: wav })).json().catch(() => ({}));
@@ -501,8 +498,11 @@ async function listenLoop() {
     openChat();
     chatReply.textContent = '';
     beep('heard');
-    // No waiting for his answer: he keeps listening while he works, and what you add steers the same request.
+    // His turn: the mic stays shut until he has answered and finished saying it, so the dot goes quiet (as on the Mac).
+    const done = new Promise<void>((r) => { replied = r; setTimeout(r, 120_000); });
     await send(text, true);
+    await done;
+    await speaker.drained();
   }
 }
 function setHandsFree(on: boolean) {

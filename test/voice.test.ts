@@ -72,3 +72,19 @@ describe('voice', () => {
     expect([44, 46, 48, 50].map((at) => v.getInt16(at, true))).toEqual([0, 32767, -32767, 32767]); // clipped
   });
 });
+
+describe('listening again mid-sentence', () => {
+  it("doesn't take your voice for the room's noise when it already knows the room", () => {
+    const fresh = endpointer(64), known = endpointer(64, 0.002);
+    let a: ReturnType<typeof fresh> | undefined, b: ReturnType<typeof known> | undefined;
+    for (let i = 0; i < 20; i++) { a = fresh(0.05); b = known(0.05); }   // talking from the first frame
+    expect(a!.spoke).toBe(false);   // calibrated on your voice: hears nothing
+    expect(b!.spoke).toBe(true);
+  });
+  it('still measures a room that only got a little louder', () => {
+    const end = endpointer(64, 0.004);
+    let r: ReturnType<typeof end> | undefined;
+    for (let i = 0; i < 4; i++) r = end(0.006);
+    expect(r!.noise).toBeCloseTo(0.006);
+  });
+});
