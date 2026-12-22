@@ -151,7 +151,8 @@
   nav .links a[aria-current] { color: var(--ink); font-weight: 600; }
   nav .cta { background: var(--blue); color: #fff; padding: 5px 14px; border-radius: 980px; }
   nav .cta:hover { text-decoration: none; background: #0077ed; }
-  @media (max-width: 640px) { nav .in { gap: 18px; } nav .links a:not(.keep) { display: none; } }
+  @media (max-width: 640px) { nav .in { gap: 18px; } nav .links a:not(.keep) { display: none; } nav .cta { white-space: nowrap; } }
+  @media (max-width: 420px) { nav .brand { font-size: 0; } }   /* small phones: logo only, so "Download for Mac" fits; font-size 0 keeps the name for screen readers */
 
   .hero { text-align: center; padding: 72px 0 0; }
   .hero .icon { width: 96px; height: 96px; }
@@ -345,6 +346,17 @@
   .peerlist:hover { transform: translateY(-2px); }
   .peerlist img { width: 196px; height: auto; }
   @media (max-width: 640px) { .peerlist { right: 12px; bottom: 12px; } .peerlist img { width: 160px; } }
+  /* Install guide: opens once the .dmg download starts. */
+  #guide { border: 0; padding: 0; border-radius: 22px; max-width: 520px; width: calc(100% - 32px); color: var(--ink); box-shadow: 0 24px 80px rgba(0,0,0,.25); }
+  #guide::backdrop { background: rgba(0,0,0,.35); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  #guide .in { padding: 32px; }
+  #guide h2 { font-size: 28px; margin: 0 0 4px; text-align: left; }
+  #guide ol { margin: 20px 0; padding-left: 22px; }
+  #guide li { margin: 0 0 12px; color: var(--mute); font-size: 15px; }
+  #guide li b { color: var(--ink); font-weight: 600; }
+  #guide code { font-size: 13px; }
+  #guide form { margin-top: 20px; text-align: right; }
+  #guide button { border: 0; cursor: pointer; font: inherit; }
 </style>
 </head>
 <body>
@@ -352,7 +364,7 @@
 <nav><div class="in">
   <a class="brand" href="#"><img src="media/icon.webp" alt="">Bob the Notchling</a>
   <span class="links"><a href="#features">Features</a><a href="#how">How it works</a><a href="#compare">Compare</a><a href="#faq">FAQ</a><a class="keep" href="/docs/">Docs</a><a href="https://github.com/Souravdey777/notchling">GitHub</a></span>
-  <a class="cta dmg" href="#download">Download</a>
+  <a class="cta dmg" href="#download">Download for Mac</a>
 </div></nav>
 
 <header class="hero">
@@ -525,7 +537,7 @@
     <img class="icon" src="media/icon.webp" width="128" height="128" alt="">
     <h2 class="reveal">Get Bob.</h2>
     <p class="sub reveal">Version 0.0.4 · macOS on Apple silicon · about 210 MB</p>
-    <div class="buttons"><a class="btn primary dmg" id="dmg" href="https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-arm64.dmg">Download the .dmg</a></div>
+    <div class="buttons"><a class="btn primary dmg" id="dmg" href="https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-arm64.dmg">Download for Mac</a></div>
     <p class="small">Not notarized yet: the first time, right-click the app and choose Open.</p>
     <div class="brew reveal"><p class="small">Or with Homebrew:</p><div class="cmd"><code id="brew">brew tap souravdey777/tap &amp;&amp; brew trust souravdey777/tap &amp;&amp; brew install --cask bob-the-notchling</code><button class="copy" data-copy="brew" aria-label="Copy the Homebrew command">Copy</button></div></div>
     <div class="steps">
@@ -572,11 +584,27 @@
       <a href="#faq">FAQ</a>
       <a href="/docs/">Docs</a>
       <a href="/docs/changelog/">Changelog</a>
-      <a href="#download">Download</a>
+      <a href="#download">Download for Mac</a>
     </div>
     <p class="fine">MIT licence · macOS on Apple silicon · Not affiliated with Apple.</p>
   </div>
 </footer>
+
+<dialog id="guide" aria-labelledby="guide-title">
+  <div class="in">
+    <h2 id="guide-title">Bob is downloading.</h2>
+    <p class="small">Here's how to set him up once it finishes:</p>
+    <ol>
+      <li><b>Install.</b> Open the .dmg from Downloads and drag Bob the Notchling into Applications.</li>
+      <li><b>Open him the first time.</b> He isn't notarized yet, so right-click the app in Applications, choose Open, then Open again. Or allow it under System Settings › Privacy &amp; Security › Open Anyway. You only do this once.</li>
+      <li><b>Pick a model.</b> Put <code>ANTHROPIC_API_KEY</code> or <code>GEMINI_API_KEY</code> in <code>~/.bob/.env</code>, or run Ollama. Choose it in the menu bar under Bob's brain.</li>
+      <li><b>Hook up Claude Code.</b> Run the <a href="#connect">one command</a> in Terminal once.</li>
+      <li><b>Say hi.</b> Press ⇧⌘Space and talk, or hold Fn to dictate.</li>
+    </ol>
+    <p class="small">More detail, with pictures, in the <a href="/docs/#install">install guide</a>.</p>
+    <form method="dialog"><button class="btn primary">Got it</button></form>
+  </div>
+</dialog>
 
 <script>
   // Where the .dmg is served from: change this one line when it moves.
@@ -605,8 +633,14 @@
   document.querySelectorAll('.reveal').forEach(el => io.observe(el));
   // Analytics events: downloads, film plays, the Claude Code command copied.
   const track = (name, params) => { if (window.gtag) gtag('event', name, params); };
+  // A .dmg download opens the install guide; the download keeps going and the page stays.
+  // The guide closes on Got it, Esc, a click outside it, or any link in it.
+  const guide = document.getElementById('guide');
+  guide.addEventListener('click', e => { if (e.target === guide || e.target.closest('a')) guide.close(); });
   document.querySelectorAll('a.dmg').forEach(a => a.addEventListener('click', () => {
-    if (a.href.endsWith('.dmg')) track('download_dmg', { version: '0.0.4', link_text: a.textContent.trim() });
+    if (!a.href.endsWith('.dmg')) return;
+    track('download_dmg', { version: '0.0.4', link_text: a.textContent.trim() });
+    if (!guide.open) guide.showModal();
   }));
   // Copy the Claude Code command.
   document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
