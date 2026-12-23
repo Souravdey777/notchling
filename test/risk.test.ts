@@ -26,6 +26,9 @@ describe('risk check', () => {
     expect(normKey('super+BackSpace')).toBe('cmd+delete');
     expect(normKey('shift+Command+q')).toBe('cmd+shift+q');
     expect(normKey('KP_Enter')).toBe('return');
+    // As the helper reads them: empty parts skipped, fn a modifier, the last key pressed.
+    for (const k of ['Return+', '+Return', 'fn+Return', 'Return+fn', 'a+Return', 'enter+Return']) expect(normKey(k), k).toBe('return');
+    expect(normKey('ctrl++j')).toBe('ctrl+j');
     expect(check('key', { text: 'KP_Enter' }, { name: 'Message' })).toEqual({ decide: 'press KP_Enter in "Message"' });
     expect(check('key', { text: 'super+q' })).toMatchObject({ ask: expect.stringContaining('quits') });
     expect(check('key', { text: 'cmd+BackSpace' })).toMatchObject({ ask: expect.stringContaining('Trash') });
@@ -80,11 +83,14 @@ describe('risk check', () => {
     expect(after('ls', 'type', ' -l\ncd x')).toBe('cd x');
     expect(after('ls', 'key', 'Return')).toBe('');
     expect(after('ls', 'key', 'ctrl+c')).toBe('');
+    expect(typedAfter('ls ', 'press_element', {}, { ...term, role: 'AXMenuItem', name: 'Paste' })).toBe('ls [clicked Paste]');
+    for (const n of ['middle_click', 'right_click', 'left_click_drag', 'left_mouse_up']) expect(typedAfter('ls ', n, {}, term), n).toBe('ls [clicked]');
+    expect(typedAfter('ls', 'mouse_move', {}, term)).toBe('ls');
     expect(after('ls', 'key', 'ctrl+u')).toBe('ls[ctrl+u]');   // ctrl+y brings it back
     expect(after('rm -rf ~/Doc', 'key', 'Tab')).toBe('rm -rf ~/Doc[tab]');   // the shell completes it
     expect(typedAfter('ls', 'key', { text: 'Left', repeat: 3 }, term)).toBe('ls[left ×3]');
     expect(after('', 'key', 'Up')).toBe('[up]');
-    expect(after('ls', 'left_click', '')).toBe('ls');
+    expect(after('ls', 'left_click', '')).toBe('ls[clicked]');
     // What happens in another app says nothing about the line waiting in the terminal.
     expect(after('ls', 'type', 'hi', { app: 'Notes', role: 'AXTextArea' })).toBe('ls');
     expect(after('ls', 'key', 'Return', { app: 'Safari', role: 'AXTextField' })).toBe('ls');

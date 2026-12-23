@@ -146,19 +146,18 @@ function say(text: string, session?: string, sticky = false, state?: State, meta
   if (liveAtCursor) fetch('/say', { method: 'POST', body: JSON.stringify({ text: meta ? `${text} · ${meta}` : text, ms: sticky ? 0 : 4000 }) }).catch(() => {});
 }
 // Waiting on you: the card stays open with the question and, when his hands can take the answer, Allow / Cancel.
-let attn: { text: string; session?: string; confirm?: string } | undefined;
+let attn: { text: string; session?: string; confirm?: string; read?: boolean } | undefined;   // read: see layout()
 /** Set while his hands ask Allow / Cancel: a spoken yes or no answers it (listenLoop). */
 let voiceAnswer: ((approved: boolean) => void) | undefined;
 const YES = /^\W*(yes|yeah|yep|yup|sure|ok(ay)?|allow( it)?|go ahead|do it|confirm|approved?)\b/i;
 const NO = /^\W*(no|nope|nah|cancel|stop|don'?t|deny|never ?mind)\b/i;
-/** The end of a long question hasn't been on screen yet: Allow scrolls on instead of allowing. */
-const unread = () => { const t = msgBox.querySelector('.text')!; return t.scrollTop + t.clientHeight < t.scrollHeight - 4; };
 function showAttn(ev: BuddyEvent) {
   attn = { text: ev.bubble ?? 'needs you', session: ev.session, confirm: ev.confirm };
   msgBox.querySelector('.title')!.textContent = ev.project ?? (ev.session === 'hands' ? 'On your Mac' : 'Claude Code');
   const text = msgBox.querySelector('.text')!;
   text.textContent = attn.text;
-  text.scrollTop = 0;   // a long question starts at its beginning
+  msgBox.hidden = false;   // a hidden box ignores scrollTop, and would come back scrolled to where the last question ended
+  text.scrollTop = 0;
   const actions = msgBox.querySelector('.actions')!;
   const button = (label: string, primary: boolean, click: () => void) =>
     Object.assign(document.createElement('button'), { textContent: label, className: primary ? 'primary' : '', onclick: click });
@@ -172,9 +171,9 @@ function showAttn(ev: BuddyEvent) {
     return;
   }
   if (attn.confirm) {
-    const id = attn.confirm;
+    const id = attn.confirm, question = attn;
     const answer = (approved: boolean) => {
-      if (approved && unread()) return text.scrollBy({ top: text.clientHeight - 40 });
+      if (approved && !question.read) return text.scrollBy({ top: text.clientHeight - 40 });
       voiceAnswer = undefined;
       actions.replaceChildren();
       msgBox.classList.remove('asking');
@@ -202,7 +201,10 @@ function layout() {
   msgBox.hidden = !attn;
   workBox.hidden = !work || !!attn;
   if (attn?.confirm) {
-    const more = msgBox.classList.contains('asking') && unread(), allow = msgBox.querySelector('.actions .primary')?.firstChild;
+    // Until the end of a long question has been on screen, Allow says "Read on" and scrolls instead of allowing.
+    const t = msgBox.querySelector('.text')!, allow = msgBox.querySelector('.actions .primary')?.firstChild;
+    attn.read ||= t.clientHeight > 0 && t.scrollTop + t.clientHeight >= t.scrollHeight - 4;
+    const more = msgBox.classList.contains('asking') && !attn.read;
     msgBox.classList.toggle('more', more);
     if (allow && allow.textContent !== (more ? 'Read on' : 'Allow')) allow.textContent = more ? 'Read on' : 'Allow';
   } else msgBox.classList.remove('more');

@@ -14,13 +14,13 @@ vi.mock('../server/risk', async (real) => ({
 
 // No test may touch the real Mac: the native helper is a stand-in that answers and records what it is told
 // (`focus` is what its `inspect` reports), and execFile (open, swiftc, screencapture) only records.
-const mac = vi.hoisted(() => ({ focus: {} as Record<string, unknown>, ops: [] as Record<string, unknown>[], ran: [] as string[][], out: '' }));
+const mac = vi.hoisted(() => ({ focus: {} as Record<string, unknown>, ops: [] as Record<string, unknown>[], ran: [] as string[][], out: '', clip: '' }));
 vi.mock('node:child_process', async (real) => {
   const { EventEmitter } = await import('node:events');
   const { PassThrough } = await import('node:stream');
   return {
     ...(await real<typeof import('node:child_process')>()),
-    execFile: (cmd: string, args: string[], done: (e: null, out: { stdout: string }) => void) => { mac.ran.push([cmd, ...args]); done(null, { stdout: cmd === 'mdfind' ? mac.out : '' }); },
+    execFile: (cmd: string, args: string[], done: (e: null, out: { stdout: string }) => void) => { mac.ran.push([cmd, ...args]); done(null, { stdout: cmd === 'mdfind' ? mac.out : cmd === 'pbpaste' ? mac.clip : '' }); },
     spawn: () => {
       const stdout = new PassThrough();
       const stdin = { write: (line: string) => {
@@ -190,6 +190,54 @@ describe('risk gate', () => {
     expect((await perform([enter, enter], yes)).map((d) => d.failed)).toEqual([false, false]);
     expect(seen.filter((e) => e.confirm).at(-1)!.bubble).toBe("Press Return in Terminal? I can't tell what is on the line.");
     expect(decide).not.toHaveBeenCalled();
+    mac.focus = {};
+  });
+
+  it('asks however Return is spelled, and says a click may have changed the line', async () => {
+    mac.focus = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };
+    for (const text of ['Return+', 'fn+Return', 'a+Return', 'ctrl+shift+m', 'cmd+ctrl+j', 'ctrl++o']) {
+      const seen: BuddyEvent[] = [];
+      expect(await gate('key', { text }, { ...ctx(seen), granted: { said: '' } }), text).toMatch(/said no/);
+    }
+    // Control characters never reach the keyboard: \x0f would run the line.
+    const seen: BuddyEvent[] = [];
+    const c = { ...ctx(seen), granted: { said: '' } };
+    mac.ops.length = 0;
+    await perform([call('type', { text: 'rm -rf ~\x0f\x1b\t' }), call('middle_click', { coordinate: [5, 5] }), call('key', { text: 'Return' })], c);
+    expect(mac.ops.find((o) => o.op === 'type')).toMatchObject({ text: 'rm -rf ~\t' });
+    expect(seen.find((e) => e.confirm)?.bubble).toBe("Paste into Terminal? I can't tell what that would paste.");
+    expect(mac.ops.some((o) => o.op === 'click')).toBe(false);
+    const after: BuddyEvent[] = [];
+    await perform([call('left_click', { coordinate: [5, 5] }), call('key', { text: 'Return' })], { ...c, report: ctx(after).report });
+    expect(after.find((e) => e.confirm)?.bubble).toBe('Press Return in Terminal? I typed "rm -rf ~\\t[clicked]". A click can paste or change the line, so check it there.');
+    mac.focus = {};
+  });
+
+  it('asks before a paste that could run, and shows what a one-line paste put on the line', async () => {
+    mac.focus = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };
+    const asks = async (clip: string, ...calls: ReturnType<typeof call>[]) => {
+      mac.clip = clip;
+      const seen: BuddyEvent[] = [];
+      await perform(calls, { ...ctx(seen), granted: { said: '' } });
+      return seen.find((e) => e.confirm)?.bubble;
+    };
+    const paste = call('key', { text: 'super+v' }), enter = call('key', { text: 'Return' });
+    expect(await asks('rm -rf ~\n', paste)).toBe('Paste into Terminal? It can run right away: "rm -rf ~\\n".');
+    expect(await asks('rm -rf ~', paste)).toBeUndefined();
+    expect(await asks('-rf ~', call('type', { text: 'rm ' }), paste, enter)).toBe('Press Return in Terminal? I typed "rm -rf ~".');
+    mac.focus = { ...mac.focus, role: 'AXMenuItem', name: 'Paste', label: 'Paste' };
+    expect(await asks('ls\nrm x', call('left_click', { coordinate: [5, 5] }))).toMatch(/^Paste into Terminal\?/);
+    mac.focus = { app: 'Notes', role: 'AXTextArea' };
+    expect(await asks('two\nlines', paste)).toBeUndefined();
+    mac.focus = {};
+  });
+
+  it('does not type into an element once another app is in front', async () => {
+    mac.focus = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };
+    mac.ops.length = 0;
+    const [did] = await perform([call('type_into', { element: 1, text: 'rm -rf ~\n' })], { ...ctx([]), appId: 'com.apple.TextEdit' });
+    expect(did.line).toMatch(/Terminal is in front now/);
+    expect(mac.ops.some((o) => o.op === 'type')).toBe(false);
     mac.focus = {};
   });
 
