@@ -57,12 +57,13 @@ describe('risk check', () => {
     expect(asks('key', 'Return', { ...term, name: 'search results' }, 'ls')).toBe(true);
     // Never cut: the end, or the middle, is where a second command hides.
     const long = `echo ${'x'.repeat(250)}; rm -rf ~; echo ${'y'.repeat(300)}`;
-    expect(check('key', { text: 'Return' }, term, long)).toEqual({ ask: `Press Return in Terminal? I typed ${long.length} characters, scroll to read them all: "${long}".` });
+    expect(check('key', { text: 'Return' }, term, long)).toEqual({ ask: `Press Return in Terminal? I typed "${long}".` });
   });
 
   it('leaves Return to the quick check, or alone, everywhere else', () => {
     const term = { app: 'Terminal', role: 'AXTextArea' };
-    for (const typed of ['', '  ']) expect(check('key', { text: 'Return' }, term, typed)).toMatchObject({ decide: expect.any(String) });
+    // Nothing typed: the line could still hold a recalled or pasted command.
+    for (const [name, text] of [['key', 'Return'], ['type', '\n']]) expect(check(name, { text }, term)).toEqual({ ask: "Press Return in Terminal? I can't tell what is on the line." });
     expect(check('type', { text: 'ls' }, term)).toEqual({ allow: true });
     expect(check('key', { text: 'Tab' }, term, 'ls')).toEqual({ allow: true });
     // A one-line box in an editor (find, go to file), and text areas in other apps.
@@ -79,8 +80,10 @@ describe('risk check', () => {
     expect(after('ls', 'type', ' -l\ncd x')).toBe('cd x');
     expect(after('ls', 'key', 'Return')).toBe('');
     expect(after('ls', 'key', 'ctrl+c')).toBe('');
-    expect(after('ls', 'key', 'ctrl+u')).toBe('ls');   // ctrl+y brings it back
-    expect(after('ls', 'key', 'Left')).toBe('ls');
+    expect(after('ls', 'key', 'ctrl+u')).toBe('ls[ctrl+u]');   // ctrl+y brings it back
+    expect(after('rm -rf ~/Doc', 'key', 'Tab')).toBe('rm -rf ~/Doc[tab]');   // the shell completes it
+    expect(typedAfter('ls', 'key', { text: 'Left', repeat: 3 }, term)).toBe('ls[left ×3]');
+    expect(after('', 'key', 'Up')).toBe('[up]');
     expect(after('ls', 'left_click', '')).toBe('ls');
     // What happens in another app says nothing about the line waiting in the terminal.
     expect(after('ls', 'type', 'hi', { app: 'Notes', role: 'AXTextArea' })).toBe('ls');
@@ -137,6 +140,14 @@ describe('opening things', () => {
     expect(verdict('~/Documents/Report')).toEqual({ ask: "Open ~/Documents/Report? It's an alias, so it can open something else." });
     // The whole user disk is also under /System.
     expect(verdict('/System/Volumes/Data/Users/me/Downloads/Evil.app')).toMatchObject({ ask: expect.stringMatching(/can run/) });
+  });
+
+  it('asks about a file it cannot read', () => {
+    const f = put('home/Documents/locked.pdf');
+    const open = vi.spyOn(fs, 'openSync').mockImplementation(() => { throw Object.assign(new Error('no'), { code: 'EPERM' }); });
+    fs.writeFileSync(f, 'x');
+    expect(verdict('~/Documents/locked.pdf')).toEqual({ ask: "Open ~/Documents/locked.pdf? I can't read it to check what it is." });
+    open.mockRestore();
   });
 
   it('names the file a link leads to, and reads each kind of target', () => {

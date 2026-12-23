@@ -185,11 +185,11 @@ describe('risk gate', () => {
     expect((await perform([enter], { ...c, step: 2 }))[0].line).toMatch(/said no/);   // a no doesn't use it up
     expect(mac.ops.filter((o) => o.op === 'key')).toEqual([]);
     expect(decide).not.toHaveBeenCalled();
-    // Once you allow it, the line is gone: the next Return is an ordinary one.
-    const yes = { ...c, report: (e: BuddyEvent) => { if (e.confirm) queueMicrotask(() => answer(e.confirm!, true)); } };
+    // Once you allow it, the line is gone, and the next Return says so.
+    const yes = { ...c, report: (e: BuddyEvent) => { seen.push(e); if (e.confirm) queueMicrotask(() => answer(e.confirm!, true)); } };
     expect((await perform([enter, enter], yes)).map((d) => d.failed)).toEqual([false, false]);
-    expect(decide).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(decide).mock.calls[0].slice(1, 3).join()).not.toMatch(/rm|rf/);
+    expect(seen.filter((e) => e.confirm).at(-1)!.bubble).toBe("Press Return in Terminal? I can't tell what is on the line.");
+    expect(decide).not.toHaveBeenCalled();
     mac.focus = {};
   });
 
@@ -211,6 +211,15 @@ describe('risk gate', () => {
     expect(await allowed('Delete the note?', 'press_element', { element: 3 })).toBeUndefined();
     expect(await allowed('Open this page?', 'press_element', { element: 3 })).toBe('Click "Delete"?');
     expect(await allowed('Delete the folder?', 'type', { text: 'rm -rf ~/x\n' })).toBe('Press Return in Terminal? I typed "rm -rf ~/x".');
+    // Return elsewhere: the quick check's own question has to be about the same thing.
+    mac.focus = { app: 'Mail', role: 'AXTextArea', name: 'Message' };
+    const quick = (question: string) => vi.mocked(decide).mockResolvedValueOnce({ consequential: true, question });
+    quick('Send the message to Ana?');
+    expect(await allowed('Send this to Ana?', 'key', { text: 'Return' })).toBeUndefined();
+    quick('Send the message to Ana?');
+    expect(await allowed('Delete the draft?', 'key', { text: 'Return' })).toBe('Send the message to Ana?');
+    quick('Go ahead and press Return?');
+    expect(await allowed('Delete the draft?', 'key', { text: 'Return' })).toBe('Go ahead and press Return?');
     expect(await allowed('Install it?', 'open', { target: '/nowhere/x.pkg' })).toBe('Open /nowhere/x.pkg? It can run or install something.');
     mac.focus = {};
   });

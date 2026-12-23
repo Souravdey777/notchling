@@ -22,8 +22,11 @@ const RISKY = new RegExp('\\b(' + [
 ].join('|') + ')\\b', 'i');
 const SECRET = /pass(word|code|phrase)|\bpin\b|cvv|cvc|card ?number|security code|one[- ]time|\botp\b|2fa|verification code|api key|secret/i;
 const words = (s: string) => [...s.matchAll(new RegExp(RISKY, 'gi'))].map((m) => m[0].toLowerCase());
-/** His question named something consequential. Enough for Return, where no button name says what it does. */
-export const namesRisk = (said: string) => RISKY.test(said);
+/** Your yes to `said` answers a question about `about` only if it named every risky thing in it, and there is one. */
+export const coveredBy = (about: string) => (said: string) => {
+  const risky = words(about), named = words(said);
+  return risky.length > 0 && risky.every((w) => named.includes(w));
+};
 const DANGER_KEYS: Record<string, [does: string, said: RegExp]> = {
   'cmd+q': ['quits the app', /\b(quit|close)\b/i], 'cmd+delete': ['moves it to the Trash', /\b(delete|trash|remove)\b/i],
   'cmd+shift+delete': ['empties the Trash', /\bempty\b/i], 'cmd+alt+delete': ['deletes it right away', /\b(delete|erase)\b/i],
@@ -54,18 +57,20 @@ const SHELL_APP = /terminal|termius|iterm|ghostty|\bwarp\b|kitty|alacritty|wezte
 // Not their one-line boxes (find, go to file). No role at all counts: some terminals share no accessibility info.
 const shell = (t?: Target) => [t?.app, t?.appId].some((a) => a && SHELL_APP.test(a)) && !/^AX(TextField|ComboBox)$/.test(t?.role ?? '');
 const RUN_KEY = /(^|\+)return$|^ctrl\+[jmo]$/;   // a shell takes ctrl+j, ctrl+m and ctrl+o as Return
-// All of it, never cut: whatever is left out is where a second command hides. The island scrolls a long one.
-const askRun = (t: Target | undefined, typed: string): Verdict => ({ ask: `Press Return in ${t?.app}? I typed ` +
-  `${typed.length > 500 ? `${typed.length} characters, scroll to read them all: ` : ''}${JSON.stringify(typed)}.` });
+// All of it, never cut: whatever is left out is where a second command hides. The island scrolls a long one,
+// and takes no Allow until its end has been on screen.
+const askRun = (t: Target | undefined, typed: string): Verdict =>
+  ({ ask: `Press Return in ${t?.app}? ${typed ? `I typed ${JSON.stringify(typed)}.` : "I can't tell what is on the line."}` });
 
 /** What he has typed at one app's prompt and not run yet, after this action. Kept on the Mac: it goes into your question,
- *  never to the quick check. Only ctrl+c drops it; other edits (ctrl+u, arrows) can be undone, so they still ask. */
+ *  never to the quick check. Only ctrl+c drops it. Any other key can change the line (Tab, arrows,
+ *  ⌘V), so it is written down as pressed: "rm -rf ~/Doc[tab]". */
 export function typedAfter(typed: string, name: string, input: Record<string, any>, target?: Target): string {
   if (!shell(target)) return typed;
   if (name === 'type' || name === 'type_into') return (typed + (input.text ?? '')).split(/[\r\n]/).at(-1)!;
   if (name !== 'key' && name !== 'hold_key') return typed;
   const k = normKey(String(input.text ?? ''));
-  return RUN_KEY.test(k) || k === 'ctrl+c' ? '' : typed;
+  return RUN_KEY.test(k) || k === 'ctrl+c' ? '' : `${typed}[${k}${input.repeat > 1 ? ` ×${input.repeat}` : ''}]`;
 }
 
 // ---- what `open` opens ----
@@ -94,18 +99,20 @@ const PROGRAM = /^(#!|\xcf\xfa\xed\xfe|\xce\xfa\xed\xfe|\xca\xfe\xba[\xbe\xbf])/
 // A Finder alias is a file of its own that realpath doesn't follow.
 // ponytail: asks for every alias; resolving it needs the native helper. Pre-10.6 aliases have no such header.
 const ALIAS = 'book\0\0\0\0mark';
-/** Whether a file is marked executable, and its first bytes. Nothing for a folder or a missing file. */
-function peek(p: string): { program: boolean; head: string } {
+/** Whether a file is marked executable, and its first bytes (none if they can't be read). Nothing for a folder or a missing file. */
+function peek(p: string): { program: boolean; head?: string } {
+  let program = false;
   try {
     const s = fs.statSync(p);
-    if (!s.isFile()) return { program: false, head: '' };
-    const program = (s.mode & 0o111) !== 0;
+    if (!s.isFile()) return { program, head: '' };
+    program = (s.mode & 0o111) !== 0;
+    if (s.size > 0 && s.blocks === 0) return { program };   // still in iCloud: reading it would wait for the download
     const fd = fs.openSync(p, 'r');
     try {
       const b = Buffer.alloc(12);
       return { program, head: b.toString('latin1', 0, fs.readSync(fd, b, 0, 12, 0)) };
     } finally { fs.closeSync(fd); }
-  } catch { return { program: false, head: '' }; }
+  } catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOENT' ? { program, head: '' } : { program }; }
 }
 
 /** Why opening this path needs your yes, or nothing for an ordinary file, folder or installed app. */
@@ -119,7 +126,8 @@ function openRisk(p: string): string | undefined {
   // A program with no extension (or a version, like tool-1.2) runs in Terminal. Others can be marked executable
   // and still be documents (everything on a USB stick is), so those count only if they start like a program.
   const { program, head } = peek(p);
-  if (RUNS.has(ext) || (program && (/^(\.\d.*)?$/.test(ext) || PROGRAM.test(head)))) return 'It can run or install something.';
+  if (RUNS.has(ext) || (program && (/^(\.\d.*)?$/.test(ext) || PROGRAM.test(head ?? '')))) return 'It can run or install something.';
+  if (head === undefined) return "I can't read it to check what it is.";
   if (head.startsWith(ALIAS)) return "It's an alias, so it can open something else.";
   if (p === real(os.homedir()) || inside(['/Applications', '/System/Applications',
     ...home('Desktop', 'Documents', 'Downloads', 'Applications', 'Pictures', 'Music', 'Movies', 'Public', 'Library/Mobile Documents/com~apple~CloudDocs')])) return;
@@ -142,7 +150,7 @@ export function check(name: string, input: Record<string, any>, target?: Target,
       if (secret(target)) return { refuse: 'That looks like a password or code field, so you need to type that yourself.' };
       if (shell(target)) {
         const runs = /^([\s\S]*)[\r\n]/.exec(typed + (input.text ?? ''))?.[1].trim();   // all that comes before the last Return
-        if (runs) return askRun(target, runs);
+        if (runs !== undefined) return askRun(target, runs);
       }
       if (/[\r\n]/.test(input.text ?? '')) return { decide: `type ${JSON.stringify(input.text)} (which presses Return) into ${what(target)}` };
       return { allow: true };
@@ -153,7 +161,7 @@ export function check(name: string, input: Record<string, any>, target?: Target,
         const [does, named] = DANGER_KEYS[k];
         return { ask: `Press ${input.text}? It ${does}.`, covers: (said) => named.test(said) };
       }
-      if (typed.trim() && shell(target) && RUN_KEY.test(k)) return askRun(target, typed.trim());
+      if (shell(target) && RUN_KEY.test(k)) return askRun(target, typed.trim());
       if (/(^|\+)return$/.test(k) && k !== 'shift+return' && !(k === 'return' && search(target))) {
         return { decide: `press ${input.text} in ${what(target)}` };
       }
@@ -164,8 +172,7 @@ export function check(name: string, input: Record<string, any>, target?: Target,
     case 'triple_click':
     case 'press_element':
       if (target?.name && RISKY.test(target.name)) {
-        const name = target.name;   // every risky word on the button has to be in what you said yes to
-        return { ask: `Click ${what(target)}?`, covers: (said) => words(name).every((w) => words(said).includes(w)) };
+        return { ask: `Click ${what(target)}?`, covers: coveredBy(target.name) };
       }
       return { allow: true };
     case 'open': {

@@ -151,6 +151,8 @@ let attn: { text: string; session?: string; confirm?: string } | undefined;
 let voiceAnswer: ((approved: boolean) => void) | undefined;
 const YES = /^\W*(yes|yeah|yep|yup|sure|ok(ay)?|allow( it)?|go ahead|do it|confirm|approved?)\b/i;
 const NO = /^\W*(no|nope|nah|cancel|stop|don'?t|deny|never ?mind)\b/i;
+/** The end of a long question hasn't been on screen yet: Allow scrolls on instead of allowing. */
+const unread = () => { const t = msgBox.querySelector('.text')!; return t.scrollTop + t.clientHeight < t.scrollHeight - 4; };
 function showAttn(ev: BuddyEvent) {
   attn = { text: ev.bubble ?? 'needs you', session: ev.session, confirm: ev.confirm };
   msgBox.querySelector('.title')!.textContent = ev.project ?? (ev.session === 'hands' ? 'On your Mac' : 'Claude Code');
@@ -172,6 +174,7 @@ function showAttn(ev: BuddyEvent) {
   if (attn.confirm) {
     const id = attn.confirm;
     const answer = (approved: boolean) => {
+      if (approved && unread()) return text.scrollBy({ top: text.clientHeight - 40 });
       voiceAnswer = undefined;
       actions.replaceChildren();
       msgBox.classList.remove('asking');
@@ -198,6 +201,11 @@ function layout() {
   if (!attn?.confirm && keysOn) { holdKeys(false); onKey = undefined; voiceAnswer = undefined; }
   msgBox.hidden = !attn;
   workBox.hidden = !work || !!attn;
+  if (attn?.confirm) {
+    const more = msgBox.classList.contains('asking') && unread(), allow = msgBox.querySelector('.actions .primary')?.firstChild;
+    msgBox.classList.toggle('more', more);
+    if (allow && allow.textContent !== (more ? 'Read on' : 'Allow')) allow.textContent = more ? 'Read on' : 'Allow';
+  } else msgBox.classList.remove('more');
   const tall = !!attn || !workBox.hidden || !chatBox.hidden;
   // The status line (done, opened Safari...) always shows in the island; his hands' also shows by the cursor.
   // Between messages the right ear keeps what lasts: a meeting about to start, the focus timer, the song playing.
