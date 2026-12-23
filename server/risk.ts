@@ -68,9 +68,15 @@ export const POINTER = /click|drag|mouse_(down|up)$/;
 /** Text as he may type it: no control characters but Tab and Return. In a terminal the others are keys (\x0f runs the line). */
 export const typable = (s: string) => s.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
 
-/** Whether this pastes into a terminal, where a line break in the clipboard runs what comes before it. */
-export const pastes = (name: string, input: Record<string, any>, t?: Target) => shell(t) && (name === 'middle_click'
-  || (/key$/.test(name) ? /^(cmd|ctrl)\+(\w+\+)*v$/.test(normKey(String(input.text ?? ''))) : (name === 'press_element' || POINTER.test(name)) && /^paste\b/i.test(t?.label ?? t?.name ?? '')));
+/** Whether this puts text into a terminal, where a line break runs what comes before it. 'clip': what the clipboard holds.
+ *  'unknown': a drop, or a middle click, which may paste the selection. 'maybe': a menu item, since "Paste" is translated. */
+export function pastes(name: string, input: Record<string, any>, t?: Target): 'clip' | 'unknown' | 'maybe' | undefined {
+  if (!shell(t)) return;
+  if (/^(middle_click|left_click_drag|left_mouse_up)$/.test(name)) return 'unknown';
+  if (/key$/.test(name)) return /^(cmd|ctrl)\+(\w+\+)*v$/.test(normKey(String(input.text ?? ''))) ? 'clip' : undefined;
+  if (name !== 'press_element' && !POINTER.test(name)) return;
+  return /^paste\b/i.test(t?.label ?? t?.name ?? '') ? 'clip' : t?.role === 'AXMenuItem' ? 'maybe' : undefined;
+}
 /** `clip`: the text on the clipboard, or nothing when it can't be known. One plain line is only typed, so it passes. */
 export const checkPaste = (t: Target | undefined, clip?: string): Verdict => (clip !== undefined && !/[\x00-\x08\x0a-\x1f\x7f]/.test(clip) ? { allow: true }
   : { ask: `Paste into ${t?.app}? ${clip === undefined ? "I can't tell what that would paste." : `It can run right away: ${JSON.stringify(clip)}.`}` });
@@ -187,6 +193,9 @@ export function check(name: string, input: Record<string, any>, target?: Target,
     case 'left_click':
     case 'double_click':
     case 'triple_click':
+    case 'middle_click':
+    case 'left_mouse_up':   // press and release by hand is a click too
+    case 'left_click_drag':
     case 'press_element':
       if (target?.name && RISKY.test(target.name)) {
         return { ask: `Click ${what(target)}?`, covers: coveredBy(target.name) };

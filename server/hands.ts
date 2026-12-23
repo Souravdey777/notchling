@@ -681,6 +681,7 @@ export async function gate(name: string, input: Record<string, any>, ctx: Ctx): 
   const { said } = ctx.granted;   // spent here, before anything can fail: a later action must ask for itself
   ctx.granted.said = '';
   if (name === 'type' || name === 'type_into') input.text = typable(String(input.text ?? ''));   // what is checked is what gets typed
+  if (name === 'key') input.repeat = Math.min(100, Math.max(1, Math.trunc(Number(input.repeat)) || 1));
   if (name === 'open') ctx.opening = await locate(String(input.target ?? ''));
   let target: Target | undefined;
   ctx.hit = undefined;
@@ -708,8 +709,12 @@ export async function gate(name: string, input: Record<string, any>, ctx: Ctx): 
   const typed = ctx.typed.get(at) ?? '';
   let verdict = name === 'open' && 'path' in ctx.opening! ? checkPath(ctx.opening.path) : check(name, input, target, typed);
   const paste = pastes(name, input, target);
-  const clip = paste && name !== 'middle_click' ? await run('pbpaste', []).then((r) => r.stdout, () => undefined) : undefined;   // a middle click may paste the selection instead
-  if (paste) verdict = checkPaste(target, clip);
+  const clipboard = () => run('pbpaste', []).then((r) => r.stdout || undefined, () => undefined);   // nothing for a picture, or when it can't be read
+  const clip = paste && paste !== 'unknown' ? await clipboard() : undefined;
+  if (paste && !(paste === 'maybe' && clip === undefined)) {
+    const v = checkPaste(target, clip);
+    if ('ask' in v) verdict = v;
+  }
   if ('decide' in verdict) {
     const context = `Task: ${ctx.task}
 Front app: ${ctx.app}${behind ? `\nThis acts on a window that is not in front: ${behind}` : ''}
@@ -730,8 +735,9 @@ ${ctx.history.forRisk() || '(none)'}`;
     const ok = await ask(verdict.ask, ctx.report, ctx.signal);
     ctx.report({ session: 'hands', state: 'working', bubble: ok ? 'thanks, going ahead' : 'ok, not doing that' });
     if (!ok) return 'the user said no; do not try it another way';
+    if (clip !== undefined && await clipboard() !== clip) return 'the clipboard changed while the user was deciding; look again';
   }
-  ctx.typed.set(at, clip === undefined ? typedAfter(typed, name, input, target) : typedAfter(typed, 'type', { text: clip.repeat(input.repeat ?? 1) }, target));
+  ctx.typed.set(at, paste === 'clip' && clip !== undefined ? typedAfter(typed, 'type', { text: clip.repeat(input.repeat ?? 1) }, target) : typedAfter(typed, name, input, target));
 }
 
 // ---- what Bob's chat model can do with its hands ----
