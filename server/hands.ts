@@ -351,7 +351,8 @@ export function riskLine(name: string, input: Record<string, any>, failed: boole
 
 export interface Outcome { state: 'done' | 'stopped' | 'refused'; notes: string[] }
 interface Did { line: string; risk: string; failed: boolean; pixels: boolean; wantShot: boolean; zoom?: string }
-/** What one step's actions need to know. `granted`: your Allow to his own question covers his next risky action. */
+/** What one step's actions need to know. `granted`: your Allow to his own question covers
+ *  the one action right after it, and is gone after that whether or not that action needed it. */
 export interface Ctx {
   scale: number; report: Report; signal: AbortSignal; task: string; app: string; history: History;
   elements: Element[]; windows: Win[]; granted: { n: number }; step: number;
@@ -543,7 +544,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
 }
 
 /** Runs one step's actions in order and stops at the first failure. Each returns a line for the history. */
-async function perform(calls: { id: string; name: string; input: unknown }[], ctx: Ctx): Promise<Did[]> {
+export async function perform(calls: { id: string; name: string; input: unknown }[], ctx: Ctx): Promise<Did[]> {
   const { scale, report, signal, elements } = ctx;
   const out: Did[] = [];
   // The drop glides to an element before he uses it; your real pointer stays where it is.
@@ -639,6 +640,8 @@ export function doing(name: string, input: Record<string, any>, elements: Elemen
 
 /** The risk check (server/risk.ts) for one action. Returns why it must not run, or nothing to go ahead. */
 export async function gate(name: string, input: Record<string, any>, ctx: Ctx): Promise<string | undefined> {
+  const allowed = ctx.granted.n > 0;   // spent here, before anything can fail: a later action must ask for itself
+  ctx.granted.n = 0;
   let target: Target | undefined;
   // press_element and type_into can reach a window behind the front one: name it, and always ask first.
   const el = name === 'press_element' || name === 'type_into' ? ctx.elements[input.element - 1] : undefined;
@@ -669,10 +672,8 @@ ${ctx.history.forRisk() || '(none)'}`;
   if (behind) {   // his own ask_user can't stand in for this one: it may not have named the window
     const what = doing(name, input, ctx.elements).replace(/^\w/, (c) => c.toLowerCase());
     verdict = { ask: `${'ask' in verdict ? `${verdict.ask} ` : ''}In ${behind}, behind the front window: ${what}?` };
-    ctx.granted.n = 0;
   }
-  if ('ask' in verdict) {
-    if (ctx.granted.n > 0) { ctx.granted.n--; return; }   // you just allowed this when he asked himself
+  if ('ask' in verdict && (behind || !allowed)) {   // allowed: you just said yes when he asked himself
     const ok = await ask(verdict.ask, ctx.report, ctx.signal);
     ctx.report({ session: 'hands', state: 'working', bubble: ok ? 'thanks, going ahead' : 'ok, not doing that' });
     if (!ok) return 'the user said no; do not try it another way';
