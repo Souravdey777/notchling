@@ -5,8 +5,8 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { complete, models, provider } from './llm.ts';
 
-/** What an action lands on: from the element list, a hit test at a click, or the focused element. */
-export interface Target { role?: string; subrole?: string; name?: string; value?: string }
+/** What an action lands on: from the element list, a hit test at a click, or the focused element, and whose it is. */
+export interface Target { role?: string; subrole?: string; name?: string; value?: string; app?: string; appId?: string }
 export type Verdict = { allow: true } | { ask: string } | { refuse: string } | { decide: string };
 
 const RISKY = new RegExp('\\b(' + [
@@ -38,18 +38,42 @@ const secret = (t?: Target) => t?.subrole === 'AXSecureTextField' || SECRET.test
 // Return in a search or address field only finds things: no need for the 1–2 s quick check.
 const search = (t?: Target) => t?.subrole === 'AXSearchField' || /^(search|find|filter|address|url)\b|\bsearch\b/i.test(t?.name ?? '');
 
-/** The instant part: allow, ask you, refuse, or hand a description to decide(). */
-export function check(name: string, input: Record<string, any>, target?: Target): Verdict {
+// Terminals, and code editors with one inside: there Return can run a command. Matched on the app's name and
+// bundle id, since names get translated. An app missing here keeps the quick check.
+const SHELL_APP = /terminal|termius|iterm|ghostty|\bwarp\b|kitty|alacritty|wezterm|\bhyper\b|\btabby\b|\brio\b|^code\b|visual studio code|vscod|cursor|windsurf|antigravity|\bkiro\b|\bzed\b|jetbrains|android.studio|\bnova\b|emacs|macvim/i;
+// Not their one-line boxes (find, go to file). No role at all counts: some terminals share no accessibility info.
+const shell = (t?: Target) => [t?.app, t?.appId].some((a) => a && SHELL_APP.test(a)) && !/^AX(TextField|ComboBox)$/.test(t?.role ?? '');
+const RUN_KEY = /(^|\+)return$|^ctrl\+[jmo]$/;   // a shell takes ctrl+j, ctrl+m and ctrl+o as Return
+const askRun = (t: Target | undefined, typed: string): Verdict => ({ ask: `Press Return in ${t?.app}? I typed ` +
+  (typed.length > 200 ? `${JSON.stringify(`${typed.slice(0, 120)} … ${typed.slice(-60)}`)} (${typed.length} characters).` : `${JSON.stringify(typed)}.`) });
+
+/** What he has typed at a prompt and not run yet, after this action. Kept on the Mac: it goes into your question,
+ *  never to the quick check. Only ctrl+c drops it; other edits (ctrl+u, arrows) can be undone, so they still ask. */
+export function typedAfter(typed: string, name: string, input: Record<string, any>, target?: Target): string {
+  if (!shell(target)) return typed;
+  if (name === 'type' || name === 'type_into') return (typed + (input.text ?? '')).split(/[\r\n]/).at(-1)!;
+  if (name !== 'key' && name !== 'hold_key') return typed;
+  const k = normKey(String(input.text ?? ''));
+  return RUN_KEY.test(k) || k === 'ctrl+c' ? '' : typed;
+}
+
+/** The instant part: allow, ask you, refuse, or hand a description to decide(). `typed`: see typedAfter(). */
+export function check(name: string, input: Record<string, any>, target?: Target, typed = ''): Verdict {
   switch (name) {
     case 'type':
     case 'type_into':
       if (secret(target)) return { refuse: 'That looks like a password or code field, so you need to type that yourself.' };
+      if (shell(target)) {
+        const runs = /^([\s\S]*)[\r\n]/.exec(typed + (input.text ?? ''))?.[1].trim();   // all that comes before the last Return
+        if (runs) return askRun(target, runs);
+      }
       if (/[\r\n]/.test(input.text ?? '')) return { decide: `type ${JSON.stringify(input.text)} (which presses Return) into ${what(target)}` };
       return { allow: true };
     case 'key':
     case 'hold_key': {
       const k = normKey(String(input.text ?? ''));
       if (DANGER_KEYS[k]) return { ask: `Press ${input.text}? It ${DANGER_KEYS[k]}.` };
+      if (typed.trim() && shell(target) && RUN_KEY.test(k)) return askRun(target, typed.trim());
       if (/(^|\+)return$/.test(k) && k !== 'shift+return' && !(k === 'return' && search(target))) {
         return { decide: `press ${input.text} in ${what(target)}` };
       }

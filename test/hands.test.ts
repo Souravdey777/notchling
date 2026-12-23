@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { answer, ask, doing, gate, HandsError, History, instant, pickApp, plan, riskLine, table, type Ctx } from '../server/hands';
+import { answer, ask, doing, gate, HandsError, History, instant, perform, pickApp, plan, riskLine, table, type Ctx } from '../server/hands';
 import { decide } from '../server/risk';
 import type { BuddyEvent } from '../server/events';
 
@@ -11,6 +11,27 @@ vi.mock('../server/risk', async (real) => ({
   ...(await real<typeof import('../server/risk')>()),
   decide: vi.fn(async () => ({ consequential: false, question: '' })),
 }));
+
+// No test may touch the real Mac: the native helper is a stand-in that answers and records what it is told
+// (`focus` is what its `inspect` reports), and execFile (open, swiftc, screencapture) only records.
+const mac = vi.hoisted(() => ({ focus: {} as Record<string, unknown>, ops: [] as Record<string, unknown>[], ran: [] as string[][] }));
+vi.mock('node:child_process', async (real) => {
+  const { EventEmitter } = await import('node:events');
+  const { PassThrough } = await import('node:stream');
+  return {
+    ...(await real<typeof import('node:child_process')>()),
+    execFile: (cmd: string, args: string[], done: (e: null, out: { stdout: string }) => void) => { mac.ran.push([cmd, ...args]); done(null, { stdout: '' }); },
+    spawn: () => {
+      const stdout = new PassThrough();
+      const stdin = { write: (line: string) => {
+        const cmd = JSON.parse(line);
+        mac.ops.push(cmd);
+        stdout.write(JSON.stringify({ id: cmd.id, ok: true, ...(cmd.op === 'inspect' ? mac.focus : {}) }) + '\n');
+      } };
+      return Object.assign(new EventEmitter(), { stdin, stdout, exitCode: null, kill: () => {} });
+    },
+  };
+});
 
 const BIN = path.join(import.meta.dirname, '../native/.build/bob-hands');
 
@@ -100,7 +121,7 @@ describe('risk gate', () => {
   const windows = [{ app: 'TextEdit', title: 'Draft', front: true }, { app: 'TextEdit', title: 'Passwords.txt', front: false }];
   const ctx = (seen: BuddyEvent[], history = new History()): Ctx => ({
     scale: 1, report: (e) => { seen.push(e); if (e.confirm) queueMicrotask(() => answer(e.confirm!, false)); }, signal: new AbortController().signal,
-    task: 'make the title bold', app: 'TextEdit', history, elements, windows, granted: { n: 1 }, step: 1,
+    task: 'make the title bold', app: 'TextEdit', history, elements, windows, granted: { n: 1 }, typed: { text: '' }, step: 1,
   });
 
   it('always asks before acting on a window that is not in front', async () => {
@@ -112,6 +133,37 @@ describe('risk gate', () => {
     const seen: BuddyEvent[] = [];
     expect(await gate('press_element', { element: 1 }, ctx(seen))).toBeUndefined();   // front window: no question
     expect(seen.some((e) => e.confirm)).toBe(false);
+  });
+
+  const call = (name: string, input: object) => ({ id: name, name, input });
+
+  it('shows you what he typed before Return runs it, and never sends it to the quick check', async () => {
+    mac.focus = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };   // opened during this step: ctx still says TextEdit
+    mac.ops.length = 0;
+    vi.mocked(decide).mockClear();
+    const seen: BuddyEvent[] = [];
+    const c = { ...ctx(seen), granted: { n: 0 } };
+    const enter = call('key', { text: 'Return' });
+    const did = await perform([call('type', { text: 'rm ' }), call('type', { text: '-rf ~' }), enter], c);
+    expect(did.map((d) => d.failed)).toEqual([false, false, true]);
+    expect(seen.find((e) => e.confirm)?.bubble).toBe('Press Return in Terminal? I typed "rm -rf ~".');
+    expect((await perform([enter], { ...c, step: 2 }))[0].line).toMatch(/said no/);   // a no doesn't use it up
+    expect(mac.ops.filter((o) => o.op === 'key')).toEqual([]);
+    expect(decide).not.toHaveBeenCalled();
+    // Once you allow it, the line is gone: the next Return is an ordinary one.
+    const yes = { ...c, report: (e: BuddyEvent) => { if (e.confirm) queueMicrotask(() => answer(e.confirm!, true)); } };
+    expect((await perform([enter, enter], yes)).map((d) => d.failed)).toEqual([false, false]);
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(decide).mock.calls[0].slice(1, 3).join()).not.toMatch(/rm|rf/);
+    mac.focus = {};
+  });
+
+  it('counts text typed into a terminal field from the list', async () => {
+    const seen: BuddyEvent[] = [];
+    const c = { ...ctx(seen), granted: { n: 0 }, app: 'iTerm2', elements: [{ id: 1, win: 0, role: 'AXTextArea', x: 0, y: 0, w: 9, h: 9 }],
+      windows: [{ app: 'iTerm2', title: '', front: true }] };
+    await perform([call('type_into', { element: 1, text: 'ls' }), call('key', { text: 'Return' })], c);   // no focus info: the step's app stands in
+    expect(seen.find((e) => e.confirm)?.bubble).toBe('Press Return in iTerm2? I typed "ls".');
   });
 
   it("keeps the model's free text out of the risk check", async () => {

@@ -283,7 +283,7 @@ func target() -> [String: Any] {
     targetPid = pid
     let app = NSRunningApplication(processIdentifier: pid)
     app?.activate()
-    return ["app": app?.localizedName ?? (w[kCGWindowOwnerName as String] as? String ?? "?"), "pid": pid]
+    return ["app": app?.localizedName ?? (w[kCGWindowOwnerName as String] as? String ?? "?"), "id": app?.bundleIdentifier ?? "", "pid": pid]
   }
   return ["app": "none", "pid": 0]
 }
@@ -368,8 +368,13 @@ func inspect(_ at: CGPoint?) -> [String: Any] {
   } else if let f = value(system, kAXFocusedUIElementAttribute), CFGetTypeID(f) == AXUIElementGetTypeID() {
     hit = (f as! AXUIElement)
   }
-  guard let e = hit else { return [:] }
   var out: [String: Any] = [:]
+  // Which app gets the keys, named even when it shares no accessibility info (some terminals).
+  if at == nil, let app = NSWorkspace.shared.frontmostApplication {
+    out["app"] = app.localizedName ?? ""
+    out["appId"] = app.bundleIdentifier ?? ""
+  }
+  guard let e = hit else { return out }
   // A click often lands on a label inside a button: walk up a little to the control that owns it.
   var node: AXUIElement? = e
   for _ in 0..<3 {

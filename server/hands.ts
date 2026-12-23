@@ -16,7 +16,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { promisify } from 'node:util';
 import type { BuddyEvent } from './events.ts';
-import { check, decide, type Target } from './risk.ts';
+import { check, decide, typedAfter, type Target } from './risk.ts';
 
 const TASK_LIMIT = 5 * 60_000;
 const MAX_STEPS = 30;
@@ -351,10 +351,11 @@ export function riskLine(name: string, input: Record<string, any>, failed: boole
 
 export interface Outcome { state: 'done' | 'stopped' | 'refused'; notes: string[] }
 interface Did { line: string; risk: string; failed: boolean; pixels: boolean; wantShot: boolean; zoom?: string }
-/** What one step's actions need to know. `granted`: your Allow to his own question covers his next risky action. */
+/** What one step's actions need to know. `granted`: your Allow to his own question covers his next risky action.
+ *  `typed`: what he typed at a prompt and hasn't run (typedAfter). */
 export interface Ctx {
-  scale: number; report: Report; signal: AbortSignal; task: string; app: string; history: History;
-  elements: Element[]; windows: Win[]; granted: { n: number }; step: number;
+  scale: number; report: Report; signal: AbortSignal; task: string; app: string; appId?: string; history: History;
+  elements: Element[]; windows: Win[]; granted: { n: number }; typed: { text: string }; step: number;
 }
 
 /** A fresh helper: macOS applies a newly allowed permission only to processes started after it, so a helper
@@ -443,7 +444,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
 
     if (quick) {
       const did = await perform([{ id: 'instant', name: quick.name, input: quick.input }],
-        { scale, report, signal: ac.signal, task, app: 'the front app', history: new History(), elements: [], windows: [], granted: { n: 0 }, step: 1 });
+        { scale, report, signal: ac.signal, task, app: 'the front app', history: new History(), elements: [], windows: [], granted: { n: 0 }, typed: { text: '' }, step: 1 });
       if (did[0].failed) throw new HandsError(did[0].line);
       return { state: 'done', notes: ['Done.'] };
     }
@@ -453,12 +454,12 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     const client = claude ? anthropic() : undefined;
     const STRONG = (provider() === 'claude' && process.env.BOB_HANDS_MODEL) || models().strong;   // the fast model lost its way on multi-step tasks
     const history = new History();
-    const granted = { n: 0 };
+    const granted = { n: 0 }, typed = { text: '' };
     let plan = '';
     let model = STRONG, needShot = true, zoom: string | undefined, fails = 0, same = 0, last = '';
     for (let step = 1; step <= MAX_STEPS; step++) {
       stepsTaken = step;
-      const front = await act<{ app: string }>('target');
+      const front = await act<{ app: string; id?: string }>('target');
       taskApp = front.app;
       const { elements, windows = [] } = await act<{ elements: Element[]; windows?: Win[] }>('elements');
       if (elements.length < 5) needShot = true;
@@ -481,7 +482,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
         plan = m[1].trim();
         return (m[2] ?? '').trim();
       }
-      const ctx: Ctx = { scale, report, signal: ac.signal, task, app: front.app, history, elements, windows, granted, step };
+      const ctx: Ctx = { scale, report, signal: ac.signal, task, app: front.app, appId: front.id, history, elements, windows, granted, typed, step };
       const did: Did[] = [];
       if (!claude) {   // Gemini or the local model: one reply, then its actions in order
         const r = await complete({ model, system: SYSTEM, messages: [{ role: 'user', content: asParts(content) }], tools: PLAIN_TOOLS, maxTokens: 2048, signal: ac.signal });
@@ -543,7 +544,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
 }
 
 /** Runs one step's actions in order and stops at the first failure. Each returns a line for the history. */
-async function perform(calls: { id: string; name: string; input: unknown }[], ctx: Ctx): Promise<Did[]> {
+export async function perform(calls: { id: string; name: string; input: unknown }[], ctx: Ctx): Promise<Did[]> {
   const { scale, report, signal, elements } = ctx;
   const out: Did[] = [];
   // The drop glides to an element before he uses it; your real pointer stays where it is.
@@ -652,8 +653,9 @@ export async function gate(name: string, input: Record<string, any>, ctx: Ctx): 
       target = await act<Target>('inspect', { at });
     } else if (['type', 'key', 'hold_key'].includes(name)) target = await act<Target>('inspect');   // what has focus
   } catch { /* no accessibility info: the rules judge the action alone */ }
+  if (!target?.app) target = { ...target, app: ctx.app, appId: ctx.appId };
 
-  let verdict = check(name, input, target);
+  let verdict = check(name, input, target, ctx.typed.text);
   if ('decide' in verdict) {
     const context = `Task: ${ctx.task}
 Front app: ${ctx.app}${behind ? `\nThis acts on a window that is not in front: ${behind}` : ''}
@@ -677,6 +679,7 @@ ${ctx.history.forRisk() || '(none)'}`;
     ctx.report({ session: 'hands', state: 'working', bubble: ok ? 'thanks, going ahead' : 'ok, not doing that' });
     if (!ok) return 'the user said no; do not try it another way';
   }
+  ctx.typed.text = typedAfter(ctx.typed.text, name, input, target);
 }
 
 // ---- what Bob's chat model can do with its hands ----
