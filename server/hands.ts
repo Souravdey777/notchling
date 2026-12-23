@@ -16,7 +16,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { promisify } from 'node:util';
 import type { BuddyEvent } from './events.ts';
-import { check, decide, type Target } from './risk.ts';
+import { check, decide, pressed, type Target } from './risk.ts';
 import { doubt, unsupported } from './claims.ts';
 
 const TASK_LIMIT = 5 * 60_000;
@@ -671,7 +671,7 @@ export async function gate(name: string, input: Record<string, any>, ctx: Ctx): 
       const at = input.coordinate ? [input.coordinate[0] * ctx.scale, input.coordinate[1] * ctx.scale]
         : await act<{ x: number; y: number }>('cursor').then((p) => [p.x, p.y]);
       target = await act<Target>('inspect', { at });
-      ctx.hit = target.name;
+      ctx.hit = pressed(target);
     } else if (['type', 'key', 'hold_key'].includes(name)) target = await act<Target>('inspect');   // what has focus
   } catch { /* no accessibility info: the rules judge the action alone */ }
 

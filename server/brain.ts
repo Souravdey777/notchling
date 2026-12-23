@@ -75,9 +75,10 @@ function remember(user: string, said: string, lines: string[]) {
   if (history.length > MAX_TURNS * 2) history.splice(0, 2);
   ran = [...ran, ...lines].slice(-10);
 }
-/** "Open Safari", "lock the screen": done without a model (server/index.ts), and remembered like the rest. */
+/** "Open Safari", "lock the screen": done without a model (server/index.ts), and remembered like the rest.
+ *  The result goes in the log only: a song or program name comes from outside, and isn't Bob's own words. */
 export const rememberCommand = (text: string, result: string) =>
-  remember(text, result, [`command "${plain(text, 100)}": ${plain(result, 200)}`]);
+  remember(text, 'OK.', [`command "${plain(text, 100)}": ${plain(result, 200)}`]);
 
 let busy = false;
 
