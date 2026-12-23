@@ -6,7 +6,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { complete, models, provider } from './llm.ts';
 
 /** What an action lands on: from the element list, a hit test at a click, or the focused element. */
-export interface Target { role?: string; subrole?: string; name?: string; value?: string }
+export interface Target { role?: string; subrole?: string; name?: string; value?: string; label?: string }   // label: the control's own title, never its contents
 export type Verdict = { allow: true } | { ask: string } | { refuse: string } | { decide: string };
 
 const RISKY = new RegExp('\\b(' + [
@@ -35,6 +35,8 @@ export function normKey(combo: string): string {
 
 const what = (t?: Target) => (t?.name ? `"${t.name}"` : 'that');
 const secret = (t?: Target) => t?.subrole === 'AXSecureTextField' || SECRET.test(t?.name ?? '');
+/** What a click hit, for the record of what ran: a control's own title only, never a field, a link or a line of text. */
+export const pressed = (t: Target) => (/^AX(Button|MenuItem|MenuBarItem|MenuButton|PopUpButton|CheckBox|RadioButton)$/.test(t.role ?? '') && !secret(t) ? t.label : undefined);
 // Return in a search or address field only finds things: no need for the 1–2 s quick check.
 const search = (t?: Target) => t?.subrole === 'AXSearchField' || /^(search|find|filter|address|url)\b|\bsearch\b/i.test(t?.name ?? '');
 

@@ -369,6 +369,8 @@ func inspect(_ at: CGPoint?) -> [String: Any] {
     hit = (f as! AXUIElement)
   }
   guard let e = hit else { return [:] }
+  var pid: pid_t = 0
+  let secretive = AXUIElementGetPid(e, &pid) != .success || secretApp(NSRunningApplication(processIdentifier: pid))
   var out: [String: Any] = [:]
   // A click often lands on a label inside a button: walk up a little to the control that owns it.
   var node: AXUIElement? = e
@@ -379,6 +381,8 @@ func inspect(_ at: CGPoint?) -> [String: Any] {
       out["role"] = role
       if let sub = text(n, kAXSubroleAttribute) { out["subrole"] = sub }
       if let name = text(n, kAXTitleAttribute) ?? text(n, kAXDescriptionAttribute) ?? text(n, kAXValueAttribute) { out["name"] = name }
+      // label: safe to remember. name can be a field's contents, and nothing in a password manager is.
+      out["label"] = secretive ? nil : text(n, kAXTitleAttribute) ?? text(n, kAXDescriptionAttribute)
       if ACTIONABLE.contains(role) { break }
     }
     if let parent = value(n, kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID() { node = (parent as! AXUIElement) } else { node = nil }

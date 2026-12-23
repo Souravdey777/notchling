@@ -8,6 +8,10 @@ Downloads are on [GitHub Releases](https://github.com/Souravdey777/notchling/rel
 
 ### Added
 - Issue forms for bug reports and feature requests, and a pull request template ([#24](https://github.com/Souravdey777/notchling/pull/24)).
+- News about Bob: now and then a tile and one bubble, such as "Bob's on Peerlist". Click to open it, × to put it away for good; turn it off in **Nudges and alerts**.
+
+### Fixed
+- With a local model or Gemini, a reply that says something is done ("Email sent!") is checked against what Bob's hands really did. If nothing shows it, he says so first and lists the steps that did run. He remembers those steps for follow-up questions, also when a turn breaks half way, and a task that did nothing no longer ends as done ([#57](https://github.com/Souravdey777/notchling/issues/57)).
 
 ## [0.0.4] - 2026-12-20
 
