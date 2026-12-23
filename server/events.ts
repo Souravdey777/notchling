@@ -25,11 +25,11 @@ export interface BuddyEvent {
   dictate?: 'start' | 'stop' | 'cancel';   // hold-Fn dictation: the page records while it's held
 }
 
-/** A non-session tile. at: the meeting's start, or when focus ends (ms since 1970). */
+/** A non-session tile. at: the meeting's start, when focus ends, or when news goes stale (ms since 1970). */
 export interface Card {
-  id: string; kind: 'meeting' | 'focus' | 'update' | 'music'; title: string;
-  at?: number; url?: string; held?: string[];   // url: the call link (update: the DMG; music: the player app); held: what focus kept quiet
-  note?: string;                                // update: the release's headline; music: the artist
+  id: string; kind: 'meeting' | 'focus' | 'update' | 'music' | 'news'; title: string;
+  at?: number; url?: string; held?: string[];   // url: the call link (update: the DMG; news: its page; music: the player app); held: what focus kept quiet
+  note?: string;                                // update: the release's headline; music: the artist; news: what a click does
   playing?: boolean;                            // music: false while paused
 }
 
@@ -43,6 +43,16 @@ export function updateCard(body: unknown): Card | null {
   if (typeof url !== 'string' || !RELEASE_URL.test(url)) return null;
   const note = typeof headline === 'string' ? redact(headline.replace(/\s+/g, ' ').trim()).slice(0, 90) : '';
   return { id: 'update', kind: 'update', title: `Bob v${version}`, url, note: note || undefined };
+}
+
+/** News from Bob's maker (site/news.json, POST /news) -> its tile, or null when there is none, it's over or it looks wrong. */
+export function newsCard(body: unknown, now = Date.now()): Card | null {
+  const { id, title, note, url, until } = (body ?? {}) as Record<string, unknown>;
+  if (typeof id !== 'string' || !/^[\w.-]{1,60}$/.test(id) || typeof title !== 'string' || typeof url !== 'string' || typeof until !== 'string') return null;
+  const line = (s: string, n: number) => s.replace(/\s+/g, ' ').trim().slice(0, n);
+  const at = Date.parse(until);
+  if (!line(title, 60) || !(at > now) || !URL.canParse(url) || new URL(url).protocol !== 'https:') return null;
+  return { id: `news:${id}`, kind: 'news', title: line(title, 60), note: (typeof note === 'string' && line(note, 40)) || undefined, url: new URL(url).href, at };
 }
 
 export interface HookPayload {
