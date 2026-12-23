@@ -32,7 +32,8 @@ const DANGER_KEYS: Record<string, [does: string, said: RegExp]> = {
   'cmd+shift+delete': ['empties the Trash', /\bempty\b/i], 'cmd+alt+delete': ['deletes it right away', /\b(delete|erase)\b/i],
 };
 
-/** "super+BackSpace" → "cmd+delete": one spelling per key, modifiers in a fixed order. */
+/** "super+BackSpace" → "cmd+delete": one spelling per key, modifiers in a fixed order. Reads a combo as parse() in
+ *  native/hands.swift does: empty parts are skipped, fn is a modifier (it changes nothing here), the last key is the one pressed. */
 export function normKey(combo: string): string {
   const alias: Record<string, string> = {
     super: 'cmd', command: 'cmd', meta: 'cmd', win: 'cmd', control: 'ctrl', option: 'alt',
@@ -41,7 +42,7 @@ export function normKey(combo: string): string {
   const order = ['cmd', 'ctrl', 'alt', 'shift'];
   const parts = combo.toLowerCase().replace(/_/g, '').split('+').map((p) => alias[p] ?? p);
   const mods = order.filter((m) => parts.includes(m));
-  return [...mods, ...parts.filter((p) => !order.includes(p))].join('+');
+  return [...mods, ...parts.filter((p) => p && p !== 'fn' && !order.includes(p)).slice(-1)].join('+');
 }
 
 const what = (t?: Target) => (t?.name ? `"${t.name}"` : 'that');
@@ -56,18 +57,42 @@ const search = (t?: Target) => t?.subrole === 'AXSearchField' || /^(search|find|
 const SHELL_APP = /terminal|termius|iterm|ghostty|\bwarp\b|kitty|alacritty|wezterm|\bhyper\b|\btabby\b|\brio\b|^code\b|visual studio code|vscod|cursor|windsurf|antigravity|\bkiro\b|\bzed\b|jetbrains|android.studio|\bnova\b|emacs|macvim/i;
 // Not their one-line boxes (find, go to file). No role at all counts: some terminals share no accessibility info.
 const shell = (t?: Target) => [t?.app, t?.appId].some((a) => a && SHELL_APP.test(a)) && !/^AX(TextField|ComboBox)$/.test(t?.role ?? '');
-const RUN_KEY = /(^|\+)return$|^ctrl\+[jmo]$/;   // a shell takes ctrl+j, ctrl+m and ctrl+o as Return
+const RUN_KEY = /(^|\+)return$|(^|\+)ctrl\+(\w+\+)*[jmo]$/;   // a shell takes ctrl+j, ctrl+m and ctrl+o as Return
 // All of it, never cut: whatever is left out is where a second command hides. The island scrolls a long one,
 // and takes no Allow until its end has been on screen.
 const askRun = (t: Target | undefined, typed: string): Verdict =>
-  ({ ask: `Press Return in ${t?.app}? ${typed ? `I typed ${JSON.stringify(typed)}.` : "I can't tell what is on the line."}` });
+  ({ ask: `Press Return in ${t?.app}? ${typed ? `I typed ${JSON.stringify(typed)}.${/\[clicked/.test(typed) ? ' A click can paste or change the line, so check it there.' : ''}` : "I can't tell what is on the line."}` });
+
+/** Every action that presses the mouse. */
+export const POINTER = /click|drag|mouse_(down|up)$/;
+/** Text as he may type it: no control characters but Tab and Return. In a terminal the others are keys (\x0f runs the line). */
+export const typable = (s: string) => s.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
+
+/** Whether this puts text into a terminal, where a line break runs what comes before it. 'clip': what the clipboard holds.
+ *  'unknown': a drop, or a middle click, which may paste the selection. 'maybe': a menu item, since "Paste" is translated. */
+export function pastes(name: string, input: Record<string, any>, t?: Target): 'clip' | 'unknown' | 'maybe' | undefined {
+  if (!shell(t)) return;
+  if (/^(middle_click|left_click_drag|left_mouse_up)$/.test(name)) return 'unknown';
+  if (/key$/.test(name)) return /^(cmd|ctrl)\+(\w+\+)*v$/.test(normKey(String(input.text ?? ''))) ? 'clip' : undefined;
+  if (name !== 'press_element' && !POINTER.test(name)) return;
+  return /^paste\b/i.test(t?.label ?? t?.name ?? '') ? 'clip' : t?.role === 'AXMenuItem' ? 'maybe' : undefined;
+}
+/** `clip`: the text on the clipboard, empty for a picture, or nothing when it can't be known. One plain line is only typed, so it passes. */
+export function checkPaste(kind: 'clip' | 'unknown' | 'maybe', t: Target | undefined, clip?: string): Verdict {
+  if (clip === '' ? kind === 'maybe' : clip !== undefined && !/[\x00-\x08\x0a-\x1f\x7f]/.test(clip)) return { allow: true };
+  return { ask: `${kind === 'maybe' ? `Click ${what(t)} in ${t?.app}? If that pastes,` : `Paste into ${t?.app}?`} ${clip ? `${kind === 'maybe' ? 'it' : 'It'} can run right away: ${JSON.stringify(clip)}.` : "I can't tell what that would paste."}` };
+}
 
 /** What he has typed at one app's prompt and not run yet, after this action. Kept on the Mac: it goes into your question,
  *  never to the quick check. Only ctrl+c drops it. Any other key can change the line (Tab, arrows,
- *  ⌘V), so it is written down as pressed: "rm -rf ~/Doc[tab]". */
+ *  ⌘V), and so can a click, so it is written down as pressed: "rm -rf ~/Doc[tab]". */
 export function typedAfter(typed: string, name: string, input: Record<string, any>, target?: Target): string {
   if (!shell(target)) return typed;
   if (name === 'type' || name === 'type_into') return (typed + (input.text ?? '')).split(/[\r\n]/).at(-1)!;
+  if (name === 'press_element' || POINTER.test(name)) {   // Edit › Paste, a middle click, dropped text
+    const on = pressed({ ...target, label: target?.label ?? target?.name });
+    return `${typed}[clicked${on ? ` ${on}` : ''}]`;
+  }
   if (name !== 'key' && name !== 'hold_key') return typed;
   const k = normKey(String(input.text ?? ''));
   return RUN_KEY.test(k) || k === 'ctrl+c' ? '' : `${typed}[${k}${input.repeat > 1 ? ` ×${input.repeat}` : ''}]`;
@@ -170,6 +195,9 @@ export function check(name: string, input: Record<string, any>, target?: Target,
     case 'left_click':
     case 'double_click':
     case 'triple_click':
+    case 'middle_click':
+    case 'left_mouse_up':   // press and release by hand is a click too
+    case 'left_click_drag':
     case 'press_element':
       if (target?.name && RISKY.test(target.name)) {
         return { ask: `Click ${what(target)}?`, covers: coveredBy(target.name) };

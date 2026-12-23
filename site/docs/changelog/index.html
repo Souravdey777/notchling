@@ -12,10 +12,10 @@
   "@context": "https://schema.org",
   "@type": "TechArticle",
   "headline": "Bob the Notchling changelog: every release, with downloads",
-  "description": "What changed in each version of Bob the Notchling, newest first, from 0.0.1 to 0.0.4, with a .dmg download for every release.",
+  "description": "What changed in each version of Bob the Notchling, newest first, from 0.0.1 to 0.0.5, with a .dmg download for every release.",
   "url": "https://notchling.souravdey.space/docs/changelog/",
   "image": "https://notchling.souravdey.space/media/og.jpg",
-  "dateModified": "2026-12-21T00:00:00+00:00",
+  "dateModified": "2026-12-23T00:00:00+00:00",
   "inLanguage": "en",
   "author": {
     "@type": "Person",
@@ -54,8 +54,8 @@
 <link rel="icon" href="/media/icon.webp">
 <meta property="og:title" content="Bob the Notchling changelog: every release, with downloads">
 <meta name="twitter:title" content="Bob the Notchling changelog: every release, with downloads">
-<meta property="og:description" content="What changed in each version of Bob the Notchling, newest first, from 0.0.1 to 0.0.4, with a .dmg download for every release.">
-<meta name="twitter:description" content="What changed in each version of Bob the Notchling, newest first, from 0.0.1 to 0.0.4, with a .dmg download for every release.">
+<meta property="og:description" content="What changed in each version of Bob the Notchling, newest first, from 0.0.1 to 0.0.5, with a .dmg download for every release.">
+<meta name="twitter:description" content="What changed in each version of Bob the Notchling, newest first, from 0.0.1 to 0.0.5, with a .dmg download for every release.">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Bob the Notchling">
 <meta name="twitter:image" content="https://notchling.souravdey.space/media/og.jpg">
@@ -137,7 +137,7 @@
 <div class="layout">
 <aside>
   <b>Changelog</b>
-  <a href="#unreleased">Unreleased</a>
+  <a href="#v0.0.5">0.0.5 <small>23 December 2026</small></a>
   <a href="#v0.0.4">0.0.4 <small>20 December 2026</small></a>
   <a href="#v0.0.3">0.0.3 <small>18 December 2026</small></a>
   <a href="#v0.0.2">0.0.2 <small>17 December 2026</small></a>
@@ -151,12 +151,24 @@
 <h1>Changelog</h1>
 <p class="lede">What changed in each version of Bob, newest first. Every release is for Macs with Apple silicon. Not notarized yet: the first time, right-click the app in Applications and choose Open (<a href="/docs/#first-open">more</a>).</p>
 
-<section id="unreleased">
-  <div class="ver"><h2><a class="anchor" href="#unreleased">Unreleased</a></h2><span class="tag">On main, not in a release yet</span></div>
+<section id="v0.0.5">
+  <div class="ver"><h2><a class="anchor" href="#v0.0.5">0.0.5</a></h2><time datetime="2026-12-23">23 December 2026</time><a class="dl" href="https://github.com/Souravdey777/notchling/releases/download/v0.0.5/Bob-the-Notchling-0.0.5-arm64.dmg" data-v="0.0.5">Download 0.0.5</a></div>
+  <p>Bob asks before anything runs in a terminal, says only what he really did, and writes proper notes when you dictate.</p>
+  <h3>Fixed</h3>
+  <ul>
+    <li>In a terminal or code editor, Bob asks before he presses Return, and shows you the whole command he typed. He also asks before a paste that could run something (<a href="https://github.com/Souravdey777/notchling/pull/62">#62</a>, reported in <a href="https://github.com/Souravdey777/notchling/issues/45">#45</a>).</li>
+    <li>Bob asks before he opens anything that can run or install, such as a script, a <code>.pkg</code> or an app from Downloads, and before he opens files outside your usual folders (<a href="https://github.com/Souravdey777/notchling/pull/62">#62</a>).</li>
+    <li>When you click Allow, it covers only what Bob asked about, and only his very next action. A long question scrolls, and you can allow it once you've reached the end (<a href="https://github.com/Souravdey777/notchling/pull/62">#62</a>).</li>
+    <li>With Gemini or a local model, a reply that says something is done ("Email sent!") is checked against what Bob really did. If nothing shows it, he says so first and lists the steps that did run (<a href="https://github.com/Souravdey777/notchling/pull/61">#61</a>, reported in <a href="https://github.com/Souravdey777/notchling/issues/57">#57</a>).</li>
+  </ul>
   <h3>Added</h3>
   <ul>
-    <li>Issue forms for bug reports and feature requests, and a pull request template (<a href="https://github.com/Souravdey777/notchling/pull/24">#24</a>).
-</li></ul>
+    <li>Dictate into a notes app and you get notes, with headings and lists where you listed things. This works in Notes, Notion, Obsidian, Bear, Craft, Pages and Word (<a href="https://github.com/Souravdey777/notchling/pull/25">#25</a>).</li>
+    <li>From the source folder, <code>npx bob status</code> tells you whether Bob's Claude Code hooks are installed and whether he's answering (<a href="https://github.com/Souravdey777/notchling/pull/26">#26</a>).</li>
+    <li>News about Bob: now and then a tile and one bubble, such as "Bob's on Peerlist". Click to open it, × to put it away for good. You can turn it off in <b>Nudges and alerts</b> (<a href="https://github.com/Souravdey777/notchling/pull/61">#61</a>).</li>
+    <li>For contributors: tests and type checks run on every pull request (<a href="https://github.com/Souravdey777/notchling/pull/12">#12</a>), and there are forms for bug reports and feature requests (<a href="https://github.com/Souravdey777/notchling/pull/24">#24</a>).</li>
+  </ul>
+  <p>Thanks to <a href="https://github.com/arbsaad">@arbsaad</a>, who wrote the terminal and file checks, <a href="https://github.com/LuisMoreStudio">@LuisMoreStudio</a>, who found the gaps behind them, <a href="https://github.com/headhunter-in-residence">@headhunter-in-residence</a>, who reported the false "Email sent!", <a href="https://github.com/kapilchauhan77">@kapilchauhan77</a>, who added notes dictation, <code>npx bob status</code> and the issue forms, and <a href="https://github.com/DannyHasen">@DannyHasen</a>, who set up the automatic checks.</p>
 </section>
 <section id="v0.0.4">
   <div class="ver"><h2><a class="anchor" href="#v0.0.4">0.0.4</a></h2><time datetime="2026-12-20">20 December 2026</time><a class="dl" href="https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-arm64.dmg" data-v="0.0.4">Download 0.0.4</a></div>

@@ -16,9 +16,9 @@
   "url": "https://notchling.souravdey.space/",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "macOS (Apple silicon)",
-  "softwareVersion": "0.0.4",
+  "softwareVersion": "0.0.5",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-  "downloadUrl": "https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-arm64.dmg",
+  "downloadUrl": "https://github.com/Souravdey777/notchling/releases/download/v0.0.5/Bob-the-Notchling-0.0.5-arm64.dmg",
   "screenshot": "https://notchling.souravdey.space/media/og.jpg",
   "image": "https://notchling.souravdey.space/media/og.jpg",
   "license": "https://opensource.org/licenses/MIT",
@@ -410,7 +410,7 @@
       <div class="card reveal"><h3>Hands on your Mac</h3><p>Ask him to do something and he does it while you watch, with his own cursor, step by step on the island, with a Stop button.</p></div>
       <div class="card reveal"><h3>Asks before it matters</h3><p>Sending, deleting, paying, accepting or installing? He asks first: <span class="k">↩</span> allows, <span class="k">esc</span> cancels. The check is in code, not left to the model.</p></div>
       <div class="card reveal"><h3>Talk to him</h3><p>Press <span class="k">⇧⌘Space</span> and just talk. He listens, answers in a box above his head, and keeps listening until you stop.</p></div>
-      <div class="card reveal"><h3>Dictate anywhere</h3><p>Hold <span class="k">Fn</span>, talk, let go. Your words are cleaned up for the app in front, an email, a chat or a prompt, and typed where your caret is.</p></div>
+      <div class="card reveal"><h3>Dictate anywhere</h3><p>Hold <span class="k">Fn</span>, talk, let go. Your words are cleaned up for the app in front, an email, a chat, notes or a prompt, and typed where your caret is.</p></div>
       <div class="card reveal"><h3>Instant commands</h3><p>“Lock the screen”, “dark mode”, “empty the trash”, “kill port 3000”, “pause”: done on the spot, with no model. Open any app by whatever name you call it.</p></div>
       <div class="card reveal"><h3>Reads your screen</h3><p>“Copy the text on screen” or “read the QR code” and it's on your clipboard. Apple's Vision does it on your Mac; nothing is uploaded.</p></div>
       <div class="card reveal"><h3>Tells you what's new</h3><p>When a new version is out, he says so once, shows a tile with its headline, and downloads it in one click.</p></div>
@@ -536,8 +536,8 @@
   <div class="wrap">
     <img class="icon" src="media/icon.webp" width="128" height="128" alt="">
     <h2 class="reveal">Get Bob.</h2>
-    <p class="sub reveal">Version 0.0.4 · macOS on Apple silicon · about 210 MB</p>
-    <div class="buttons"><a class="btn primary dmg" id="dmg" href="https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-arm64.dmg">Download for Mac</a></div>
+    <p class="sub reveal">Version 0.0.5 · macOS on Apple silicon · about 210 MB</p>
+    <div class="buttons"><a class="btn primary dmg" id="dmg" href="https://github.com/Souravdey777/notchling/releases/download/v0.0.5/Bob-the-Notchling-0.0.5-arm64.dmg">Download for Mac</a></div>
     <p class="small">Not notarized yet: the first time, right-click the app and choose Open.</p>
     <div class="brew reveal"><p class="small">Or with Homebrew:</p><div class="cmd"><code id="brew">brew tap souravdey777/tap &amp;&amp; brew trust souravdey777/tap &amp;&amp; brew install --cask bob-the-notchling</code><button class="copy" data-copy="brew" aria-label="Copy the Homebrew command">Copy</button></div></div>
     <div class="steps">
@@ -608,7 +608,7 @@
 
 <script>
   // Where the .dmg is served from: change this one line when it moves.
-  const DMG_URL = 'https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-arm64.dmg';   // pinned: a new release can't break it
+  const DMG_URL = 'https://github.com/Souravdey777/notchling/releases/download/v0.0.5/Bob-the-Notchling-0.0.5-arm64.dmg';   // pinned: a new release can't break it
   document.getElementById('dmg').href = DMG_URL;
   // Reduced motion: show the poster, play only when asked.
   const v = document.querySelector('.film video');
@@ -639,7 +639,7 @@
   guide.addEventListener('click', e => { if (e.target === guide || e.target.closest('a')) guide.close(); });
   document.querySelectorAll('a.dmg').forEach(a => a.addEventListener('click', () => {
     if (!a.href.endsWith('.dmg')) return;
-    track('download_dmg', { version: '0.0.4', link_text: a.textContent.trim() });
+    track('download_dmg', { version: '0.0.5', link_text: a.textContent.trim() });
     if (!guide.open) guide.showModal();
   }));
   // Copy the Claude Code command.

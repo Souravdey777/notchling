@@ -16,7 +16,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { promisify } from 'node:util';
 import type { BuddyEvent } from './events.ts';
-import { check, checkPath, coveredBy, decide, openTarget, pressed, typedAfter, type Target } from './risk.ts';
+import { check, checkPaste, checkPath, coveredBy, decide, openTarget, pastes, POINTER, pressed, typable, typedAfter, type Target } from './risk.ts';
 import { doubt, unsupported } from './claims.ts';
 
 const TASK_LIMIT = 5 * 60_000;
@@ -680,6 +680,8 @@ export function doing(name: string, input: Record<string, any>, elements: Elemen
 export async function gate(name: string, input: Record<string, any>, ctx: Ctx): Promise<string | undefined> {
   const { said } = ctx.granted;   // spent here, before anything can fail: a later action must ask for itself
   ctx.granted.said = '';
+  if (name === 'type' || name === 'type_into') input.text = typable(String(input.text ?? ''));   // what is checked is what gets typed
+  if (name === 'key') input.repeat = Math.min(100, Math.max(1, Math.trunc(Number(input.repeat)) || 1));
   if (name === 'open') ctx.opening = await locate(String(input.target ?? ''));
   let target: Target | undefined;
   ctx.hit = undefined;
@@ -689,18 +691,30 @@ export async function gate(name: string, input: Record<string, any>, ctx: Ctx): 
   const behind = win && !win.front ? `${win.app}${win.title ? ` · "${win.title}"` : ''}` : undefined;
   try {
     if (el) target = el;
-    else if (CLICKS.includes(name)) {
+    else if (POINTER.test(name)) {
       const at = input.coordinate ? [input.coordinate[0] * ctx.scale, input.coordinate[1] * ctx.scale]
         : await act<{ x: number; y: number }>('cursor').then((p) => [p.x, p.y]);
       target = await act<Target>('inspect', { at });
-      ctx.hit = pressed(target);
+      if (CLICKS.includes(name)) ctx.hit = pressed(target);
     } else if (['type', 'key', 'hold_key'].includes(name)) target = await act<Target>('inspect');   // what has focus
   } catch { /* no accessibility info: the rules judge the action alone */ }
   if (!target?.app) target = { ...target, app: ctx.app, appId: ctx.appId };
 
+  if (name === 'type_into') {   // the keys go to the app in front, which an earlier action in this step may have changed
+    const front = await act<Target>('inspect').catch(() => undefined);
+    if (front?.app && (ctx.appId ? front.appId !== ctx.appId : front.app !== ctx.app)) return `${front.app} is in front now, so that element is out of date; look again first`;
+  }
+
   const at = target.appId || target.app || '';
   const typed = ctx.typed.get(at) ?? '';
   let verdict = name === 'open' && 'path' in ctx.opening! ? checkPath(ctx.opening.path) : check(name, input, target, typed);
+  const paste = pastes(name, input, target);
+  const clipboard = () => run('pbpaste', []).then((r) => r.stdout, () => undefined);
+  const clip = paste && paste !== 'unknown' ? await clipboard() : undefined;
+  if (paste) {   // on top of what the click itself asks; a menu item's paste question already names it
+    const v = checkPaste(paste, target, clip);
+    if ('ask' in v) verdict = { ask: 'ask' in verdict && paste !== 'maybe' ? `${verdict.ask} ${v.ask}` : v.ask };
+  }
   if ('decide' in verdict) {
     const context = `Task: ${ctx.task}
 Front app: ${ctx.app}${behind ? `\nThis acts on a window that is not in front: ${behind}` : ''}
@@ -721,8 +735,9 @@ ${ctx.history.forRisk() || '(none)'}`;
     const ok = await ask(verdict.ask, ctx.report, ctx.signal);
     ctx.report({ session: 'hands', state: 'working', bubble: ok ? 'thanks, going ahead' : 'ok, not doing that' });
     if (!ok) return 'the user said no; do not try it another way';
+    if (clip !== undefined && await clipboard() !== clip) return 'the clipboard changed while the user was deciding; look again';
   }
-  ctx.typed.set(at, typedAfter(typed, name, input, target));
+  ctx.typed.set(at, paste === 'clip' && clip ? typedAfter(typed, 'type', { text: clip.repeat(input.repeat ?? 1) }, target) : typedAfter(typed, name, input, target));
 }
 
 // ---- what Bob's chat model can do with its hands ----

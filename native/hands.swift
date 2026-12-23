@@ -376,7 +376,12 @@ func inspect(_ at: CGPoint?) -> [String: Any] {
   }
   guard let e = hit else { return out }
   var pid: pid_t = 0
-  let secretive = AXUIElementGetPid(e, &pid) != .success || secretApp(NSRunningApplication(processIdentifier: pid))
+  let owned = AXUIElementGetPid(e, &pid) == .success, owner = NSRunningApplication(processIdentifier: pid)
+  let secretive = !owned || secretApp(owner)
+  if at != nil, owned, let owner {   // a click can land on an app that isn't in front
+    out["app"] = owner.localizedName ?? ""
+    out["appId"] = owner.bundleIdentifier ?? ""
+  }
   // A click often lands on a label inside a button: walk up a little to the control that owns it.
   var node: AXUIElement? = e
   for _ in 0..<3 {

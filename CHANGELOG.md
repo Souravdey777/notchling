@@ -6,12 +6,23 @@ Downloads are on [GitHub Releases](https://github.com/Souravdey777/notchling/rel
 
 ## [Unreleased]
 
-### Added
-- Issue forms for bug reports and feature requests, and a pull request template ([#24](https://github.com/Souravdey777/notchling/pull/24)).
-- News about Bob: now and then a tile and one bubble, such as "Bob's on Peerlist". Click to open it, × to put it away for good; turn it off in **Nudges and alerts**.
+## [0.0.5] - 2026-12-23
+
+Bob asks before anything runs in a terminal, says only what he really did, and writes proper notes when you dictate.
 
 ### Fixed
-- With a local model or Gemini, a reply that says something is done ("Email sent!") is checked against what Bob's hands really did. If nothing shows it, he says so first and lists the steps that did run. He remembers those steps for follow-up questions, also when a turn breaks half way, and a task that did nothing no longer ends as done ([#57](https://github.com/Souravdey777/notchling/issues/57)).
+- In a terminal or code editor, Bob asks before he presses Return, and shows you the whole command he typed. He also asks before a paste that could run something ([#62](https://github.com/Souravdey777/notchling/pull/62), reported in [#45](https://github.com/Souravdey777/notchling/issues/45)).
+- Bob asks before he opens anything that can run or install, such as a script, a `.pkg` or an app from Downloads, and before he opens files outside your usual folders ([#62](https://github.com/Souravdey777/notchling/pull/62)).
+- When you click Allow, it covers only what Bob asked about, and only his very next action. A long question scrolls, and you can allow it once you've reached the end ([#62](https://github.com/Souravdey777/notchling/pull/62)).
+- With Gemini or a local model, a reply that says something is done ("Email sent!") is checked against what Bob really did. If nothing shows it, he says so first and lists the steps that did run ([#61](https://github.com/Souravdey777/notchling/pull/61), reported in [#57](https://github.com/Souravdey777/notchling/issues/57)).
+
+### Added
+- Dictate into a notes app and you get notes, with headings and lists where you listed things. This works in Notes, Notion, Obsidian, Bear, Craft, Pages and Word ([#25](https://github.com/Souravdey777/notchling/pull/25)).
+- From the source folder, `npx bob status` tells you whether Bob's Claude Code hooks are installed and whether he's answering ([#26](https://github.com/Souravdey777/notchling/pull/26)).
+- News about Bob: now and then a tile and one bubble, such as "Bob's on Peerlist". Click to open it, × to put it away for good. You can turn it off in **Nudges and alerts** ([#61](https://github.com/Souravdey777/notchling/pull/61)).
+- For contributors: tests and type checks run on every pull request ([#12](https://github.com/Souravdey777/notchling/pull/12)), and there are forms for bug reports and feature requests ([#24](https://github.com/Souravdey777/notchling/pull/24)).
+
+Thanks to @arbsaad, who wrote the terminal and file checks, @LuisMoreStudio, who found the gaps behind them, @headhunter-in-residence, who reported the false "Email sent!", @kapilchauhan77, who added notes dictation, `npx bob status` and the issue forms, and @DannyHasen, who set up the automatic checks.
 
 ## [0.0.4] - 2026-12-20
 
@@ -82,7 +93,8 @@ First release, for Macs with Apple silicon.
 - Talk and dictate: ⇧⌘Space to talk to him hands-free, or hold fn anywhere to dictate into the app in front.
 - A one-click setup checklist for the permissions his hands need.
 
-[Unreleased]: https://github.com/Souravdey777/notchling/compare/v0.0.4...HEAD
+[Unreleased]: https://github.com/Souravdey777/notchling/compare/v0.0.5...HEAD
+[0.0.5]: https://github.com/Souravdey777/notchling/releases/tag/v0.0.5
 [0.0.4]: https://github.com/Souravdey777/notchling/releases/tag/v0.0.4
 [0.0.3]: https://github.com/Souravdey777/notchling/releases/tag/v0.0.3
 [0.0.2]: https://github.com/Souravdey777/notchling/releases/tag/v0.0.2

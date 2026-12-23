@@ -27,7 +27,7 @@ if (cmd === 'status') {
   for (const p of ports.size ? ports : [String(port)]) {
     const up = p === String(port) ? usual : await answers(p);
     console.log(`server: ${up ? 'running' : 'not answering'} at http://127.0.0.1:${p}/`);
-    if (!up && usual) console.log(`The hooks send to port ${p}, but port ${port} is the one answering. Run npx bob install again to fix that.`);
+    if (!up && usual) console.log(`The hooks send to port ${p}, but port ${port} is the one answering. Install the hooks again to fix that.`);
   }
   process.exit(0);
 }
