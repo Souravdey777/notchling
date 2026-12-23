@@ -1,9 +1,12 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { promisify } from 'node:util';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EVENTS, addHooks, hookCommand, removeHooks, type Settings } from '../scripts/hooks';
+import { EVENTS, addHooks, hasHooks, hookCommand, hookPorts, removeHooks, type Settings } from '../scripts/hooks';
 
 const existing: Settings = {
   model: 'opus',
@@ -36,6 +39,17 @@ describe('settings merge', () => {
   });
 });
 
+describe('hasHooks', () => {
+  it('finds only our entries', () => {
+    expect(hasHooks(addHooks(existing))).toBe(true);
+    expect(hasHooks(existing)).toBe(false);
+    expect(hasHooks({})).toBe(false);
+    expect(hasHooks(removeHooks(addHooks(existing)))).toBe(false);
+    expect(hookPorts(addHooks(existing, 5000))).toEqual(['5000']);
+    expect(hookPorts(existing)).toEqual([]);
+  });
+});
+
 describe('cli', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-'));
   const file = path.join(home, '.claude', 'settings.json');
@@ -55,5 +69,30 @@ describe('cli', () => {
     const backups = fs.readdirSync(path.dirname(file)).filter((f) => f.startsWith('settings.json.bak-'));
     expect(backups.length).toBe(2);
     expect(fs.readFileSync(path.join(path.dirname(file), backups[0]), 'utf8')).toBe(original);
+  });
+
+  it('status says whether the hooks are installed and whether the server answers', async () => {
+    const run = (port: number, cwd: string) => promisify(execFile)('node', [path.resolve('scripts/cli.ts'), 'status'],
+      { cwd, env: { ...process.env, HOME: home, BOB_PORT: String(port) }, encoding: 'utf8' }).then((r) => r.stdout);
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-project-'));
+    const server = http.createServer((_, res) => res.end('ok'));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as AddressInfo).port;
+    fs.writeFileSync(file, JSON.stringify(addHooks({}, port), null, 2));
+    const up = await run(port, project);
+    expect(up).toMatch(/\.claude\/settings\.json: hooks installed/);
+    expect(up).toContain(`${path.join(project, '.claude', 'settings.json')}: no settings file`);
+    expect(up).toContain(`server: running at http://127.0.0.1:${port}/`);
+
+    fs.writeFileSync(file, JSON.stringify(addHooks({}, 1), null, 2));   // hooks from another port: nothing listens on 1
+    const other = await run(port, project);
+    expect(other).toContain('server: not answering at http://127.0.0.1:1/');
+    expect(other).toContain(`The hooks send to port 1, but port ${port} is the one answering.`);
+    await new Promise((r) => server.close(r));
+
+    fs.writeFileSync(file, '{}');
+    const down = await run(port, project);
+    expect(down).toMatch(/\.claude\/settings\.json: no Bob hooks/);
+    expect(down).toContain(`server: not answering at http://127.0.0.1:${port}/`);
   });
 });
