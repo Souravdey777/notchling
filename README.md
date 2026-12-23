@@ -18,7 +18,7 @@
 <p align="center"><b>An open-source alternative to OpenAI's Skydive</b> that lives in your notch and runs on the model you choose, including one on your Mac.<br>
   <a href="https://notchling.souravdey.space">notchling.souravdey.space</a> · <a href="https://github.com/Souravdey777/notchling/releases/latest">Download for Mac</a> · <a href="CONTRIBUTING.md">Contribute</a></p>
 
-<p align="center"><b>macOS only</b> (Apple Silicon recommended) · Claude, Gemini or a local model · MIT</p>
+<p align="center"><b>macOS</b> (Apple Silicon recommended), <b>Windows</b> preview · Claude, Gemini or a local model, or a plan you already pay for · MIT</p>
 
 <p align="center">
   <img src="docs/images/island.webp" width="880" alt="Bob's island in a MacBook notch, looping: hovering shows the hint row (click to talk, ⇧⌘Space hands-free, hold fn to dictate) and three session tiles, then he texts Jev step by step in Contacts and Messages with a Stop button, asks Allow or Cancel before sending, and says Done">
@@ -27,7 +27,7 @@
 - **Your AI coding sessions, at a glance.** Claude Code through its hooks; Codex, Cursor's agent, OpenCode and Copilot CLI found by a process scan, no setup. He reacts as each session reads, edits, runs and finishes. Only a question breaks through; hover the island for one card per session, named by what you asked it, with the ones that finished while you weren't looking kept until you open them. PR ready (until it's merged), tests or a deploy failing, a meeting about to start and your focus timer get cards too. What lasts, like the song playing or the minutes left in a focus block, stays on the right of the notch.
 - **Hands.** Ask him to do something on your Mac and he does it while you watch, with his own cursor, asking **Allow / Cancel** before anything consequential. Simple things (lock the screen, dark mode, what's on port 3000, pause the music, copy the text on screen) need no model at all.
 - **Talk and dictate.** ⇧⌘Space to talk to him hands-free. Hold **Fn** anywhere to dictate: what you say is cleaned up for the app in front (an email, a chat message, a prompt) and typed where your caret is.
-- **Your model, your choice.** Speech is transcribed on your Mac. Chat, hands and dictation clean-up run on Claude or Gemini with your own API key, or on a model in Ollama or LM Studio on your Mac, where nothing leaves it. With Claude, chat and dictation use Haiku, which costs a typical user a few dollars a month or less; a local model costs nothing.
+- **Your model, your choice.** Speech is transcribed on your Mac. Chat, hands and dictation clean-up run on Claude or Gemini with your own API key, or on a model in Ollama or LM Studio on your Mac, where nothing leaves it. With Claude, chat and dictation use Haiku, which costs a typical user a few dollars a month or less; a local model costs nothing. Already pay for Claude, ChatGPT or Google AI? He can think through that plan instead, with no key (see [Subscriptions](#subscriptions-instead-of-a-key)).
 
 <p align="center"><a href="https://notchling.souravdey.space/#film"><img src="site/media/film-poster.webp" width="640" alt="Meet Bob: the poster of the launch film. Click to watch it, 1:36 with sound, on the website"></a><br>
   <b><a href="https://notchling.souravdey.space/#film">▶ Watch the film</a></b> (1:36): talking, dictating, and doing things across your apps.</p>
@@ -84,6 +84,29 @@ npm run package -- --dmg       # also makes dist/Bob-the-Notchling-<version>-arm
 
 Open it from Applications: Bob starts his own server, lives in the notch with his face in the menu bar, and logs to `~/.bob/app.log`. Then hook him into Claude Code with `npx bob install`. `npm run icons` rebuilds the app and menu bar icons from `assets/concept/view-front.png`.
 
+## Windows (preview)
+
+Bob runs on Windows 10 and 11 and thinks through your Claude subscription, so there's no API key to buy. Install him with `npm run package:win` (it makes `dist/Bob-the-Notchling-<version>-Setup.exe`, a one-click install into your user folder, plus `latest.yml` for updates), or run him from source. The installed app updates itself: every 4 hours it checks the GitHub releases of `bob.updateRepo` in `package.json`, downloads a newer version in the background, and the tray and update tile offer **Restart to update** (or it goes in when you next quit). `npm run release` uploads the installer and `latest.yml` to the `v<version>` release with the GitHub CLI.
+
+```powershell
+npm install
+npm run dev              # server on 127.0.0.1:4848 + the island at the top of the screen
+npx bob install          # hook it into Claude Code
+```
+
+- **Brain.** With no `ANTHROPIC_API_KEY`, he uses Claude Code signed in to your Claude plan: the `claude.exe` on your PATH, from Claude Code's own installer, or from the newest Claude Code VS Code extension (`BOB_CLAUDE_PATH` picks another). Sign in once by running `claude` in a terminal. He asks Sonnet at low effort (about 1–2 s an answer), keeps one Claude Code process started and waiting for your next message, and starts the next one while he thinks, so nothing waits on Claude Code starting up. Nothing is used from your plan until you ask him something.
+- **Talk.** Ctrl+Shift+Space to talk hands-free, or hold **Ctrl+Win** anywhere to dictate into the app in front. Speech is turned into text on your PC by Whisper (`server/whisper.ts`): the model downloads once, about 100 MB, then nothing leaves the machine. Whisper is told the names of the apps in your Start Menu (and any `"vocabulary"` words in config.json), so "open Brave" stays "open Brave". When it still mishears, what you said is marked as spoken and the brain works out what you meant from the sound, the conversation and your apps ("open room" becomes **Open Brave**); opening an app straight away, with no model, only happens when the name matches an installed app. `"whisper": "small"` in config.json is more accurate and about 3x slower.
+- **Hands.** `native/hands-win.cs` speaks the same protocol as the Mac's `hands.swift`: SendInput for the mouse and keyboard, UI Automation for the buttons and fields of the front window, screenshots, and his blue drop with a bubble showing where he acts (kept out of his own screenshots). It's built on first use with the C# compiler that ships with Windows, so there's nothing to install and no permissions to grant. Esc twice stops a task.
+- **Admin apps.** Windows doesn't let a normal app click or type into one running as administrator. When a task needs one, he asks first, then Windows asks you (UAC), and his hands run as administrator until you quit him; the tray's **Let Bob use admin apps** does the same up front. The elevated helper talks to Bob over a named pipe only your account can open, after a one-time secret.
+- **Your name, and his.** The first time he starts, he asks your name and what you'd like to call him; say "call yourself Pip" any time, or use the tray's **Give Bob a name…**. Kept in `~/.bob/profile.json`.
+- **Other subscriptions.** Tray › Bob's brain also takes a ChatGPT plan (Codex CLI: `npm i -g @openai/codex`, then `codex login`) or a Google plan (Gemini CLI: `npm i -g @google/gemini-cli`, then `gemini`), found on Windows through npm's own shims.
+- **Sees and sounds alive.** The edge of the screen glows while he looks at it or works on it (never in his own screenshots); ask "how do I look?" and he takes one photo with your camera, with the mirror showing and a shutter sound; little chirps tell you he's listening, heard you, is thinking, is acting (a tick per step), is done or got stuck. Tray › Nudges and alerts › Sound effects turns them off.
+- **Meetings.** Tray › Show under the island › **Connect Google Calendar…**, or paste the calendar's *Secret address in iCal format* into his chat. He reminds you 5 minutes before each meeting (repeating ones, time zones, moved and cancelled ones included), checks your camera 2 minutes before, joins the Meet/Zoom/Teams link from the tile, and answers "what's next on my calendar?". Outlook and iCloud iCal links work too. The address is stored only in `~/.bob/calendars.txt`.
+- **Reading the screen.** "Copy the text on screen" reads it with Windows' own OCR (on your PC, no download) and puts it on the clipboard; "read the QR code on screen" finds every QR code (jsQR) and copies it.
+- **Quick commands, no model:** lock the PC, turn the display off, dark/light mode, volume up/down/mute, empty the Recycle Bin (asks first), "what's on port 3000" and "kill port 3000" (asks first, only your own processes), play/pause/next.
+- **Around you.** Battery, memory and disk warnings, a busy CPU, the Spotify song (with play/pause/next through the media keys), the focus timer, water and bedtime nudges, and keeping the PC awake while Claude Code works.
+- **Not on Windows yet:** the mic mute shortcut, ejecting disks, and code signing: the first launch shows SmartScreen's "Windows protected your PC" (More info, then Run anyway). UAC prompts themselves can never be clicked by an app, by design.
+
 ## Quick start
 
 ```bash
@@ -92,7 +115,7 @@ npm run dev              # server on 127.0.0.1:4848 + the island
 npx bob install          # hook it into Claude Code (~/.claude/settings.json)
 ```
 
-Put your key in `~/.bob/.env` as `ANTHROPIC_API_KEY=...` or `GEMINI_API_KEY=...`, or run Ollama (see [His brain](#his-brain-claude-gemini-or-a-local-model)). `npx bob install --project` writes to `./.claude/settings.json` instead. `npx bob uninstall` removes only Bob's entries. Both back the file up to `settings.json.bak-<timestamp>` first.
+Put your key in `~/.bob/.env` as `ANTHROPIC_API_KEY=...` or `GEMINI_API_KEY=...`, run Ollama (see [His brain](#his-brain-claude-gemini-or-a-local-model)), or pick a subscription from the tray's **Bob's brain** menu. `npx bob install --project` writes to `./.claude/settings.json` instead. `npx bob uninstall` removes only Bob's entries. Both back the file up to `settings.json.bak-<timestamp>` first.
 
 ## How it works
 
@@ -103,7 +126,7 @@ page        shown in a transparent, always-on-top Electron window (or any browse
 ```
 
 - **Never in Claude Code's way.** The hooks are async command hooks: they run in the background, and when Bob isn't running, `curl` fails silently and exits 0. (HTTP hooks would show a "hook error" notice in the session whenever the server is down.) The server answers every event with `200 {}` and never makes a decision.
-- **Private.** The server binds to `127.0.0.1` only and never writes events to disk. Its one outbound call is to the model you picked (below): Anthropic or Google once you've set a key, or nothing at all with a local model. When you ask him to look at or use your screen, that call includes a screenshot (see Hands). Voice, in and out, stays on the Mac. Bubbles show basenames and the first 28 characters of commands, with anything like `token=…`, `--password …` or `Bearer …` masked.
+- **Private.** The server binds to `127.0.0.1` only and never writes events to disk. Its one outbound call is to the model you picked (below): Anthropic or Google once you've set a key, the command-line tool of your subscription once you've signed in to it, or nothing at all with a local model. When you ask him to look at or use your screen, that call includes a screenshot (see Hands). Voice, in and out, stays on the Mac. Bubbles show basenames and the first 28 characters of commands, with anything like `token=…`, `--password …` or `Bearer …` masked.
 - **Calm.** Every state shows for at least 1.2 s, repeats collapse (five Reads = one "reading"), and when events pile up the highest-priority one wins: needs you > failed > done > working > idle. He drops back to idle after 20 s of quiet, renders at 30 fps while idle, and stops rendering when the window is hidden. `prefers-reduced-motion` gives smaller, slower moves.
 
 ## States
@@ -161,11 +184,31 @@ Pick one in the menu bar under **Bob's brain**; it switches at once (`server/llm
 
 Press **⇧⌘Space** and just talk (below), or menu → **Type to Bob**, type, Enter. He works on it and answers in a box above his head; Esc closes it. He knows the time, what's going on around you and what your Claude Code sessions did in the last 30 minutes.
 
-- Needs a brain (above): a key for Claude or Gemini, or a local model running. Without one he says so instead of answering. With Claude, replies use Claude Haiku 5.5, the cheapest Claude model (`server/brain.ts`).
+- Needs a brain (above): a key for Claude or Gemini, a local model running, or a subscription (below). Without one he says so instead of answering. With Claude, replies use Claude Haiku 5.5, the cheapest Claude model (`server/brain.ts`).
 - Personality and who you are: `~/.bob/soul.md` and `~/.bob/me.md`, re-read on every message (`BOB_HOME` moves the folder).
 - The conversation (last 20 turns) is kept in memory only and forgotten when the server restarts.
 
-**By voice, hands-free.** Press **⇧⌘Space** (or the menu's *Bob is listening*) once and just talk: an orange dot on the island shows he's listening and pulses with your voice. Each time you finish a sentence (about a second of quiet, measured against your room's own background noise) it goes to him, he answers, and he listens again; silence doesn't end it. Press **⇧⌘Space** again, or click the orange dot, to stop. The chat's mic button still asks one question at a time.
+### Subscriptions instead of a key
+
+Tray → **Bob's brain** picks who thinks for him. Besides Claude (API key), Gemini (API key) and a model on this Mac, he can use a subscription you're already signed in to, by running its command-line tool for each answer (`server/cli.ts`):
+
+| Brain | Signs in with | Needs | Pictures |
+|---|---|---|---|
+| Claude subscription | Claude Pro or Max | [Claude Code](https://claude.com/claude-code), signed in (`claude`) | yes |
+| ChatGPT subscription | ChatGPT Plus, Pro or Team | [Codex CLI](https://github.com/openai/codex), signed in (`codex login`) | yes |
+| Google subscription | Google account | [Gemini CLI](https://github.com/google-gemini/gemini-cli), signed in (`gemini`) | no: text only |
+| OpenCode | whatever you connected to it | [OpenCode](https://opencode.ai), signed in (`opencode auth login`) | yes |
+
+- `BOB_PROVIDER=claude-code` (or `codex`, `gemini-cli`, `opencode`) picks one without the menu. Models default to Haiku and Sonnet for Claude, Flash and Pro for Gemini, and the tool's own default for Codex and OpenCode; set them in `config.json` under `brain`, e.g. `"claude-code": { "fast": "haiku", "strong": "opus" }`.
+- Each answer starts the tool once, so replies take a few seconds longer than with a key and don't stream. Usage counts against your plan's limits, the same limits as using the tool yourself. The tool doesn't need to be open: Bob starts it in the background with the sign-in it saved.
+- **When a plan hits its limit he switches by himself.** The next brain you have takes the same request (Claude, then ChatGPT through Codex, then Gemini CLI, then an API key you added), he says so in a bubble and in the tray (*Limit hit · using ChatGPT until 3 pm*), and your choice is back once its limit resets (read from the tool's own "resets 3pm" message, else tried again after 30 minutes). `"fallback": ["claude-code", "gemini-cli"]` under `brain` in `config.json` changes the order; `"fallback": false` turns it off.
+- **First start asks how he should think:** say "subscription" (he names the plans he found on this computer) or "API key" and paste it. A key pasted into his chat at any time is saved in `~/.bob/.env` and never sent to a model. Tray › Bob's brain › *Choose subscription or API key…* asks again.
+- He runs each tool in an empty temporary folder, deleted after every answer: Claude Code with no tools, hooks or MCP servers and nothing saved, Codex in its read-only sandbox, OpenCode with its read-only plan agent. Claude Code never sees `ANTHROPIC_API_KEY` from Bob, so it uses your subscription.
+- With Gemini CLI his hands work from the accessibility list alone, since it can't be sent a screenshot.
+
+**By voice, hands-free.** Press **⇧⌘Space** (or the menu's *Bob is listening*) once and just talk: an orange dot on the island shows he's listening and pulses with your voice. Each time you finish a sentence it goes to him, he answers, and he listens again; silence doesn't end it.
+
+**How he knows you've finished.** After a 200 ms pause a small turn model on your computer ([Smart Turn v3](https://github.com/pipecat-ai/smart-turn), 8.7 MB, BSD-2) judges from your words and your voice whether you've finished: if you have, he goes at once; if not ("open my notes and…"), he waits up to 3 s for the rest instead of cutting you off. The same pause starts writing down what you said, so the words are ready the moment you stop. Then it's his turn: the orange dot goes hollow while he thinks, works and answers, and fills again when he's listening for you, so he never hears himself. On Windows, other apps' sound (music, a video) is turned down while he listens, because the mic's echo cancellation only removes his own voice, and put back after. Press **⇧⌘Space** again, or click the orange dot, to stop. The chat's mic button still asks one question at a time.
 
 **Dictation: hold Fn.** Hold **Fn** (🌐) anywhere, talk, let go: what you said is typed where your caret is. It's transcribed on your Mac (Apple speech, or Whisper if you've installed it), then the fast model of the brain you picked removes the ums and false starts and formats it for the app in front: an email in Mail, a chat message in Slack or Messages, a clear prompt in Claude or a terminal. Your clipboard is put back afterwards. Fn with another key (Fn+arrow) is left alone, and a quick tap does nothing. Set *System Settings › Keyboard › Press 🌐 key to* **Do Nothing** so macOS doesn't open its own picker. `"dictation": "raw"` in `config.json` pastes exactly what was heard, without the model.
 
