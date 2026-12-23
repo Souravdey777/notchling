@@ -18,7 +18,7 @@ Bob asks before anything runs in a terminal, says only what he really did, and w
 
 ### Added
 - Dictate into a notes app and you get notes, with headings and lists where you listed things. This works in Notes, Notion, Obsidian, Bear, Craft, Pages and Word ([#25](https://github.com/Souravdey777/notchling/pull/25)).
-- `npx bob status` tells you whether Bob's Claude Code hooks are installed and whether he's answering ([#26](https://github.com/Souravdey777/notchling/pull/26)).
+- From the source folder, `npx bob status` tells you whether Bob's Claude Code hooks are installed and whether he's answering ([#26](https://github.com/Souravdey777/notchling/pull/26)).
 - News about Bob: now and then a tile and one bubble, such as "Bob's on Peerlist". Click to open it, × to put it away for good. You can turn it off in **Nudges and alerts** ([#61](https://github.com/Souravdey777/notchling/pull/61)).
 - For contributors: tests and type checks run on every pull request ([#12](https://github.com/Souravdey777/notchling/pull/12)), and there are forms for bug reports and feature requests ([#24](https://github.com/Souravdey777/notchling/pull/24)).
 
