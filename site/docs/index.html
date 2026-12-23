@@ -76,7 +76,8 @@
   nav .links a[aria-current] { color: var(--ink); font-weight: 600; }
   nav .cta { background: var(--blue); color: #fff; padding: 5px 14px; border-radius: 980px; }
   nav .cta:hover { text-decoration: none; background: #0077ed; }
-  @media (max-width: 640px) { nav .in { gap: 18px; } nav .links a:not(.keep) { display: none; } }
+  @media (max-width: 640px) { nav .in { gap: 18px; } nav .links a:not(.keep) { display: none; } nav .cta { white-space: nowrap; } }
+  @media (max-width: 420px) { nav .brand { font-size: 0; } }   /* small phones: logo only, so "Download for Mac" fits; font-size 0 keeps the name for screen readers */
   .layout { max-width: 1180px; margin: 0 auto; padding: 0 24px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; }
   aside { position: sticky; top: 76px; align-self: start; padding: 32px 0; font-size: 14px; max-height: calc(100vh - 76px); overflow: auto; }
   aside b { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--mute); margin-bottom: 10px; }
@@ -120,7 +121,7 @@
 <nav><div class="in">
   <a class="brand" href="/"><img src="/media/icon.webp" alt="">Bob the Notchling</a>
   <span class="links"><a href="/#features">Features</a><a href="/#how">How it works</a><a href="/#compare">Compare</a><a href="/#faq">FAQ</a><a class="keep" href="/docs/" aria-current="page">Docs</a><a href="https://github.com/Souravdey777/notchling">GitHub</a></span>
-  <a class="cta" href="/#download">Download</a>
+  <a class="cta" href="/#download">Download for Mac</a>
 </div></nav>
 
 <div class="layout">
