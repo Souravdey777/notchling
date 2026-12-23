@@ -11,6 +11,9 @@ export function styleFor(app: string): string {
   const a = app.toLowerCase();
   if (/mail|outlook|spark|superhuman|gmail/.test(a)) return 'an email: greeting and sign-off only if the speaker said them, short paragraphs';
   if (/slack|messages|whatsapp|telegram|discord|teams|signal|messenger/.test(a)) return 'a chat message: casual, short, no greeting or sign-off unless spoken';
+  // These turn pasted Markdown into headings and bullets. The next three would show the symbols: he pastes plain text.
+  if (/notion|obsidian|\bbear\b|craft/.test(a)) return 'notes: Markdown headings and bulleted lists where the speaker listed things, no greeting or sign-off';
+  if (/notes|pages|\bword\b/.test(a)) return 'notes in plain text, never Markdown (no #, * or - symbols): a heading is a short line of its own, and each thing the speaker listed goes on its own line starting with "• ", no greeting or sign-off';
   if (/claude|chatgpt|cursor|code|terminal|iterm|warp|ghostty|xcode|zed/.test(a)) return 'a prompt for an AI assistant: clear and direct, with a numbered or bulleted list where the speaker listed things';
   return 'plain, well-punctuated sentences';
 }
@@ -46,7 +49,7 @@ export async function tidy(heard: string, app: string): Promise<string> {
       messages: [{ role: 'user', content: message }],
     });
     const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('').trim();
-    const echoed = /<\/?dictation>|^it goes into|^going into|written as (an email|a chat|a prompt|plain)/i.test(text);
+    const echoed = /<\/?dictation>|^it goes into|^going into|written as (an email|a chat|a prompt|notes|plain)/i.test(text);
     return r.stop_reason === 'end_turn' && text && !echoed ? text : heard;
   } catch (e) {
     console.error('[bob] dictation cleanup failed, pasting it as heard:', e instanceof Error ? e.message : e);
