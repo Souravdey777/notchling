@@ -11,7 +11,7 @@ Downloads are on [GitHub Releases](https://github.com/Souravdey777/notchling/rel
 - News about Bob: now and then a tile and one bubble, such as "Bob's on Peerlist". Click to open it, × to put it away for good; turn it off in **Nudges and alerts**.
 
 ### Fixed
-- With a local model or Gemini, Bob no longer says something is done ("Email sent!") when nothing on your Mac shows it. He checks such a reply against what his hands really did, remembers that record for follow-up questions, and a task where his hands did nothing no longer ends as done ([#57](https://github.com/Souravdey777/notchling/issues/57)).
+- With a local model or Gemini, a reply that says something is done ("Email sent!") is checked against what Bob's hands really did. If nothing shows it, he says so first and lists the steps that did run. He remembers those steps for follow-up questions, also when a turn breaks half way, and a task that did nothing no longer ends as done ([#57](https://github.com/Souravdey777/notchling/issues/57)).
 
 ## [0.0.4] - 2026-12-20
 

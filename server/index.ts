@@ -9,7 +9,7 @@ import { mapHook, newsCard, RELEASE_URL, updateCard, type BuddyEvent, type Card 
 import { callLink, startAmbient, type MusicCmd } from './ambient.ts';
 import { stayAwake, Work } from './awake.ts';
 import { watchAgents } from './agents.ts';
-import { chat, describeNow, isBusy, type Activity } from './brain.ts';
+import { chat, describeNow, isBusy, rememberCommand, type Activity } from './brain.ts';
 import { macCommand, runMac } from './mac.ts';
 import { act, answer, ask, HandsError, holdCursor, instant, openSetup, runTask, sayAtCursor, stop, taskApp, watchFn } from './hands.ts';
 import { tidy } from './dictate.ts';
@@ -71,12 +71,16 @@ function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
     if (mac) {
       runMac(mac, { ask: (q) => ask(q, broadcast, new AbortController().signal), music: ambient.music })
         .catch(() => "That didn't work. macOS may need to allow Bob first.")
-        .then((t) => { broadcast({ session: 'bob', reply: { text: t } }); broadcast({ session: 'bob', reply: { done: true } }); });
+        .then((t) => {
+          rememberCommand(text, mac.cmd === 'screen_qr' && t.startsWith('Copied:') ? 'Copied the QR code.' : t);   // what the code says stays on this Mac
+          broadcast({ session: 'bob', reply: { text: t } }); broadcast({ session: 'bob', reply: { done: true } });
+        });
       return;
     }
     // "open Safari", "scroll down", "next tab": straight to his hands, no model at all.
     if (instant(text)) {
       const reply = (t: string) => {
+        rememberCommand(text, t);
         broadcast({ session: 'bob', reply: { text: t } });
         broadcast({ session: 'bob', reply: { done: true } });
       };

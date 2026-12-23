@@ -6,7 +6,7 @@
 // ponytail: whether to ask is the model's call (ask_user); a code-level gate on risky keys would add a
 // second check if the model ever skips one.
 import Anthropic from '@anthropic-ai/sdk';
-import { asParts, asTools, complete, models, provider } from './llm.ts';
+import { asParts, asTools, complete, LLMError, models, provider } from './llm.ts';
 import { anthropic } from './env.ts';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -17,7 +17,7 @@ import readline from 'node:readline';
 import { promisify } from 'node:util';
 import type { BuddyEvent } from './events.ts';
 import { check, decide, type Target } from './risk.ts';
-import { unsupported } from './claims.ts';
+import { doubt, unsupported } from './claims.ts';
 
 const TASK_LIMIT = 5 * 60_000;
 const MAX_STEPS = 30;
@@ -357,6 +357,7 @@ export interface Ctx {
   scale: number; report: Report; signal: AbortSignal; task: string; app: string; history: History;
   elements: Element[]; windows: Win[]; granted: { n: number }; step: number;
   acted?: string[];   // actions that ran so far
+  hit?: string;       // what the click being checked lands on, for the record
 }
 
 /** A fresh helper: macOS applies a newly allowed permission only to processes started after it, so a helper
@@ -413,10 +414,13 @@ export async function openSetup() {
   settings(!info.accessibility ? 'Privacy_Accessibility' : 'Privacy_ScreenCapture');
 }
 
-/** The model says it's finished. With no action behind it that's only true of an answer read off the screen. */
-export async function finish(notes: string[], did: string[]): Promise<Outcome> {
-  if (did.length || (notes.length && !(await unsupported(notes.at(-1)!, [])))) return { state: 'done', notes, did };
-  return { state: 'stopped', notes: ["I didn't do anything on your Mac for that one."], did };
+/** The model says it's finished: true if its last note fits the actions that ran, or what it read off the screen. */
+export async function finish(task: string, notes: string[], did: string[]): Promise<Outcome> {
+  if (!notes.length && !did.length) return { state: 'stopped', notes: ["I didn't do anything on your Mac for that one."], did };
+  if (notes.length && await unsupported(notes.at(-1)!, ['looked at the screen', ...did], task)) {
+    return { state: 'stopped', notes: [doubt(notes.at(-1)!, did)], did };
+  }
+  return { state: 'done', notes, did };
 }
 
 /** Does `task` on screen, reporting each step to the island. */
@@ -495,7 +499,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
         const r = await complete({ model, system: SYSTEM, messages: [{ role: 'user', content: asParts(content) }], tools: PLAIN_TOOLS, maxTokens: 2048, signal: ac.signal });
         if (r.text) { const t = keepPlan(r.text); if (t) { notes.push(t); say('working', t); } }
         console.log(`[bob] hands step ${step} ${model}: ${r.calls.length} actions, ${needShot ? 'screenshot' : 'no screenshot'}, ${elements.length} elements`);
-        if (!r.calls.length) return await finish(notes, acted);
+        if (!r.calls.length) return await finish(task, notes, acted);
         did.push(...await perform(r.calls, ctx));
       } else {
       // Streamed: each action runs the moment its call is complete, while he's still writing the next one.
@@ -518,7 +522,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       const u = reply.usage;
       console.log(`[bob] hands step ${step} ${model}: ${u.input_tokens} in (+${u.cache_read_input_tokens ?? 0} cached), ${u.output_tokens} out, ${needShot ? 'screenshot' : 'no screenshot'}, ${elements.length} elements`);
       if (reply.stop_reason === 'refusal') return { state: 'refused', notes: [...notes, 'I declined that one.'], did: acted };
-      if (!reply.content.some((b) => b.type === 'tool_use')) return await finish(notes, acted);
+      if (!reply.content.some((b) => b.type === 'tool_use')) return await finish(task, notes, acted);
       }
 
       for (const d of did) history.did(step, d.line, d.risk);
@@ -539,7 +543,13 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     }
     return { state: 'stopped', notes: [...notes, `I stopped after ${MAX_STEPS} steps.`], did: acted };
   } catch (e) {
-    if (!ac.signal.aborted) throw e;
+    if (!ac.signal.aborted) {
+      if (!acted.length) throw e;
+      // He already did part of it: say so, or you'd ask again and it would happen twice.
+      if (!(e instanceof HandsError || e instanceof LLMError)) console.error('[bob] hands failed part way:', e);
+      const why = e instanceof HandsError || e instanceof LLMError ? e.message : 'Something went wrong with my hands.';
+      return { state: 'stopped', notes: [...notes, `${why} Before that I did: ${acted.slice(-5).join(', ')}.`], did: acted };
+    }
     return { state: 'stopped', notes: [...notes, ac.signal.reason === 'esc' ? 'You stopped me with Esc.' : 'I stopped after 5 minutes.'], did: acted };
   } finally {
     clearTimeout(timer);
@@ -615,7 +625,7 @@ async function perform(calls: { id: string; name: string; input: unknown }[], ct
       did.failed = true;
       did.line = `${label}: failed (${e instanceof Error ? e.message : e})`;
     }
-    if (!did.failed && !LOOKS.includes(c.name)) ctx.acted?.push(doing(c.name, input, elements));
+    if (!did.failed && !LOOKS.includes(c.name)) ctx.acted?.push(doing(c.name, input, elements) + (ctx.hit ? ` “${ctx.hit.slice(0, 40)}”` : ''));
     did.risk ||= riskLine(c.name, input, did.failed);
     out.push(did);
     if (did.failed) break;
@@ -650,6 +660,7 @@ export function doing(name: string, input: Record<string, any>, elements: Elemen
 /** The risk check (server/risk.ts) for one action. Returns why it must not run, or nothing to go ahead. */
 export async function gate(name: string, input: Record<string, any>, ctx: Ctx): Promise<string | undefined> {
   let target: Target | undefined;
+  ctx.hit = undefined;
   // press_element and type_into can reach a window behind the front one: name it, and always ask first.
   const el = name === 'press_element' || name === 'type_into' ? ctx.elements[input.element - 1] : undefined;
   const win = el && ctx.windows[el.win ?? 0];
@@ -660,6 +671,7 @@ export async function gate(name: string, input: Record<string, any>, ctx: Ctx): 
       const at = input.coordinate ? [input.coordinate[0] * ctx.scale, input.coordinate[1] * ctx.scale]
         : await act<{ x: number; y: number }>('cursor').then((p) => [p.x, p.y]);
       target = await act<Target>('inspect', { at });
+      ctx.hit = target.name;
     } else if (['type', 'key', 'hold_key'].includes(name)) target = await act<Target>('inspect');   // what has focus
   } catch { /* no accessibility info: the rules judge the action alone */ }
 
@@ -725,7 +737,7 @@ export async function useTool(block: Anthropic.ToolUseBlock, report: Report): Pr
       const out = await runTask((block.input as { task: string }).task, report);
       report({ session: 'hands', state: out.state === 'done' ? 'done' : 'failed', ended: true, bubble: out.notes.at(-1) ?? out.state, project: taskApp || undefined,
         meta: stepsTaken ? `${stepsTaken} step${stepsTaken > 1 ? 's' : ''}` : undefined });
-      return result(JSON.stringify({ state: out.state, notes: out.notes.slice(-6), actions: out.did.slice(-10) }));
+      return result(JSON.stringify({ state: out.state, actions: out.did.slice(-10), notes: out.notes.slice(-6) }));
     }
     return result(`Unknown tool ${block.name}`, true);
   } catch (e) {
