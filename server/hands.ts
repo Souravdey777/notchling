@@ -16,7 +16,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { promisify } from 'node:util';
 import type { BuddyEvent } from './events.ts';
-import { check, decide, pressed, type Target } from './risk.ts';
+import { check, checkPath, coveredBy, decide, openTarget, pressed, typedAfter, type Target } from './risk.ts';
 import { doubt, unsupported } from './claims.ts';
 
 const TASK_LIMIT = 5 * 60_000;
@@ -269,15 +269,28 @@ async function quitApp(name: string): Promise<string> {
   return `quit ${app}`;
 }
 
-const FOLDERS = /^(desktop|documents|downloads|applications|pictures|music|movies)$/i;
-async function open(target: string) {
-  const t = target.trim().replace(/^["']|["']$/g, '');
-  if (/^(https?|mailto):/i.test(t)) return run('open', [t]);
-  if (/^www\./i.test(t)) return run('open', [`https://${t}`]);
-  if (/^~?\//.test(t) || FOLDERS.test(t)) return run('open', [FOLDERS.test(t) ? path.join(os.homedir(), t[0].toUpperCase() + t.slice(1).toLowerCase()) : t.replace(/^~/, os.homedir())]);
-  const app = pickApp(t, installedApps());
-  return run('open', ['-a', app ?? t]).catch(() => { throw new HandsError(`I couldn't find an app called ${t}.`); });
+/** Where `open` will really go, worked out once: the check judges it, and the same place is opened. An app asked for
+ *  by name becomes its path, so one sitting in Downloads gets the same question as its path would. */
+async function locate(target: string): Promise<{ url: string } | { path: string }> {
+  const t = openTarget(target);
+  if (!('app' in t)) return t;
+  const name = t.app.replace(/\.app$/i, '');
+  const path = pickApp(name, installedApps()) ?? await findApp(name);
+  if (!path) throw new HandsError(`I couldn't find an app called ${t.app}.`);
+  return { path };
 }
+
+/** An app outside the usual places: Finder and other system ones, then whatever Spotlight knows. */
+async function findApp(name: string): Promise<string | undefined> {
+  const system = `/System/Library/CoreServices/${name}.app`;
+  if (fs.existsSync(system)) return system;
+  const n = name.replace(/["\\*]/g, '');
+  if (!n) return;
+  const q = `kMDItemContentType == "com.apple.application-bundle" && (kMDItemFSName == "${n}.app"c || kMDItemDisplayName == "${n}"c)`;
+  return run('mdfind', [q]).then((r) => String(r.stdout).split('\n')[0] || undefined, () => undefined);
+}
+
+const open = (at: { url: string } | { path: string }) => run('open', ['url' in at ? at.url : at.path]);
 
 /** Every app on this Mac, read fresh each time (a new install counts at once): name -> path of the .app. */
 function installedApps(): Map<string, string> {
@@ -352,11 +365,15 @@ export function riskLine(name: string, input: Record<string, any>, failed: boole
 
 export interface Outcome { state: 'done' | 'stopped' | 'refused'; notes: string[]; did: string[] }   // did: actions that ran, in Bob's words, not the model's
 interface Did { line: string; risk: string; failed: boolean; pixels: boolean; wantShot: boolean; zoom?: string }
-/** What one step's actions need to know. `granted`: your Allow to his own question covers his next risky action. */
+/** What one step's actions need to know. `granted`: his own question you just allowed.
+ *  It covers the one action right after it, if that is what it asked about, and is gone after that either way.
+ *  `typed`: per app, what he typed at its prompt and hasn't run (typedAfter).
+ *  ponytail: two windows of one terminal share a line; key by window if that shows wrong text. */
 export interface Ctx {
-  scale: number; report: Report; signal: AbortSignal; task: string; app: string; history: History;
-  elements: Element[]; windows: Win[]; granted: { n: number }; step: number;
+  scale: number; report: Report; signal: AbortSignal; task: string; app: string; appId?: string; history: History;
+  elements: Element[]; windows: Win[]; granted: { said: string }; typed: Map<string, string>; step: number;
   acted?: string[];   // actions that ran so far
+  opening?: { url: string } | { path: string };   // where the `open` being checked will go
   hit?: string;       // what the click being checked lands on, for the record
 }
 
@@ -442,8 +459,11 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       const did = await quitApp(String(quick.input.app));
       return { state: 'done', notes: [`${did[0].toUpperCase()}${did.slice(1)}.`], did: [did] };
     }
+    const first: Ctx = { scale: 1, report, signal: ac.signal, task, app: 'the front app', history: new History(), elements: [], windows: [],
+      granted: { said: '' }, typed: new Map(), step: 1 };
     if (quick?.name === 'open') {   // opening needs no Accessibility permission and no cursor
-      await open(String(quick.input.target));
+      if (await gate('open', quick.input, first)) return { state: 'stopped', notes: [`I didn't open ${quick.input.target}.`], did: [] };
+      await open(first.opening!);
       taskApp = String(quick.input.target);
       return { state: 'done', notes: [`Opened ${quick.input.target}.`], did: [`opened ${quick.input.target}`] };
     }
@@ -454,8 +474,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     await act('target');   // the app you were in, not Bob's island, gets the keystrokes
 
     if (quick) {
-      const did = await perform([{ id: 'instant', name: quick.name, input: quick.input }],
-        { scale, report, signal: ac.signal, task, app: 'the front app', history: new History(), elements: [], windows: [], granted: { n: 0 }, step: 1 });
+      const did = await perform([{ id: 'instant', name: quick.name, input: quick.input }], { ...first, scale });
       if (did[0].failed) throw new HandsError(did[0].line);
       return { state: 'done', notes: ['Done.'], did: [did[0].line] };
     }
@@ -465,12 +484,12 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     const client = claude ? anthropic() : undefined;
     const STRONG = (provider() === 'claude' && process.env.BOB_HANDS_MODEL) || models().strong;   // the fast model lost its way on multi-step tasks
     const history = new History();
-    const granted = { n: 0 };
+    const granted = { said: '' }, typed = new Map<string, string>();
     let plan = '';
     let model = STRONG, needShot = true, zoom: string | undefined, fails = 0, same = 0, last = '';
     for (let step = 1; step <= MAX_STEPS; step++) {
       stepsTaken = step;
-      const front = await act<{ app: string }>('target');
+      const front = await act<{ app: string; id?: string }>('target');
       taskApp = front.app;
       const { elements, windows = [] } = await act<{ elements: Element[]; windows?: Win[] }>('elements');
       if (elements.length < 5) needShot = true;
@@ -493,7 +512,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
         plan = m[1].trim();
         return (m[2] ?? '').trim();
       }
-      const ctx: Ctx = { scale, report, signal: ac.signal, task, app: front.app, history, elements, windows, granted, step, acted };
+      const ctx: Ctx = { scale, report, signal: ac.signal, task, app: front.app, appId: front.id, history, elements, windows, granted, typed, step, acted };
       const did: Did[] = [];
       if (!claude) {   // Gemini or the local model: one reply, then its actions in order
         const r = await complete({ model, system: SYSTEM, messages: [{ role: 'user', content: asParts(content) }], tools: PLAIN_TOOLS, maxTokens: 2048, signal: ac.signal });
@@ -561,7 +580,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
 }
 
 /** Runs one step's actions in order and stops at the first failure. Each returns a line for the history. */
-async function perform(calls: { id: string; name: string; input: unknown }[], ctx: Ctx): Promise<Did[]> {
+export async function perform(calls: { id: string; name: string; input: unknown }[], ctx: Ctx): Promise<Did[]> {
   const { scale, report, signal, elements } = ctx;
   const out: Did[] = [];
   // The drop glides to an element before he uses it; your real pointer stays where it is.
@@ -581,7 +600,7 @@ async function perform(calls: { id: string; name: string; input: unknown }[], ct
       switch (c.name) {
         case 'ask_user': {
           const ok = await ask(input.question, report, signal);
-          ctx.granted.n = ok ? 1 : 0;
+          ctx.granted.said = ok ? String(input.question) : '';
           did.risk = riskLine(c.name, input, false, ok);
           report({ session: 'hands', state: 'working', bubble: ok ? 'thanks, going ahead' : 'ok, not doing that' });
           did.line = `asked "${input.question}": ${ok ? 'the user allowed it' : 'the user said no, do not do it'}`;
@@ -591,7 +610,7 @@ async function perform(calls: { id: string; name: string; input: unknown }[], ct
           did.line = await quitApp(input.app);
           break;
         case 'open':
-          await open(input.target);
+          await open(ctx.opening!);   // set by gate()
           await sleep(800);   // give the app a moment to come forward
           did.line = `opened ${input.target}`;
           break;
@@ -659,6 +678,9 @@ export function doing(name: string, input: Record<string, any>, elements: Elemen
 
 /** The risk check (server/risk.ts) for one action. Returns why it must not run, or nothing to go ahead. */
 export async function gate(name: string, input: Record<string, any>, ctx: Ctx): Promise<string | undefined> {
+  const { said } = ctx.granted;   // spent here, before anything can fail: a later action must ask for itself
+  ctx.granted.said = '';
+  if (name === 'open') ctx.opening = await locate(String(input.target ?? ''));
   let target: Target | undefined;
   ctx.hit = undefined;
   // press_element and type_into can reach a window behind the front one: name it, and always ask first.
@@ -674,15 +696,18 @@ export async function gate(name: string, input: Record<string, any>, ctx: Ctx): 
       ctx.hit = pressed(target);
     } else if (['type', 'key', 'hold_key'].includes(name)) target = await act<Target>('inspect');   // what has focus
   } catch { /* no accessibility info: the rules judge the action alone */ }
+  if (!target?.app) target = { ...target, app: ctx.app, appId: ctx.appId };
 
-  let verdict = check(name, input, target);
+  const at = target.appId || target.app || '';
+  const typed = ctx.typed.get(at) ?? '';
+  let verdict = name === 'open' && 'path' in ctx.opening! ? checkPath(ctx.opening.path) : check(name, input, target, typed);
   if ('decide' in verdict) {
     const context = `Task: ${ctx.task}
 Front app: ${ctx.app}${behind ? `\nThis acts on a window that is not in front: ${behind}` : ''}
 Recent actions:
 ${ctx.history.forRisk() || '(none)'}`;
     const d = await decide(anthropic, verdict.decide, context, ctx.signal);
-    verdict = d.consequential ? { ask: d.question } : { allow: true };
+    verdict = d.consequential ? { ask: d.question, covers: coveredBy(`${d.question} ${target?.name ?? ''}`) } : { allow: true };
   }
   if ('refuse' in verdict) {
     ctx.report({ session: 'hands', state: 'working', bubble: verdict.refuse });
@@ -691,14 +716,13 @@ ${ctx.history.forRisk() || '(none)'}`;
   if (behind) {   // his own ask_user can't stand in for this one: it may not have named the window
     const what = doing(name, input, ctx.elements).replace(/^\w/, (c) => c.toLowerCase());
     verdict = { ask: `${'ask' in verdict ? `${verdict.ask} ` : ''}In ${behind}, behind the front window: ${what}?` };
-    ctx.granted.n = 0;
   }
-  if ('ask' in verdict) {
-    if (ctx.granted.n > 0) { ctx.granted.n--; return; }   // you just allowed this when he asked himself
+  if ('ask' in verdict && !(said && verdict.covers?.(said))) {   // covered: you just said yes when he asked himself
     const ok = await ask(verdict.ask, ctx.report, ctx.signal);
     ctx.report({ session: 'hands', state: 'working', bubble: ok ? 'thanks, going ahead' : 'ok, not doing that' });
     if (!ok) return 'the user said no; do not try it another way';
   }
+  ctx.typed.set(at, typedAfter(typed, name, input, target));
 }
 
 // ---- what Bob's chat model can do with its hands ----
