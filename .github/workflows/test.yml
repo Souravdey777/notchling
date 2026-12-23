@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest   # GitHub's Macs are often all taken; the Swift helper has its own check in native.yml
     timeout-minutes: 15
     steps:
       - name: Check out repository
@@ -33,11 +33,6 @@ jobs:
         run: npm ci
         env:
           ONNXRUNTIME_NODE_INSTALL_CUDA: skip
-
-      - name: Build native hands helper
-        run: |
-          mkdir -p native/.build
-          swiftc -O native/hands.swift -o native/.build/bob-hands
 
       - name: Run tests
         run: npm test
