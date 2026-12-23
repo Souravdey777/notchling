@@ -8,8 +8,13 @@ import { AnimationController, MIN_SHOW, blendFace, blendPose } from './controlle
 import { Face, PRESETS } from './face';
 import type { BuddyEvent, State } from '../server/events';
 import { Presence } from './presence';
+import { COMPUTER, keyCap, localizeKeys } from './platform';
+
+localizeKeys();
 import { fillBubble, scrollIfLong } from './bubble';
-import { chime } from './sound';
+import { chime, sfx, type Sfx } from './sound';
+/** One of his noises, unless the tray's Sound effects is off. */
+const beep = (s: Sfx) => { if (!prefs.muted) sfx(s); };
 import { Speaker, record } from './voice';
 
 const params = new URLSearchParams(location.search);
@@ -97,9 +102,13 @@ const msgBox = document.getElementById('msg')!;
 const workBox = document.getElementById('work')!;
 let work: BuddyEvent['work'];
 workBox.querySelector<HTMLButtonElement>('.stop')!.onclick = () => { fetch('/stop', { method: 'POST' }).catch(() => {}); };
+let lastDoing = '';
 function showWork(w: BuddyEvent['work']) {
+  if (!!w !== !!work) desktop?.working?.(!!w);
   work = w;
-  if (!w) return;
+  if (!w) { lastDoing = ''; return; }
+  if (w.doing !== lastDoing && w.step) beep('step');   // a tick per action: you hear him working
+  lastDoing = w.doing;
   workBox.querySelector('.title')!.textContent = `${w.step ? `Step ${w.step} · ` : ''}${w.task}`;
   workBox.querySelector('.text')!.textContent = w.doing;
 }
@@ -153,7 +162,7 @@ const YES = /^\W*(yes|yeah|yep|yup|sure|ok(ay)?|allow( it)?|go ahead|do it|confi
 const NO = /^\W*(no|nope|nah|cancel|stop|don'?t|deny|never ?mind)\b/i;
 function showAttn(ev: BuddyEvent) {
   attn = { text: ev.bubble ?? 'needs you', session: ev.session, confirm: ev.confirm };
-  msgBox.querySelector('.title')!.textContent = ev.project ?? (ev.session === 'hands' ? 'On your Mac' : 'Claude Code');
+  msgBox.querySelector('.title')!.textContent = ev.project ?? (ev.session === 'hands' ? `On your ${COMPUTER}` : 'Claude Code');
   msgBox.querySelector('.text')!.textContent = attn.text;
   const actions = msgBox.querySelector('.actions')!;
   const button = (label: string, primary: boolean, click: () => void) =>
@@ -178,7 +187,7 @@ function showAttn(ev: BuddyEvent) {
       fetch('/confirm', { method: 'POST', body: JSON.stringify({ id, approved }) }).catch(() => {});
     };
     actions.replaceChildren(button('Cancel', false, () => answer(false)), button('Allow', true, () => answer(true)));
-    actions.querySelectorAll('button').forEach((b, i) => b.append(Object.assign(document.createElement('kbd'), { textContent: i ? '↩' : 'esc' })));
+    actions.querySelectorAll('button').forEach((b, i) => b.append(Object.assign(document.createElement('kbd'), { textContent: i ? keyCap('↩') : 'esc' })));
     const timer = msgBox.querySelector('.timer')!;
     timer.replaceChildren(document.createElement('i'));   // restart the 2-minute run-out
     msgBox.classList.add('asking');
@@ -300,7 +309,8 @@ const presence = new Presence(msgBox.querySelector<HTMLElement>('.text')!, islan
 
 // Desktop: the window is click-through except over the island (electron/preload.cjs).
 const desktop = (window as unknown as {
-  bobDesktop?: { hover(over: boolean): void; focus(): void; keys(on: boolean): void; onKey(cb: (k: string) => void): void };
+  bobDesktop?: { hover(over: boolean): void; focus(): void; keys(on: boolean): void; onKey(cb: (k: string) => void): void;
+    working?(on: boolean): void; platform?: string };
 }).bobDesktop;
 let onKey: ((k: string) => void) | undefined;
 desktop?.onKey((k) => onKey?.(k));
@@ -309,7 +319,12 @@ if (desktop) {
   const check = (x: number, y: number) => {
     const inside = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     // The tiles row is 440px wide even with one tile: only the tiles themselves catch the pointer.
-    const now = inside(island.getBoundingClientRect())
+    // His hands at work (Windows): only Stop catches the pointer, so a click he aims at what's under the island
+    // (which his screenshots now show) gets there instead of landing on Bob. While he asks Allow / Cancel the Stop
+    // button is hidden and the question shows instead: then the question card catches the pointer, so its buttons click.
+    const busy = !!work && desktop.platform === 'win32';
+    const target = !busy ? island : attn ? msgBox : workBox.querySelector('.stop')!;
+    const now = inside(target.getBoundingClientRect())
       || (!card.hidden && !card.classList.contains('leaving') && [...card.children].some((t) => inside(t.getBoundingClientRect())));
     if (now !== over) desktop.hover((over = now));
   };
@@ -337,6 +352,9 @@ const chatInput = chatBox.querySelector('input')!;
 const CHAT_LINGER = 30_000;
 const speaker = new Speaker(config.voice, true);   // server voice first (bundled Kokoro or your clone), macOS voice as fallback
 let chatTimer = 0, spokenTurn = false, conversing = false;
+// He's working on what you said (from send() until his reply is done). Something typed meanwhile goes to him as a
+// follow-up that steers the same request (server: interject).
+let thinking = false;
 type Recording = ReturnType<typeof record> & { cancelled?: boolean };
 let recording: Recording | undefined;
 /** Voice first: the text box only shows when you chose to type (tray › Type to me). */
@@ -367,13 +385,24 @@ function cancelListening() {
 /** Back to rest once the current state has had its minimum show; queued sooner, the controller drops it as stale. */
 const rest = (from: State) => window.setTimeout(() => { if (!forced && anim.current === from) play('idle'); }, MIN_SHOW * 1000);
 async function send(text: string, spoken = false) {
+  const more = thinking && spoken;      // said while he's still on the last one: it adds to it
+  beep('think');
   spokenTurn = spoken && prefs.speak;   // tray › Speak replies ("speak" in config.json without the app)
-  chatHeard.textContent = text;
+  chatHeard.textContent = more ? `${chatHeard.textContent} · ${text}` : text;
+  thinking = true;
   handsTurn = false;   // a plain answer stays in the island, until his hands get involved
   document.body.classList.remove('replies-at-cursor');
-  const res = await fetch('/chat', { method: 'POST', body: JSON.stringify({ text }) }).catch(() => undefined);
-  if (res?.status === 409) chatReply.textContent = 'Still thinking about the last one…';
-  else if (!res?.ok) chatReply.textContent = "I can't reach my server.";
+  const res = await fetch('/chat', { method: 'POST', body: JSON.stringify({ text, spoken }) }).catch(() => undefined);
+  if (res?.status === 409) { chatReply.textContent = 'Still thinking about the last one…'; if (!more) thinking = false; }
+  else if (!res?.ok) { chatReply.textContent = "I can't reach my server."; thinking = false; }
+}
+/** A recording that gives up the moment he starts talking: the mic would only hear him. */
+function hear(onLevel: (l: number) => void, who: string, onSpeech = false): Recording {
+  const rec: Recording = record((l) => {
+    onLevel(l);
+    if (speaker.speaking && !rec.cancelled) { rec.cancelled = true; rec.stop(); }
+  }, false, { who, onSpeech });
+  return rec;
 }
 async function talkByVoice() {
   presence.show();
@@ -384,14 +413,16 @@ async function talkByVoice() {
   chatBox.classList.add('rec');
   chatInput.placeholder = 'Listening… (or type)';
   if (!forced) play('listening');
-  const rec: Recording = record((level) => chatBox.style.setProperty('--level', level.toFixed(2)));
+  beep('listen');
+  const rec = hear((level) => chatBox.style.setProperty('--level', level.toFixed(2)), 'talk');
   recording = rec;
   try {
     const wav = await rec.done;
     if (rec.cancelled) return rest('listening');
     if (!wav) { conversing = false; return rest('listening'); }   // you stayed quiet: conversation over
     chatInput.placeholder = 'Got it…';
-    const heard: { text?: string; error?: string } = await (await fetch('/listen', { method: 'POST', body: wav })).json();
+    beep('heard');
+    const heard: { text?: string; error?: string } = await (await fetch(`/listen?id=${rec.id}`, { method: 'POST', body: wav })).json();
     if (heard.text) return send(heard.text, true);
     chatReply.textContent = heard.error ?? "I didn't catch that.";
     conversing = false;
@@ -420,8 +451,9 @@ function dictate(what: 'start' | 'stop' | 'cancel') {
   if (what === 'start') {
     if (dictation) return;
     presence.show();
-    const rec: Recording = record((l) => micDot.style.setProperty('--level', l.toFixed(2)), true);
+    const rec: Recording = record((l) => micDot.style.setProperty('--level', l.toFixed(2)), true, { who: 'dictate' });
     dictation = rec;
+    beep('listen');
     dictatingSince = performance.now();
     micDot.hidden = false;
     rec.done.then(async (wav) => {
@@ -437,6 +469,7 @@ function dictate(what: 'start' | 'stop' | 'cancel') {
   }
   if (!dictation) return;
   if (what === 'cancel') dictation.cancelled = true;
+  else beep('heard');
   dictation.stop();
 }
 // Whisper's usual guesses at silence or room noise: not worth a turn.
@@ -445,26 +478,31 @@ let loopRun = 0;
 async function listenLoop() {
   const run = ++loopRun;                                  // turning it off and on again must not leave two loops
   while (handsFree && run === loopRun) {
-    const rec: Recording = record((l) => micDot.style.setProperty('--level', l.toFixed(2)));
+    if (speaker.speaking) micDot.classList.add('waiting');
+    while (speaker.speaking && handsFree && run === loopRun) await new Promise((r) => setTimeout(r, 200));   // never listen while he talks
+    if (!handsFree || run !== loopRun) break;
+    micDot.classList.remove('waiting');                   // the mic is open: your turn
+    const rec = hear((l) => micDot.style.setProperty('--level', l.toFixed(2)), 'loop', true);
     handsRec = rec;
     const began = performance.now();
     let wav: Blob | null;
     try { wav = await rec.done; }
     catch { chatReply.textContent = "I can't hear you: allow the microphone for Bob the Notchling (tray › Microphone access…)."; openChat(); return setHandsFree(false); }
-    finally { micDot.style.setProperty('--level', '0'); }
-    if (!handsFree || rec.cancelled) break;
-    if (!wav) continue;                                   // quiet for a while: just listen again
-    const heard: { text?: string } = await (await fetch('/listen', { method: 'POST', body: wav })).json().catch(() => ({}));
+    finally { micDot.style.setProperty('--level', '0'); micDot.classList.add('waiting'); }
+    if (!handsFree) break;
+    if (rec.cancelled || !wav) continue;                  // he started talking, or quiet for a while: listen again
+    const heard: { text?: string } = await (await fetch(`/listen?id=${rec.id}`, { method: 'POST', body: wav })).json().catch(() => ({}));
     const text = heard.text?.trim();
     if (!handsFree || !text || NOISE.test(text) || dictation || dictatedAt > began) continue;   // dictation, not for him
     if (voiceAnswer && text.split(/\s+/).length <= 5 && (YES.test(text) || NO.test(text))) { voiceAnswer(YES.test(text)); continue; }   // answering his question
     openChat();
     chatReply.textContent = '';
-    const done = new Promise<void>((r) => { replied = r; setTimeout(r, 60_000); });   // don't talk over his answer
+    beep('heard');
+    // His turn: the mic stays shut until he has answered and finished saying it, so the dot goes quiet (as on the Mac).
+    const done = new Promise<void>((r) => { replied = r; setTimeout(r, 120_000); });
     await send(text, true);
     await done;
-    await speaker.drained();                              // never listen while he talks: the mic would hear him
-    while (speaker.speaking) await new Promise((r) => setTimeout(r, 200));
+    await speaker.drained();
   }
 }
 function setHandsFree(on: boolean) {
@@ -541,6 +579,7 @@ function onReply(ev: BuddyEvent) {
   }
   if (reply.done) {
     replying = false;
+    thinking = false;
     if (handsTurn && chatReply.textContent) {   // the answer stays beside his cursor long enough to read
       replyAtCursor(chatReply.textContent, true);
       cursorLinger = Math.min(40_000, Math.max(5000, chatReply.textContent.length * 65));
@@ -566,6 +605,9 @@ function handle(ev: BuddyEvent) {
   const ambient = ev.session === 'ambient';      // server/ambient.ts: not a Claude Code session
   if (ev.dictate) return dictate(ev.dictate);
   if (ev.mirror) cameraCheck();
+  if (ev.snap) return void snap(ev.snap);
+  if (ev.talk) return talkKey();   // Linux: the desktop's Ctrl+Shift+Space, through his hands helper
+  if (ev.overlay) return;          // Linux: drawn by overlay.html
   if (ev.session === 'hands' && (ev.work || ev.state)) handsJoined();
   if (ev.card || ev.uncard) presence.setCard(ev);   // a meeting or the focus timer: a tile of its own
   // Tray › Show Claude Code sessions off: they never reach the island (no tiles, questions, chimes).
@@ -579,6 +621,32 @@ function handle(ev: BuddyEvent) {
   if (ev.bubble && !quiet && (waits || !presence.isWaiting)) say(ev.bubble, ev.session, false, ev.state, ev.meta, ev.icon);
   if (ev.state && !forced && (waits || !presence.isWaiting)) play(ev.state);   // keep waving until answered
   if (ev.state && !prefs.muted) chime(ev.state);
+}
+/** look_at_camera: one photo, taken in plain sight: the mirror shows under him, a flash and a shutter sound when it's
+ *  taken, and the camera goes off two seconds later. Posted to the server for that one answer; never kept. */
+async function snap(id: string) {
+  const post = (body: object) => fetch('/snap', { method: 'POST', body: JSON.stringify({ id, ...body }) }).catch(() => {});
+  const video = document.querySelector<HTMLVideoElement>('#mirror')!;
+  let stream: MediaStream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } }); }
+  catch { return post({ error: "I can't use your camera: allow it for Bob the Notchling (tray › Permissions)." }); }
+  const off = () => { stream.getTracks().forEach((t) => t.stop()); video.srcObject = null; video.hidden = true; video.classList.remove('flash'); };
+  const stopAt = setTimeout(off, 10_000);
+  try {
+    video.srcObject = stream; video.hidden = false;
+    await video.play();
+    beep('look');
+    await new Promise((r) => setTimeout(r, 900));   // the camera settles its exposure
+    const scale = Math.min(1, 1024 / Math.max(video.videoWidth, video.videoHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(video.videoWidth * scale); c.height = Math.round(video.videoHeight * scale);
+    c.getContext('2d')!.drawImage(video, 0, 0, c.width, c.height);
+    video.classList.add('flash');
+    beep('shutter');
+    await post({ data: c.toDataURL('image/jpeg', 0.8) });
+  } catch { await post({ error: "I couldn't get a picture from your camera." }); }
+  clearTimeout(stopAt);
+  setTimeout(off, 2000);
 }
 /** Before a meeting: your camera, mirrored under the island for 15 s. No camera access = just the bubble. */
 async function cameraCheck() {
@@ -594,7 +662,7 @@ async function cameraCheck() {
 new EventSource('/stream').onmessage = (m) => { if (listen) handle(JSON.parse(m.data)); };
 // Desktop shell (electron/main.mjs) sets window.bobShell from the tray and calls shell().
 type ShellPrefs = { muted: boolean; speak: boolean; sessions: boolean };
-const prefs: ShellPrefs = { muted: true, speak: config.speak === true, sessions: true };
+const prefs: ShellPrefs = { muted: false, speak: config.speak === true, sessions: true };
 function shell() {
   const next = (window as unknown as { bobShell?: ShellPrefs }).bobShell;
   if (!next) return;

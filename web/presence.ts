@@ -1,4 +1,5 @@
 import type { BuddyEvent, Card } from '../server/events';
+import { COMPUTER } from './platform';
 
 const clock = () => Date.now() / 1000;   // wall time, seconds: the animation clock can be paused, and saved cards outlive a restart
 const SAVED = 'bob.sessions';
@@ -287,7 +288,7 @@ export class Presence {
     const seen = (t: string) => (s.unseen ? `${t} · not seen` : t);
     const status = kind === 'approval' ? 'Allow / Cancel' : waiting ? 'Needs you' : task ? s.activity : s.badge ? s.badge.text
       : done ? seen('Done') : s.state === 'failed' ? seen('Stopped') : `Working${mins ? ` · ${mins}m` : ''}`;
-    const title = hands ? (task ? s.project! : 'On your Mac') : s.title ?? s.project!;
+    const title = hands ? (task ? s.project! : `On your ${COMPUTER}`) : s.title ?? s.project!;
     const tile = this.tile(kind, i, mark, title, status, !hands && s.title ? s.project : '',
       [s.title, s.project, s.activity].filter(Boolean).join(' · '));
     tile.onclick = () => {
@@ -313,7 +314,9 @@ export class Presence {
         ? this.tile(c.playing ? 'music' : 'music paused', i, c.playing ? ICON.playing : ICON.paused, c.title, status, '', tip)
         : this.tile(c.kind, i, ICON[c.kind], c.kind === 'update' ? `${c.title} is out` : c.title, status, '', tip);
     tile.onclick = () => {
-      if ((c.kind === 'meeting' || c.kind === 'update') && c.url) fetch('/focus', { method: 'POST', body: JSON.stringify({ url: c.url }) }).catch(() => {});
+      // A downloaded update (Windows, Linux): the shell restarts into it. Anything else opens its link.
+      if (c.kind === 'update' && c.url === 'bob:install') (window as unknown as { bobDesktop?: { installUpdate?: () => void } }).bobDesktop?.installUpdate?.();
+      else if ((c.kind === 'meeting' || c.kind === 'update') && c.url) fetch('/focus', { method: 'POST', body: JSON.stringify({ url: c.url }) }).catch(() => {});
       if (c.kind === 'music') {   // flip now, then show what the player really did (a failed pause flips back)
         const cmd = c.playing ? 'pause' : 'play', was = c.playing;
         c.playing = !c.playing;

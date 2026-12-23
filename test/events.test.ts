@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mapHook, prettifyTool, redact, stripDirs, updateCard } from '../server/events';
+import { mapHook, prettifyTool, redact, releaseUrl, stripDirs, updateCard } from '../server/events';
 
 const pre = (tool_name: string, tool_input: Record<string, unknown>) =>
   mapHook({ hook_event_name: 'PreToolUse', tool_name, tool_input, session_id: 's1' });
@@ -119,5 +119,14 @@ describe('updateCard', () => {
     expect(updateCard({ version: '0.0.3', url: 'https://github.com/someone/bob-the-notchling/releases/download/v1/x.dmg' })).toBeNull();
     expect(updateCard({ version: '1; rm -rf', url: dmg })).toBeNull();
     expect(updateCard(null)).toBeNull();
+  });
+
+  it('takes installers for Windows and Linux, a downloaded update, and a fork named in package.json', () => {
+    const exe = 'https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-Setup.exe';
+    expect(updateCard({ version: '0.0.4', url: exe })?.url).toBe(exe);
+    expect(updateCard({ version: '0.0.4', url: 'bob:install' })?.note).toMatch(/restart/);
+    const fork = 'https://github.com/someone/notchling/releases/tag/v0.0.4';
+    expect(updateCard({ version: '0.0.4', url: fork })).toBeNull();
+    expect(updateCard({ version: '0.0.4', url: fork }, releaseUrl('someone/notchling'))?.url).toBe(fork);
   });
 });

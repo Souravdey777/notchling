@@ -22,6 +22,9 @@ export interface BuddyEvent {
   card?: Card;                // a tile that isn't a Claude Code session: a meeting, the focus timer (ambient.ts)
   uncard?: string;            // that tile's id: gone
   mirror?: boolean;          // before a meeting: the page shows your camera for a few seconds
+  talk?: boolean;            // Linux: the desktop's talk shortcut fired (it reaches the helper, not the window)
+  overlay?: Record<string, unknown>;   // Linux: his glow, drop and bubble, drawn by overlay.html
+  snap?: string;             // look_at_camera: the page takes one photo and posts it to /snap with this id
   dictate?: 'start' | 'stop' | 'cancel';   // hold-Fn dictation: the page records while it's held
 }
 
@@ -34,15 +37,23 @@ export interface Card {
 }
 
 /** Bob's own release downloads (the DMG or its release page), the only links an update tile may open. */
-export const RELEASE_URL = /^https:\/\/github\.com\/Souravdey777\/notchling\/releases\/(download\/v[\d.]+\/[\w.-]+\.dmg|tag\/v[\d.]+)$/;
+// A release of Bob on GitHub, from the repo his updates come from (package.json "bob.updateRepo": upstream, or your
+// fork; index.ts passes it): its page, or its installer for this system. Links anywhere else are refused.
+const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const releaseUrl = (repo = 'Souravdey777/notchling') =>
+  new RegExp(`^https://github\\.com/${esc(/^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : 'Souravdey777/notchling')}/releases/(download/v[\\d.]+/[\\w.-]+\\.(dmg|exe|AppImage|deb)|tag/v[\\d.]+)$`);
+export const RELEASE_URL = releaseUrl();
+/** The update tile's link once the new version is downloaded in the app: the click restarts into it. */
+export const INSTALL_URL = 'bob:install';
 
 /** The tray's update news (POST /update) -> the update tile, or null if anything in it looks wrong. */
-export function updateCard(body: unknown): Card | null {
+export function updateCard(body: unknown, release = RELEASE_URL): Card | null {
   const { version, url, headline } = (body ?? {}) as Record<string, unknown>;
   if (typeof version !== 'string' || !/^\d{1,4}(\.\d{1,4}){2}$/.test(version)) return null;
-  if (typeof url !== 'string' || !RELEASE_URL.test(url)) return null;
+  if (typeof url !== 'string' || !(release.test(url) || url === INSTALL_URL)) return null;
   const note = typeof headline === 'string' ? redact(headline.replace(/\s+/g, ' ').trim()).slice(0, 90) : '';
-  return { id: 'update', kind: 'update', title: `Bob v${version}`, url, note: note || undefined };
+  const ready = url === INSTALL_URL ? 'Downloaded · click to restart into it' : '';
+  return { id: 'update', kind: 'update', title: `Bob v${version}`, url, note: [note, ready].filter(Boolean).join(' · ') || undefined };
 }
 
 export interface HookPayload {
