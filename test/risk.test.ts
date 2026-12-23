@@ -8,7 +8,7 @@ import { check, decide, normKey, openTarget, typedAfter, type Target } from '../
 
 describe('risk check', () => {
   it('asks before clicking anything that sends, deletes or pays', () => {
-    expect(check('press_element', { element: 3 }, { role: 'AXButton', name: 'Send' })).toEqual({ ask: 'Click "Send"?' });
+    expect(check('press_element', { element: 3 }, { role: 'AXButton', name: 'Send' })).toMatchObject({ ask: 'Click "Send"?' });
     expect(check('left_click', { coordinate: [1, 2] }, { role: 'AXButton', name: 'Place order' })).toMatchObject({ ask: expect.any(String) });
     expect(check('left_click', {}, { role: 'AXButton', name: 'Move to Trash' })).toMatchObject({ ask: expect.any(String) });
     expect(check('press_element', { element: 1 }, { role: 'AXButton', name: 'Search' })).toEqual({ allow: true });
@@ -55,9 +55,9 @@ describe('risk check', () => {
     expect(asks('key', 'Return', { app: 'Code', appId: 'com.microsoft.VSCode', role: 'AXTextArea' }, 'ls')).toBe(true);
     // The name can be the terminal's own text, so it can't pass for a search field.
     expect(asks('key', 'Return', { ...term, name: 'search results' }, 'ls')).toBe(true);
-    // Long text is cut in the middle, and says so: the end is where a second command hides.
-    expect(check('key', { text: 'Return' }, term, `echo ${'x'.repeat(250)}; rm -rf ~`))
-      .toEqual({ ask: expect.stringMatching(/^Press Return in Terminal\? I typed "echo x+ … x+; rm -rf ~" \(265 characters\)\.$/) });
+    // Never cut: the end, or the middle, is where a second command hides.
+    const long = `echo ${'x'.repeat(250)}; rm -rf ~; echo ${'y'.repeat(300)}`;
+    expect(check('key', { text: 'Return' }, term, long)).toEqual({ ask: `Press Return in Terminal? I typed ${long.length} characters, scroll to read them all: "${long}".` });
   });
 
   it('leaves Return to the quick check, or alone, everywhere else', () => {
@@ -128,6 +128,16 @@ describe('opening things', () => {
     '~/.ssh/config', '~/Documents Old/x.pdf', '~/Downloads/../.ssh/config', '~/Documents/link/x.pdf', '/etc/hosts', '/', '/Applications/../etc/hosts', 'file:///etc/hosts',
     'file://server/share/x.pdf', '../x.pdf', 'Documents/../../x',
   ])('asks before %s, outside the usual folders', (target) => expect(verdict(target)).toEqual({ ask: expect.stringMatching(/^Open .+\? It's outside your usual folders\.$/) }));
+
+  it('sees through other ways to name a program', () => {
+    fs.writeFileSync(path.join(home, 'Downloads/a.out'), Buffer.from('cffaedfe07000001', 'hex'), { mode: 0o755 });
+    fs.writeFileSync(path.join(home, 'Downloads/run.txt'), '#!/bin/sh\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(home, 'Documents/Report'), 'book\0\0\0\0mark\0\0\0\0');   // a Finder alias
+    for (const f of ['a.out', 'run.txt']) expect(verdict(`~/Downloads/${f}`)).toEqual({ ask: `Open ~/Downloads/${f}? It can run or install something.` });
+    expect(verdict('~/Documents/Report')).toEqual({ ask: "Open ~/Documents/Report? It's an alias, so it can open something else." });
+    // The whole user disk is also under /System.
+    expect(verdict('/System/Volumes/Data/Users/me/Downloads/Evil.app')).toMatchObject({ ask: expect.stringMatching(/can run/) });
+  });
 
   it('names the file a link leads to, and reads each kind of target', () => {
     expect(verdict('~/Documents/notes.pdf')).toEqual({ ask: `Open ${tmp}/else/x.command? It can run or install something.` });

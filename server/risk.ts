@@ -11,7 +11,8 @@ import { complete, models, provider } from './llm.ts';
 
 /** What an action lands on: from the element list, a hit test at a click, or the focused element, and whose it is. */
 export interface Target { role?: string; subrole?: string; name?: string; value?: string; app?: string; appId?: string; label?: string }   // label: the control's own title, never its contents
-export type Verdict = { allow: true } | { ask: string } | { refuse: string } | { decide: string };
+/** `covers`: whether your yes to his own question ("Send this to Ana?") already answers this one. Without it, always ask. */
+export type Verdict = { allow: true } | { ask: string; covers?: (said: string) => boolean } | { refuse: string } | { decide: string };
 
 const RISKY = new RegExp('\\b(' + [
   'send', 'post', 'publish', 'tweet', 'reply', 'forward', 'delete', 'remove', 'erase', 'trash', 'discard', 'empty',
@@ -20,9 +21,12 @@ const RISKY = new RegExp('\\b(' + [
   'uninstall', 'share', 'invite', 'book', 'reserve', 'merge', 'deploy', 'overwrite', 'replace', 'reset', 'revoke',
 ].join('|') + ')\\b', 'i');
 const SECRET = /pass(word|code|phrase)|\bpin\b|cvv|cvc|card ?number|security code|one[- ]time|\botp\b|2fa|verification code|api key|secret/i;
-const DANGER_KEYS: Record<string, string> = {
-  'cmd+q': 'quits the app', 'cmd+delete': 'moves it to the Trash', 'cmd+shift+delete': 'empties the Trash',
-  'cmd+alt+delete': 'deletes it right away',
+const words = (s: string) => [...s.matchAll(new RegExp(RISKY, 'gi'))].map((m) => m[0].toLowerCase());
+/** His question named something consequential. Enough for Return, where no button name says what it does. */
+export const namesRisk = (said: string) => RISKY.test(said);
+const DANGER_KEYS: Record<string, [does: string, said: RegExp]> = {
+  'cmd+q': ['quits the app', /\b(quit|close)\b/i], 'cmd+delete': ['moves it to the Trash', /\b(delete|trash|remove)\b/i],
+  'cmd+shift+delete': ['empties the Trash', /\bempty\b/i], 'cmd+alt+delete': ['deletes it right away', /\b(delete|erase)\b/i],
 };
 
 /** "super+BackSpace" → "cmd+delete": one spelling per key, modifiers in a fixed order. */
@@ -50,10 +54,11 @@ const SHELL_APP = /terminal|termius|iterm|ghostty|\bwarp\b|kitty|alacritty|wezte
 // Not their one-line boxes (find, go to file). No role at all counts: some terminals share no accessibility info.
 const shell = (t?: Target) => [t?.app, t?.appId].some((a) => a && SHELL_APP.test(a)) && !/^AX(TextField|ComboBox)$/.test(t?.role ?? '');
 const RUN_KEY = /(^|\+)return$|^ctrl\+[jmo]$/;   // a shell takes ctrl+j, ctrl+m and ctrl+o as Return
+// All of it, never cut: whatever is left out is where a second command hides. The island scrolls a long one.
 const askRun = (t: Target | undefined, typed: string): Verdict => ({ ask: `Press Return in ${t?.app}? I typed ` +
-  (typed.length > 200 ? `${JSON.stringify(`${typed.slice(0, 120)} … ${typed.slice(-60)}`)} (${typed.length} characters).` : `${JSON.stringify(typed)}.`) });
+  `${typed.length > 500 ? `${typed.length} characters, scroll to read them all: ` : ''}${JSON.stringify(typed)}.` });
 
-/** What he has typed at a prompt and not run yet, after this action. Kept on the Mac: it goes into your question,
+/** What he has typed at one app's prompt and not run yet, after this action. Kept on the Mac: it goes into your question,
  *  never to the quick check. Only ctrl+c drops it; other edits (ctrl+u, arrows) can be undone, so they still ask. */
 export function typedAfter(typed: string, name: string, input: Record<string, any>, target?: Target): string {
   if (!shell(target)) return typed;
@@ -85,19 +90,48 @@ export function openTarget(target: string): { url: string } | { path: string } |
 const RUNS = new Set(['.app', '.command', '.tool', '.sh', '.bash', '.zsh', '.csh', '.ksh', '.fish', '.terminal', '.pkg', '.mpkg', '.dmg', '.jar',
   '.py', '.pyw', '.workflow', '.action', '.prefpane', '.saver', '.mobileconfig', '.inetloc', '.fileloc']);
 
+const PROGRAM = /^(#!|\xcf\xfa\xed\xfe|\xce\xfa\xed\xfe|\xca\xfe\xba[\xbe\xbf])/;   // a script, or a Mac binary
+// A Finder alias is a file of its own that realpath doesn't follow.
+// ponytail: asks for every alias; resolving it needs the native helper. Pre-10.6 aliases have no such header.
+const ALIAS = 'book\0\0\0\0mark';
+/** Whether a file is marked executable, and its first bytes. Nothing for a folder or a missing file. */
+function peek(p: string): { program: boolean; head: string } {
+  try {
+    const s = fs.statSync(p);
+    if (!s.isFile()) return { program: false, head: '' };
+    const program = (s.mode & 0o111) !== 0;
+    const fd = fs.openSync(p, 'r');
+    try {
+      const b = Buffer.alloc(12);
+      return { program, head: b.toString('latin1', 0, fs.readSync(fd, b, 0, 12, 0)) };
+    } finally { fs.closeSync(fd); }
+  } catch { return { program: false, head: '' }; }
+}
+
 /** Why opening this path needs your yes, or nothing for an ordinary file, folder or installed app. */
 function openRisk(p: string): string | undefined {
   const inside = (dirs: string[]) => dirs.some((d) => `${p}/`.toLowerCase().startsWith(`${real(d)}/`.toLowerCase()));
   const home = (...names: string[]) => names.map((n) => path.join(os.homedir(), n));
   const ext = path.extname(p).toLowerCase();
-  if (ext === '.app' && inside(['/Applications', '/System', ...home('Applications')])) return;   // same as opening it by name
+  // Not all of /System: /System/Volumes/Data is the whole user disk. Safari really lives in Cryptexes.
+  if (ext === '.app' && inside(['/Applications', '/System/Applications', '/System/Library', '/System/Cryptexes', '/System/Volumes/Preboot/Cryptexes',
+    ...home('Applications')])) return;
   // A program with no extension (or a version, like tool-1.2) runs in Terminal. Others can be marked executable
-  // and still be documents: everything on a USB stick is.
-  const program = () => { try { const s = fs.statSync(p); return s.isFile() && (s.mode & 0o111) !== 0; } catch { return false; } };
-  if (RUNS.has(ext) || (/^(\.\d.*)?$/.test(ext) && program())) return 'It can run or install something.';
+  // and still be documents (everything on a USB stick is), so those count only if they start like a program.
+  const { program, head } = peek(p);
+  if (RUNS.has(ext) || (program && (/^(\.\d.*)?$/.test(ext) || PROGRAM.test(head)))) return 'It can run or install something.';
+  if (head.startsWith(ALIAS)) return "It's an alias, so it can open something else.";
   if (p === real(os.homedir()) || inside(['/Applications', '/System/Applications',
     ...home('Desktop', 'Documents', 'Downloads', 'Applications', 'Pictures', 'Music', 'Movies', 'Public', 'Library/Mobile Documents/com~apple~CloudDocs')])) return;
   return "It's outside your usual folders.";
+}
+
+/** The check for a path already resolved by openTarget(): the very one that gets opened. */
+export function checkPath(p: string): Verdict {
+  const why = openRisk(p);
+  if (!why) return { allow: true };
+  const home = `${real(os.homedir())}/`;
+  return { ask: `Open ${p.startsWith(home) ? `~/${p.slice(home.length)}` : p}? ${why}` };
 }
 
 /** The instant part: allow, ask you, refuse, or hand a description to decide(). `typed`: see typedAfter(). */
@@ -115,7 +149,10 @@ export function check(name: string, input: Record<string, any>, target?: Target,
     case 'key':
     case 'hold_key': {
       const k = normKey(String(input.text ?? ''));
-      if (DANGER_KEYS[k]) return { ask: `Press ${input.text}? It ${DANGER_KEYS[k]}.` };
+      if (DANGER_KEYS[k]) {
+        const [does, named] = DANGER_KEYS[k];
+        return { ask: `Press ${input.text}? It ${does}.`, covers: (said) => named.test(said) };
+      }
       if (typed.trim() && shell(target) && RUN_KEY.test(k)) return askRun(target, typed.trim());
       if (/(^|\+)return$/.test(k) && k !== 'shift+return' && !(k === 'return' && search(target))) {
         return { decide: `press ${input.text} in ${what(target)}` };
@@ -126,14 +163,14 @@ export function check(name: string, input: Record<string, any>, target?: Target,
     case 'double_click':
     case 'triple_click':
     case 'press_element':
-      if (target?.name && RISKY.test(target.name)) return { ask: `Click ${what(target)}?` };
+      if (target?.name && RISKY.test(target.name)) {
+        const name = target.name;   // every risky word on the button has to be in what you said yes to
+        return { ask: `Click ${what(target)}?`, covers: (said) => words(name).every((w) => words(said).includes(w)) };
+      }
       return { allow: true };
     case 'open': {
       const t = openTarget(String(input.target ?? ''));
-      const why = 'path' in t && openRisk(t.path);
-      if (!why) return { allow: true };
-      const home = `${real(os.homedir())}/`;
-      return { ask: `Open ${t.path.startsWith(home) ? `~/${t.path.slice(home.length)}` : t.path}? ${why}` };
+      return 'path' in t ? checkPath(t.path) : { allow: true };
     }
     default:   // looking, scrolling, moving, waiting, right-click menus
       return { allow: true };

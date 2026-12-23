@@ -154,7 +154,9 @@ const NO = /^\W*(no|nope|nah|cancel|stop|don'?t|deny|never ?mind)\b/i;
 function showAttn(ev: BuddyEvent) {
   attn = { text: ev.bubble ?? 'needs you', session: ev.session, confirm: ev.confirm };
   msgBox.querySelector('.title')!.textContent = ev.project ?? (ev.session === 'hands' ? 'On your Mac' : 'Claude Code');
-  msgBox.querySelector('.text')!.textContent = attn.text;
+  const text = msgBox.querySelector('.text')!;
+  text.textContent = attn.text;
+  text.scrollTop = 0;   // a long question starts at its beginning
   const actions = msgBox.querySelector('.actions')!;
   const button = (label: string, primary: boolean, click: () => void) =>
     Object.assign(document.createElement('button'), { textContent: label, className: primary ? 'primary' : '', onclick: click });

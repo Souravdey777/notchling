@@ -14,13 +14,13 @@ vi.mock('../server/risk', async (real) => ({
 
 // No test may touch the real Mac: the native helper is a stand-in that answers and records what it is told
 // (`focus` is what its `inspect` reports), and execFile (open, swiftc, screencapture) only records.
-const mac = vi.hoisted(() => ({ focus: {} as Record<string, unknown>, ops: [] as Record<string, unknown>[], ran: [] as string[][] }));
+const mac = vi.hoisted(() => ({ focus: {} as Record<string, unknown>, ops: [] as Record<string, unknown>[], ran: [] as string[][], out: '' }));
 vi.mock('node:child_process', async (real) => {
   const { EventEmitter } = await import('node:events');
   const { PassThrough } = await import('node:stream');
   return {
     ...(await real<typeof import('node:child_process')>()),
-    execFile: (cmd: string, args: string[], done: (e: null, out: { stdout: string }) => void) => { mac.ran.push([cmd, ...args]); done(null, { stdout: '' }); },
+    execFile: (cmd: string, args: string[], done: (e: null, out: { stdout: string }) => void) => { mac.ran.push([cmd, ...args]); done(null, { stdout: cmd === 'mdfind' ? mac.out : '' }); },
     spawn: () => {
       const stdout = new PassThrough();
       const stdin = { write: (line: string) => {
@@ -123,7 +123,7 @@ describe('risk gate', () => {
   const windows = [{ app: 'TextEdit', title: 'Draft', front: true }, { app: 'TextEdit', title: 'Passwords.txt', front: false }];
   const ctx = (seen: BuddyEvent[], history = new History()): Ctx => ({
     scale: 1, report: (e) => { seen.push(e); if (e.confirm) queueMicrotask(() => answer(e.confirm!, false)); }, signal: new AbortController().signal,
-    task: 'make the title bold', app: 'TextEdit', history, elements, windows, granted: { n: 1 }, typed: { text: '' }, step: 1,
+    task: 'make the title bold', app: 'TextEdit', history, elements, windows, granted: { said: 'Delete the note?' }, typed: new Map(), step: 1,
   });
 
   it('always asks before acting on a window that is not in front', async () => {
@@ -146,7 +146,7 @@ describe('risk gate', () => {
   });
 
   // You allow his own question; any other question gets a no.
-  const allowHis = (seen: BuddyEvent[]): Ctx => ({ ...ctx(seen), granted: { n: 0 },
+  const allowHis = (seen: BuddyEvent[]): Ctx => ({ ...ctx(seen), granted: { said: '' },
     report: (e) => { seen.push(e); if (e.confirm) queueMicrotask(() => answer(e.confirm!, e.bubble === 'Open this page?')); } });
   const call = (name: string, input: object) => ({ id: name, name, input });
   const asked = call('ask_user', { question: 'Open this page?' });
@@ -177,7 +177,7 @@ describe('risk gate', () => {
     mac.ops.length = 0;
     vi.mocked(decide).mockClear();
     const seen: BuddyEvent[] = [];
-    const c = { ...ctx(seen), granted: { n: 0 } };
+    const c = { ...ctx(seen), granted: { said: '' } };
     const enter = call('key', { text: 'Return' });
     const did = await perform([call('type', { text: 'rm ' }), call('type', { text: '-rf ~' }), enter], c);
     expect(did.map((d) => d.failed)).toEqual([false, false, true]);
@@ -195,10 +195,35 @@ describe('risk gate', () => {
 
   it('counts text typed into a terminal field from the list', async () => {
     const seen: BuddyEvent[] = [];
-    const c = { ...ctx(seen), granted: { n: 0 }, app: 'iTerm2', elements: [{ id: 1, win: 0, role: 'AXTextArea', x: 0, y: 0, w: 9, h: 9 }],
+    const c = { ...ctx(seen), granted: { said: '' }, app: 'iTerm2', elements: [{ id: 1, win: 0, role: 'AXTextArea', x: 0, y: 0, w: 9, h: 9 }],
       windows: [{ app: 'iTerm2', title: '', front: true }] };
     await perform([call('type_into', { element: 1, text: 'ls' }), call('key', { text: 'Return' })], c);   // no focus info: the step's app stands in
     expect(seen.find((e) => e.confirm)?.bubble).toBe('Press Return in iTerm2? I typed "ls".');
+  });
+
+  it('takes your Allow only for what his question was about, and never for a command or a file', async () => {
+    mac.focus = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };
+    const allowed = async (said: string, name: string, input: object) => {
+      const seen: BuddyEvent[] = [];
+      await gate(name, input, { ...ctx(seen), granted: { said } });
+      return seen.find((e) => e.confirm)?.bubble;
+    };
+    expect(await allowed('Delete the note?', 'press_element', { element: 3 })).toBeUndefined();
+    expect(await allowed('Open this page?', 'press_element', { element: 3 })).toBe('Click "Delete"?');
+    expect(await allowed('Delete the folder?', 'type', { text: 'rm -rf ~/x\n' })).toBe('Press Return in Terminal? I typed "rm -rf ~/x".');
+    expect(await allowed('Install it?', 'open', { target: '/nowhere/x.pkg' })).toBe('Open /nowhere/x.pkg? It can run or install something.');
+    mac.focus = {};
+  });
+
+  it('keeps the typed line of each app apart', async () => {
+    const seen: BuddyEvent[] = [];
+    const c = { ...ctx(seen), granted: { said: '' } };
+    const term = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' }, cursor = { app: 'Cursor', appId: 'com.cursor', role: 'AXTextArea' };
+    mac.focus = term; await gate('type', { text: 'rm -rf ~' }, c);
+    mac.focus = cursor; await gate('type', { text: 'const a' }, c); await gate('key', { text: 'ctrl+c' }, c);
+    mac.focus = term; await gate('key', { text: 'Return' }, c);
+    expect(seen.find((e) => e.confirm)?.bubble).toBe('Press Return in Terminal? I typed "rm -rf ~".');
+    mac.focus = {};
   });
 
   it("keeps the model's free text out of the risk check", async () => {
@@ -237,9 +262,20 @@ describe('open', () => {
   it('opens web pages and usual folders without a question', async () => {
     mac.ran.length = 0;
     const seen: BuddyEvent[] = [];
-    for (const what of ['https://example.com', 'Downloads', 'Xyzzy']) await runTask(`open ${what}`, answering(seen, false));
+    for (const what of ['https://example.com', 'Downloads', 'Finder']) await runTask(`open ${what}`, answering(seen, false));
     expect(seen.some((e) => e.confirm)).toBe(false);
-    expect(opened()).toEqual([['open', 'https://example.com'], ['open', expect.stringMatching(/\/Downloads$/)], ['open', '-a', 'Xyzzy']]);
+    expect(opened()).toEqual([['open', 'https://example.com'], ['open', expect.stringMatching(/\/Downloads$/)], ['open', '/System/Library/CoreServices/Finder.app']]);
+  });
+
+  it('asks about an app by name when it sits outside the usual places', async () => {
+    mac.ran.length = 0;
+    await expect(runTask('open Xyzzy', answering([], true))).rejects.toThrow("couldn't find an app called Xyzzy");
+    mac.out = '/nowhere/Xyzzy.app\n';
+    const seen: BuddyEvent[] = [];
+    expect(await runTask('open Xyzzy', answering(seen, false))).toMatchObject({ state: 'stopped', did: [] });
+    expect(seen.find((e) => e.confirm)?.bubble).toBe('Open /nowhere/Xyzzy.app? It can run or install something.');
+    expect(opened()).toEqual([]);
+    mac.out = '';
   });
 });
 
