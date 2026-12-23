@@ -229,7 +229,7 @@ describe('risk gate', () => {
     expect(await asks('ls\nrm x', call('left_click', { coordinate: [5, 5] }))).toMatch(/^Paste into Terminal\?/);
     // A translated Paste, and other menu items while the clipboard is harmless or empty.
     mac.focus = { ...mac.focus, name: 'Coller', label: 'Coller' };
-    expect(await asks('ls\nrm x', call('left_click', { coordinate: [5, 5] }))).toMatch(/^Paste into Terminal\?/);
+    expect(await asks('ls\nrm x', call('left_click', { coordinate: [5, 5] }))).toBe('Click "Coller" in Terminal? If that pastes, it can run right away: "ls\\nrm x".');
     for (const clip of ['ls', '']) expect(await asks(clip, call('left_click', { coordinate: [5, 5] }))).toBeUndefined();
     mac.focus = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };
     expect(await asks('', paste)).toBe("Paste into Terminal? I can't tell what that would paste.");
@@ -238,6 +238,8 @@ describe('risk gate', () => {
     mac.clip = 'ls\n';
     const c = { ...ctx([]), granted: { said: '' }, report: (e: BuddyEvent) => { if (e.confirm) { mac.clip = 'rm -rf ~\n'; queueMicrotask(() => answer(e.confirm!, true)); } } };
     expect((await perform([paste], c))[0].line).toMatch(/clipboard changed/);
+    mac.focus = { app: 'Terminal', role: 'AXButton', name: 'Delete' };
+    expect(await asks('', call('left_mouse_up', { coordinate: [5, 5] }))).toBe('Click "Delete"? Paste into Terminal? I can\'t tell what that would paste.');
     mac.focus = { app: 'Mail', role: 'AXButton', name: 'Send' };
     expect(await asks('', call('left_mouse_up', { coordinate: [5, 5] }))).toBe('Click "Send"?');
     mac.focus = { app: 'Notes', role: 'AXTextArea' };

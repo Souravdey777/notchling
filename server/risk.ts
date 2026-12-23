@@ -77,9 +77,11 @@ export function pastes(name: string, input: Record<string, any>, t?: Target): 'c
   if (name !== 'press_element' && !POINTER.test(name)) return;
   return /^paste\b/i.test(t?.label ?? t?.name ?? '') ? 'clip' : t?.role === 'AXMenuItem' ? 'maybe' : undefined;
 }
-/** `clip`: the text on the clipboard, or nothing when it can't be known. One plain line is only typed, so it passes. */
-export const checkPaste = (t: Target | undefined, clip?: string): Verdict => (clip !== undefined && !/[\x00-\x08\x0a-\x1f\x7f]/.test(clip) ? { allow: true }
-  : { ask: `Paste into ${t?.app}? ${clip === undefined ? "I can't tell what that would paste." : `It can run right away: ${JSON.stringify(clip)}.`}` });
+/** `clip`: the text on the clipboard, empty for a picture, or nothing when it can't be known. One plain line is only typed, so it passes. */
+export function checkPaste(kind: 'clip' | 'unknown' | 'maybe', t: Target | undefined, clip?: string): Verdict {
+  if (clip === '' ? kind === 'maybe' : clip !== undefined && !/[\x00-\x08\x0a-\x1f\x7f]/.test(clip)) return { allow: true };
+  return { ask: `${kind === 'maybe' ? `Click ${what(t)} in ${t?.app}? If that pastes,` : `Paste into ${t?.app}?`} ${clip ? `${kind === 'maybe' ? 'it' : 'It'} can run right away: ${JSON.stringify(clip)}.` : "I can't tell what that would paste."}` };
+}
 
 /** What he has typed at one app's prompt and not run yet, after this action. Kept on the Mac: it goes into your question,
  *  never to the quick check. Only ctrl+c drops it. Any other key can change the line (Tab, arrows,
