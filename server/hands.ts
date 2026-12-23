@@ -16,7 +16,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { promisify } from 'node:util';
 import type { BuddyEvent } from './events.ts';
-import { check, decide, pressed, typedAfter, type Target } from './risk.ts';
+import { check, decide, openTarget, pressed, typedAfter, type Target } from './risk.ts';
 import { doubt, unsupported } from './claims.ts';
 
 const TASK_LIMIT = 5 * 60_000;
@@ -269,14 +269,12 @@ async function quitApp(name: string): Promise<string> {
   return `quit ${app}`;
 }
 
-const FOLDERS = /^(desktop|documents|downloads|applications|pictures|music|movies)$/i;
 async function open(target: string) {
-  const t = target.trim().replace(/^["']|["']$/g, '');
-  if (/^(https?|mailto):/i.test(t)) return run('open', [t]);
-  if (/^www\./i.test(t)) return run('open', [`https://${t}`]);
-  if (/^~?\//.test(t) || FOLDERS.test(t)) return run('open', [FOLDERS.test(t) ? path.join(os.homedir(), t[0].toUpperCase() + t.slice(1).toLowerCase()) : t.replace(/^~/, os.homedir())]);
-  const app = pickApp(t, installedApps());
-  return run('open', ['-a', app ?? t]).catch(() => { throw new HandsError(`I couldn't find an app called ${t}.`); });
+  const t = openTarget(target);
+  if ('url' in t) return run('open', [t.url]);
+  if ('path' in t) return run('open', [t.path]);
+  const app = pickApp(t.app, installedApps());
+  return run('open', ['-a', app ?? t.app]).catch(() => { throw new HandsError(`I couldn't find an app called ${t.app}.`); });
 }
 
 /** Every app on this Mac, read fresh each time (a new install counts at once): name -> path of the .app. */
@@ -444,7 +442,10 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       const did = await quitApp(String(quick.input.app));
       return { state: 'done', notes: [`${did[0].toUpperCase()}${did.slice(1)}.`], did: [did] };
     }
+    const first: Ctx = { scale: 1, report, signal: ac.signal, task, app: 'the front app', history: new History(), elements: [], windows: [],
+      granted: { n: 0 }, typed: { text: '' }, step: 1 };
     if (quick?.name === 'open') {   // opening needs no Accessibility permission and no cursor
+      if (await gate('open', quick.input, first)) return { state: 'stopped', notes: [`I didn't open ${quick.input.target}.`], did: [] };
       await open(String(quick.input.target));
       taskApp = String(quick.input.target);
       return { state: 'done', notes: [`Opened ${quick.input.target}.`], did: [`opened ${quick.input.target}`] };
@@ -456,8 +457,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     await act('target');   // the app you were in, not Bob's island, gets the keystrokes
 
     if (quick) {
-      const did = await perform([{ id: 'instant', name: quick.name, input: quick.input }],
-        { scale, report, signal: ac.signal, task, app: 'the front app', history: new History(), elements: [], windows: [], granted: { n: 0 }, typed: { text: '' }, step: 1 });
+      const did = await perform([{ id: 'instant', name: quick.name, input: quick.input }], { ...first, scale });
       if (did[0].failed) throw new HandsError(did[0].line);
       return { state: 'done', notes: ['Done.'], did: [did[0].line] };
     }

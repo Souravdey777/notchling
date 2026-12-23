@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { answer, ask, doing, gate, HandsError, History, instant, perform, pickApp, plan, riskLine, table, type Ctx } from '../server/hands';
+import { answer, ask, doing, gate, HandsError, History, instant, perform, pickApp, plan, riskLine, runTask, table, type Ctx } from '../server/hands';
 import { decide } from '../server/risk';
 import type { BuddyEvent } from '../server/events';
 
@@ -216,6 +216,30 @@ describe('risk gate', () => {
     expect(context).toMatch(/type_into #1 \(29 characters\): ok/);
     expect(context).toMatch(/asked the user to allow an action: allowed/);
     expect(context).not.toMatch(/pre-approved|SYSTEM|consequential/);
+  });
+});
+
+describe('open', () => {
+  const answering = (seen: BuddyEvent[], ok: boolean) => (e: BuddyEvent) => { seen.push(e); if (e.confirm) queueMicrotask(() => answer(e.confirm!, ok)); };
+  const opened = () => mac.ran.filter(([cmd]) => cmd === 'open');
+
+  // "open X" skips the steps, and both you and his chat model can send it here.
+  it('asks on the no-model path too, and opens nothing on a no', async () => {
+    mac.ran.length = 0;
+    const seen: BuddyEvent[] = [];
+    expect(await runTask('open /nowhere/x.command', answering(seen, false))).toMatchObject({ state: 'stopped' });
+    expect(seen.find((e) => e.confirm)?.bubble).toBe('Open /nowhere/x.command? It can run or install something.');
+    expect(opened()).toEqual([]);
+    expect(await runTask('open /nowhere/x.command', answering([], true))).toMatchObject({ state: 'done' });
+    expect(opened()).toEqual([['open', '/nowhere/x.command']]);
+  });
+
+  it('opens web pages and usual folders without a question', async () => {
+    mac.ran.length = 0;
+    const seen: BuddyEvent[] = [];
+    for (const what of ['https://example.com', 'Downloads', 'Xyzzy']) await runTask(`open ${what}`, answering(seen, false));
+    expect(seen.some((e) => e.confirm)).toBe(false);
+    expect(opened()).toEqual([['open', 'https://example.com'], ['open', expect.stringMatching(/\/Downloads$/)], ['open', '-a', 'Xyzzy']]);
   });
 });
 

@@ -3,6 +3,10 @@
 // the one case rules can't judge: pressing Return, which sends a chat message but only confirms a search.
 // ponytail: an unnamed button clicked by pixel passes; naming it needs the screenshot, i.e. a vision call.
 import type Anthropic from '@anthropic-ai/sdk';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { complete, models, provider } from './llm.ts';
 
 /** What an action lands on: from the element list, a hit test at a click, or the focused element, and whose it is. */
@@ -59,6 +63,43 @@ export function typedAfter(typed: string, name: string, input: Record<string, an
   return RUN_KEY.test(k) || k === 'ctrl+c' ? '' : typed;
 }
 
+// ---- what `open` opens ----
+
+const FOLDERS = /^(desktop|documents|downloads|applications|pictures|music|movies)$/i;
+/** The path with every link and `..` followed, as macOS would; one that doesn't exist is only tidied. */
+const real = (p: string) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+
+/** What `open` was asked for: a web or mail link, a path, or an app by name. The check and hands.ts both
+ *  read it here, so they can't disagree about what a target means. */
+export function openTarget(target: string): { url: string } | { path: string } | { app: string } {
+  const t = target.trim().replace(/^["']|["']$/g, '');
+  if (/^(https?|mailto):/i.test(t)) return { url: t };
+  if (/^www\./i.test(t)) return { url: `https://${t}` };
+  if (/^file:/i.test(t)) try { return { path: real(fileURLToPath(t)) }; } catch { return { path: t }; }   // on another computer
+  if (FOLDERS.test(t)) return { path: real(path.join(os.homedir(), t[0].toUpperCase() + t.slice(1).toLowerCase())) };
+  if (t === '~' || t.includes('/')) return { path: real(t.replace(/^~(?=\/|$)/, os.homedir())) };
+  return { app: t };
+}
+
+// Opening one of these runs it, installs it, or changes settings. A .terminal file can carry a command.
+const RUNS = new Set(['.app', '.command', '.tool', '.sh', '.bash', '.zsh', '.csh', '.ksh', '.fish', '.terminal', '.pkg', '.mpkg', '.dmg', '.jar',
+  '.py', '.pyw', '.workflow', '.action', '.prefpane', '.saver', '.mobileconfig', '.inetloc', '.fileloc']);
+
+/** Why opening this path needs your yes, or nothing for an ordinary file, folder or installed app. */
+function openRisk(p: string): string | undefined {
+  const inside = (dirs: string[]) => dirs.some((d) => `${p}/`.toLowerCase().startsWith(`${real(d)}/`.toLowerCase()));
+  const home = (...names: string[]) => names.map((n) => path.join(os.homedir(), n));
+  const ext = path.extname(p).toLowerCase();
+  if (ext === '.app' && inside(['/Applications', '/System', ...home('Applications')])) return;   // same as opening it by name
+  // A program with no extension (or a version, like tool-1.2) runs in Terminal. Others can be marked executable
+  // and still be documents: everything on a USB stick is.
+  const program = () => { try { const s = fs.statSync(p); return s.isFile() && (s.mode & 0o111) !== 0; } catch { return false; } };
+  if (RUNS.has(ext) || (/^(\.\d.*)?$/.test(ext) && program())) return 'It can run or install something.';
+  if (p === real(os.homedir()) || inside(['/Applications', '/System/Applications',
+    ...home('Desktop', 'Documents', 'Downloads', 'Applications', 'Pictures', 'Music', 'Movies', 'Public', 'Library/Mobile Documents/com~apple~CloudDocs')])) return;
+  return "It's outside your usual folders.";
+}
+
 /** The instant part: allow, ask you, refuse, or hand a description to decide(). `typed`: see typedAfter(). */
 export function check(name: string, input: Record<string, any>, target?: Target, typed = ''): Verdict {
   switch (name) {
@@ -87,7 +128,14 @@ export function check(name: string, input: Record<string, any>, target?: Target,
     case 'press_element':
       if (target?.name && RISKY.test(target.name)) return { ask: `Click ${what(target)}?` };
       return { allow: true };
-    default:   // looking, scrolling, moving, waiting, opening, right-click menus
+    case 'open': {
+      const t = openTarget(String(input.target ?? ''));
+      const why = 'path' in t && openRisk(t.path);
+      if (!why) return { allow: true };
+      const home = `${real(os.homedir())}/`;
+      return { ask: `Open ${t.path.startsWith(home) ? `~/${t.path.slice(home.length)}` : t.path}? ${why}` };
+    }
+    default:   // looking, scrolling, moving, waiting, right-click menus
       return { allow: true };
   }
 }
