@@ -7,6 +7,7 @@ import type { BuddyEvent } from './events.ts';
 import { TOOLS, useTool } from './hands.ts';
 import { asParts, asTools, complete, LLMError, models, NAME, provider, type Msg } from './llm.ts';
 import { anthropic, HOME } from './env.ts';
+import { unsupported } from './claims.ts';
 
 export { HOME };
 const MAX_TURNS = 20;                // ponytail: in-memory history, lost on restart until Phase 3 memory
@@ -42,12 +43,27 @@ function persona(): string {
     'You have hands on their Mac: use_computer does things on screen, look_at_screen shows you the screen. ' +
       'Use them only when asked to do or look at something. Before a task, say in a few words what you are about to do; ' +
       'after it, say what happened. If your hands are not running, say so plainly.',
+    'Say something is done, sent or checked only when a tool result from this conversation shows it: "actions" lists what your hands really did. ' +
+      'If a tool failed or none ran, say that. <what_ran> in an earlier message is the log of what your tools did then; nothing else happened.',
     read('soul.md') && `# How you are\n${read('soul.md')}`,
     read('me.md') && `# Who you are helping\n${read('me.md')}`,
   ].filter(Boolean).join('\n\n');
 }
 
 const history: Anthropic.MessageParam[] = [];
+let ran: string[] = [];   // the last few tool calls and how they ended, across turns: what a claim is checked against
+
+/** One tool call for the record: Bob's own words around the result, never a screenshot. */
+export function ranLine(name: string, input: unknown, out: Anthropic.ToolResultBlockParam): string {
+  const text = typeof out.content === 'string' ? out.content : 'looked at the screen';
+  return `${name} ${JSON.stringify(input)}: ${out.is_error ? 'FAILED ' : ''}${text}`.replace(/\s+/g, ' ').slice(0, 600);
+}
+/** Remembers a turn as text, with what ran in it: said on its own, "sent!" would look true next time. */
+function remember(user: string, said: string, lines: string[]) {
+  history.push({ role: 'user', content: `${user}\n\n<what_ran>\n${lines.join('\n') || 'nothing'}\n</what_ran>` }, { role: 'assistant', content: said || '(done)' });
+  if (history.length > MAX_TURNS * 2) history.splice(0, 2);
+  ran = [...ran, ...lines].slice(-10);
+}
 let busy = false;
 
 export const isBusy = () => busy;
@@ -61,8 +77,9 @@ export async function chat(text: string, now: string, onText: (delta: string) =>
   try {
     if (provider() !== 'claude') return await chatOther(text, now, onText, report);
     const client = anthropic();
-    const user: Anthropic.MessageParam = { role: 'user', content: `<now>\n${now}\n</now>\n\n${text}` };
-    const turn: Anthropic.MessageParam[] = [user];
+    const user = `<now>\n${now}\n</now>\n\n${text}`;
+    const turn: Anthropic.MessageParam[] = [{ role: 'user', content: user }];
+    const lines: string[] = [];
     let said = '';
     for (let step = 1; ; step++) {
       const stream = client.messages.stream({
@@ -81,13 +98,13 @@ export async function chat(text: string, now: string, onText: (delta: string) =>
       said += reply.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       if (reply.stop_reason !== 'tool_use') break;
       const calls = reply.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
-      turn.push({ role: 'assistant', content: reply.content },
-        { role: 'user', content: await Promise.all(calls.map((c) => useTool(c, report))) });
+      const results = await Promise.all(calls.map((c) => useTool(c, report)));
+      calls.forEach((c, i) => lines.push(ranLine(c.name, c.input, results[i])));
+      turn.push({ role: 'assistant', content: reply.content }, { role: 'user', content: results });
     }
     // Text only: replaying thinking, tool calls and screenshots would tie the history to this model,
     // forbid trimming it, and keep pictures of your screen in memory.
-    history.push(user, { role: 'assistant', content: said || '(done)' });
-    if (history.length > MAX_TURNS * 2) history.splice(0, 2);
+    remember(user, said, lines);
   } catch (e) {
     onText(explain(e));
   } finally {
@@ -95,20 +112,31 @@ export async function chat(text: string, now: string, onText: (delta: string) =>
   }
 }
 
-/** The same turn with Gemini or the local model: no streaming, the reply lands whole. */
+/** The same turn with Gemini or the local model: no streaming, the reply lands whole, and a claim that
+ *  something is done is checked against what ran before you see it. */
 async function chatOther(text: string, now: string, onText: (delta: string) => void, report: (ev: BuddyEvent) => void) {
   const user = `<now>\n${now}\n</now>\n\n${text}`;
   const past = history.map((m): Msg => (m.role === 'user' ? { role: 'user', content: String(m.content) } : { role: 'assistant', content: String(m.content) }));
   const turn: Msg[] = [{ role: 'user', content: user }];
-  let said = '';
+  const lines: string[] = [];
+  let said = '', failed = '';
+  const say = (t: string) => { onText((said ? ' ' : '') + t); said += (said ? ' ' : '') + t; };
   for (let step = 1; ; step++) {
     const r = await complete({ system: persona(), messages: [...past, ...turn], tools: step < MAX_STEPS ? asTools(TOOLS) : undefined, maxTokens: 1500 });
-    if (r.text) { onText((said ? ' ' : '') + r.text); said += r.text; }
-    if (!r.calls.length) break;
+    const last = !r.calls.length;
+    // Of the text around tool calls only the opening line is shown; the island follows the steps after that.
+    if (r.text && (last || step === 1)) {
+      const made = await unsupported(r.text, [now, ...ran, ...lines]);
+      if (!made) say(r.text);
+      else if (last) say(failed ? `I couldn't finish that. ${failed}` : "I can't say that's done: I have no record of it happening.");
+    }
+    if (last) break;
     turn.push(r.message);
     const shots: Msg[] = [];
     for (const c of r.calls) {
       const out = await useTool({ type: 'tool_use', id: c.id, name: c.name, input: c.input } as Anthropic.ToolUseBlock, report);
+      lines.push(ranLine(c.name, c.input, out));
+      failed = out.is_error && typeof out.content === 'string' ? out.content : '';
       const content = typeof out.content === 'string' ? out.content : asParts(out.content as Anthropic.ContentBlockParam[]);
       // Tool results carry text only in this format: a screenshot follows as a picture from the user.
       turn.push({ role: 'tool', tool_call_id: c.id, content: typeof content === 'string' ? content : 'The screenshot is in the next message.' });
@@ -116,8 +144,7 @@ async function chatOther(text: string, now: string, onText: (delta: string) => v
     }
     turn.push(...shots);
   }
-  history.push({ role: 'user', content: user }, { role: 'assistant', content: said || '(done)' });
-  if (history.length > MAX_TURNS * 2) history.splice(0, 2);
+  remember(user, said, lines);
 }
 
 function explain(e: unknown): string {

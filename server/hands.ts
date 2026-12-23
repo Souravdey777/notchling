@@ -17,6 +17,7 @@ import readline from 'node:readline';
 import { promisify } from 'node:util';
 import type { BuddyEvent } from './events.ts';
 import { check, decide, type Target } from './risk.ts';
+import { unsupported } from './claims.ts';
 
 const TASK_LIMIT = 5 * 60_000;
 const MAX_STEPS = 30;
@@ -349,12 +350,13 @@ export function riskLine(name: string, input: Record<string, any>, failed: boole
   return `${tool}${el}${chars}: ${failed ? 'failed' : 'ok'}`;
 }
 
-export interface Outcome { state: 'done' | 'stopped' | 'refused'; notes: string[] }
+export interface Outcome { state: 'done' | 'stopped' | 'refused'; notes: string[]; did: string[] }   // did: actions that ran, in Bob's words, not the model's
 interface Did { line: string; risk: string; failed: boolean; pixels: boolean; wantShot: boolean; zoom?: string }
 /** What one step's actions need to know. `granted`: your Allow to his own question covers his next risky action. */
 export interface Ctx {
   scale: number; report: Report; signal: AbortSignal; task: string; app: string; history: History;
   elements: Element[]; windows: Win[]; granted: { n: number }; step: number;
+  acted?: string[];   // actions that ran so far
 }
 
 /** A fresh helper: macOS applies a newly allowed permission only to processes started after it, so a helper
@@ -411,6 +413,12 @@ export async function openSetup() {
   settings(!info.accessibility ? 'Privacy_Accessibility' : 'Privacy_ScreenCapture');
 }
 
+/** The model says it's finished. With no action behind it that's only true of an answer read off the screen. */
+export async function finish(notes: string[], did: string[]): Promise<Outcome> {
+  if (did.length || (notes.length && !(await unsupported(notes.at(-1)!, [])))) return { state: 'done', notes, did };
+  return { state: 'stopped', notes: ["I didn't do anything on your Mac for that one."], did };
+}
+
 /** Does `task` on screen, reporting each step to the island. */
 /** The app his last task ended in: his "last task" tile names it, and clicking brings it forward. */
 export let taskApp = '';
@@ -418,7 +426,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
   if (current) throw new HandsError('My hands are busy with another task. Press Esc twice to stop it.');
   const ac = (current = new AbortController());
   const say = (state: BuddyEvent['state'], bubble: string) => report({ session: 'hands', state, bubble });
-  const notes: string[] = [];
+  const notes: string[] = [], acted: string[] = [];
   onStop = () => ac.abort('esc');
   const timer = setTimeout(() => ac.abort('time'), TASK_LIMIT);
   const quick = instant(task);
@@ -428,12 +436,12 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
   try {
     if (quick?.name === 'quit_app') {   // so does quitting: no model, no reopening to check
       const did = await quitApp(String(quick.input.app));
-      return { state: 'done', notes: [`${did[0].toUpperCase()}${did.slice(1)}.`] };
+      return { state: 'done', notes: [`${did[0].toUpperCase()}${did.slice(1)}.`], did: [did] };
     }
     if (quick?.name === 'open') {   // opening needs no Accessibility permission and no cursor
       await open(String(quick.input.target));
       taskApp = String(quick.input.target);
-      return { state: 'done', notes: [`Opened ${quick.input.target}.`] };
+      return { state: 'done', notes: [`Opened ${quick.input.target}.`], did: [`opened ${quick.input.target}`] };
     }
     let info = await act<Info>('info');
     if (!info.accessibility || (!info.screen && !quick)) info = await setup(info, report, ac.signal);
@@ -445,7 +453,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       const did = await perform([{ id: 'instant', name: quick.name, input: quick.input }],
         { scale, report, signal: ac.signal, task, app: 'the front app', history: new History(), elements: [], windows: [], granted: { n: 0 }, step: 1 });
       if (did[0].failed) throw new HandsError(did[0].line);
-      return { state: 'done', notes: ['Done.'] };
+      return { state: 'done', notes: ['Done.'], did: [did[0].line] };
     }
 
     say('working', 'on it');
@@ -481,13 +489,13 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
         plan = m[1].trim();
         return (m[2] ?? '').trim();
       }
-      const ctx: Ctx = { scale, report, signal: ac.signal, task, app: front.app, history, elements, windows, granted, step };
+      const ctx: Ctx = { scale, report, signal: ac.signal, task, app: front.app, history, elements, windows, granted, step, acted };
       const did: Did[] = [];
       if (!claude) {   // Gemini or the local model: one reply, then its actions in order
         const r = await complete({ model, system: SYSTEM, messages: [{ role: 'user', content: asParts(content) }], tools: PLAIN_TOOLS, maxTokens: 2048, signal: ac.signal });
         if (r.text) { const t = keepPlan(r.text); if (t) { notes.push(t); say('working', t); } }
         console.log(`[bob] hands step ${step} ${model}: ${r.calls.length} actions, ${needShot ? 'screenshot' : 'no screenshot'}, ${elements.length} elements`);
-        if (!r.calls.length) return { state: 'done', notes };
+        if (!r.calls.length) return await finish(notes, acted);
         did.push(...await perform(r.calls, ctx));
       } else {
       // Streamed: each action runs the moment its call is complete, while he's still writing the next one.
@@ -509,8 +517,8 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       await queue;
       const u = reply.usage;
       console.log(`[bob] hands step ${step} ${model}: ${u.input_tokens} in (+${u.cache_read_input_tokens ?? 0} cached), ${u.output_tokens} out, ${needShot ? 'screenshot' : 'no screenshot'}, ${elements.length} elements`);
-      if (reply.stop_reason === 'refusal') return { state: 'refused', notes: [...notes, 'I declined that one.'] };
-      if (!reply.content.some((b) => b.type === 'tool_use')) return { state: 'done', notes };
+      if (reply.stop_reason === 'refusal') return { state: 'refused', notes: [...notes, 'I declined that one.'], did: acted };
+      if (!reply.content.some((b) => b.type === 'tool_use')) return await finish(notes, acted);
       }
 
       for (const d of did) history.did(step, d.line, d.risk);
@@ -526,13 +534,13 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
         history.did(step, '(switched to a stronger model)', 'switched to a stronger model');
         fails = same = 0;
         needShot = true;
-      } else if (same >= 3) return { state: 'stopped', notes: [...notes, 'I was going in circles, so I stopped.'] };
+      } else if (same >= 3) return { state: 'stopped', notes: [...notes, 'I was going in circles, so I stopped.'], did: acted };
       await sleep(250);   // let the screen settle before the next look
     }
-    return { state: 'stopped', notes: [...notes, `I stopped after ${MAX_STEPS} steps.`] };
+    return { state: 'stopped', notes: [...notes, `I stopped after ${MAX_STEPS} steps.`], did: acted };
   } catch (e) {
     if (!ac.signal.aborted) throw e;
-    return { state: 'stopped', notes: [...notes, ac.signal.reason === 'esc' ? 'You stopped me with Esc.' : 'I stopped after 5 minutes.'] };
+    return { state: 'stopped', notes: [...notes, ac.signal.reason === 'esc' ? 'You stopped me with Esc.' : 'I stopped after 5 minutes.'], did: acted };
   } finally {
     clearTimeout(timer);
     current = undefined;
@@ -607,6 +615,7 @@ async function perform(calls: { id: string; name: string; input: unknown }[], ct
       did.failed = true;
       did.line = `${label}: failed (${e instanceof Error ? e.message : e})`;
     }
+    if (!did.failed && !LOOKS.includes(c.name)) ctx.acted?.push(doing(c.name, input, elements));
     did.risk ||= riskLine(c.name, input, did.failed);
     out.push(did);
     if (did.failed) break;
@@ -614,6 +623,7 @@ async function perform(calls: { id: string; name: string; input: unknown }[], ct
   return out;
 }
 
+const LOOKS = ['ask_user', 'screenshot', 'zoom', 'wait', 'cursor_position', 'mouse_move'];   // these change nothing
 const CLICKS = ['left_click', 'double_click', 'triple_click'];
 
 /** One action in plain words, for the island: "Pressing “Search”", "Typing “Jev”". */
@@ -715,7 +725,7 @@ export async function useTool(block: Anthropic.ToolUseBlock, report: Report): Pr
       const out = await runTask((block.input as { task: string }).task, report);
       report({ session: 'hands', state: out.state === 'done' ? 'done' : 'failed', ended: true, bubble: out.notes.at(-1) ?? out.state, project: taskApp || undefined,
         meta: stepsTaken ? `${stepsTaken} step${stepsTaken > 1 ? 's' : ''}` : undefined });
-      return result(JSON.stringify({ state: out.state, notes: out.notes.slice(-6) }));
+      return result(JSON.stringify({ state: out.state, notes: out.notes.slice(-6), actions: out.did.slice(-10) }));
     }
     return result(`Unknown tool ${block.name}`, true);
   } catch (e) {

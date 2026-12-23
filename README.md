@@ -155,6 +155,7 @@ Pick one in the menu bar under **Bob's brain**; it switches at once (`server/llm
 
 - Keys go in `~/.bob/.env`, read again whenever the file changes, so no restart is needed (the environment wins). **Bob's brain › Add an API key…** opens that file.
 - A local model talks the OpenAI chat format at `http://localhost:11434/v1/` (Ollama) by default. For LM Studio or llama.cpp, set `"brain": { "local": { "url": "http://localhost:1234/v1/" } }` in `config.json` or `BOB_LOCAL_URL`. His hands send screenshots, so pick a model that can see images; `ollama pull qwen3-vl:8b-instruct` gets the default. With a local model nothing he hears or sees leaves your Mac.
+- Small models sometimes say "sent!" without doing anything. With Gemini or a local model, a reply that reports something done is checked against the record of what his hands did (`server/claims.ts`, one more short model call); if nothing shows it, he says so instead. It's a model's check, so it can still miss one.
 - `config.json`'s `"brain"` sets the default provider and the model names (`"gemini": { "fast", "strong" }`, `"local": { "fast", "strong" }`); `BOB_PROVIDER=gemini` overrides it for one run.
 
 ## Talk to him

@@ -9,6 +9,9 @@ Downloads are on [GitHub Releases](https://github.com/Souravdey777/notchling/rel
 ### Added
 - Issue forms for bug reports and feature requests, and a pull request template ([#24](https://github.com/Souravdey777/notchling/pull/24)).
 
+### Fixed
+- With a local model or Gemini, Bob no longer says something is done ("Email sent!") when nothing on your Mac shows it. He checks such a reply against what his hands really did, remembers that record for follow-up questions, and a task where his hands did nothing no longer ends as done ([#57](https://github.com/Souravdey777/notchling/issues/57)).
+
 ## [0.0.4] - 2026-12-20
 
 Your API key now works without a restart, and keypad Enter asks before it sends.
