@@ -137,6 +137,7 @@
   <a href="#menu">The menu bar</a>
   <a href="#privacy">Privacy</a>
   <a href="#trouble">Troubleshooting</a>
+  <a href="#whats-new">What's new</a>
   <a href="#dev">For developers</a>
   <a href="/docs/changelog/">Changelog</a>
 </aside>
@@ -172,8 +173,8 @@
   <div class="diagram"><div class="path"><span>System Settings</span><i>›</i><span>Privacy &amp; Security</span><i>›</i><span class="btn">Open Anyway</span></div></div>
 
   <h3>Updates</h3>
-  <p>Bob tells you himself when a new version is out: a bubble once, and a tile under the notch that downloads the new .dmg in one click. Drag it over the old app. With Homebrew, run <code>brew upgrade --cask bob-the-notchling</code>.</p>
-  <figure><img src="/media/docs/update.webp" width="2040" height="796" alt="An update tile under the island: Bob v0.0.3, Watches Codex and Cursor too, Download" loading="lazy"><figcaption>The update tile. Click it to download.</figcaption></figure>
+  <p>Bob checks for a new version when he starts and every 6 hours. He downloads it in the background and checks it against GitHub's checksum. Then, once you're not in a meeting, a focus session or an AI coding session, he tells you once and shows a tile under the notch: <b>Restart to update</b>. Click it and he's back on the new version in a couple of seconds, in the same spot. Installed with Homebrew? The tile runs <code>brew upgrade --cask bob-the-notchling</code> for you. If anything goes wrong, the old Bob keeps running and says <b>Update didn't finish, try again</b>.</p>
+  <figure><img src="/media/docs/update.webp" width="2040" height="796" alt="An update tile under the island: Bob v0.0.3, Watches Codex and Cursor too, Download" loading="lazy"><figcaption>The update tile.</figcaption></figure>
 
   <h3>Uninstall</h3>
   <ol>
@@ -349,6 +350,23 @@
   <h3>He says a permission is missing, but I allowed it</h3><p>Open <b>Permissions</b> in the menu bar, take Bob out of the list in System Settings and add him back, then quit and reopen him.</p>
   <h3>He doesn't answer</h3><p>Check <b>Bob's brain</b> in the menu bar: a key in <code>~/.bob/.env</code>, or Ollama or LM Studio running.</p>
   <h3>Something else</h3><p>His log is at <code>~/.bob/app.log</code> (<b>Help and more › Show the log</b>). <a href="https://github.com/Souravdey777/notchling/issues/new/choose">Report a problem</a> and attach the last lines.</p>
+</section>
+
+<section id="whats-new">
+  <h2>What's new</h2>
+  <h3>0.0.4</h3>
+  <ul>
+    <li><b>Your API key works without a restart.</b> Add it with <b>Bob's brain › Add an API key…</b>, paste it after the <code>=</code>, save, and he uses it on your next message.</li>
+    <li><b>Keypad Enter asks first, like Return.</b> While Bob uses your Mac, a keypad Enter that would send a message gets the same quick check.</li>
+    <li>This docs page, and <a href="#install">Homebrew</a>.</li>
+  </ul>
+  <h3>0.0.3</h3>
+  <ul>
+    <li><b>Codex, Cursor, OpenCode and Copilot CLI</b> sessions show as tiles too, with no setup.</li>
+    <li><b>Instant commands</b> with no model: lock, dark mode, empty the trash, ports, open any app, copy the text on screen, read a QR code.</li>
+    <li><b>The notch</b>: tiles fold away after 5 s and have a ×, the song gets its own tile, and a camera check comes about 2 minutes before a meeting.</li>
+    <li><b>Updates</b>: Bob tells you about new versions himself, and a new menu bar with live rows for the song, focus and permissions.</li>
+  </ul>
 </section>
 
 <section id="dev">

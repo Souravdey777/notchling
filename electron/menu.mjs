@@ -11,7 +11,7 @@ export const BRAINS = [
 const mins = (ms) => Math.max(1, Math.round(ms / 60_000));
 
 /**
- * s: { version, update?: {version, headline}, listening, micMuted, micFixed (no level to mute), visible, track?: {name, artist, playing},
+ * s: { version, update?: {version, headline}, whatsNew (first launch of a new version), listening, micMuted, micFixed (no level to mute), visible, track?: {name, artist, playing},
  *      focusEnds (0 = off), prefs: {sessions, meetings, music, water, bed, health, muted, speak, awake, provider},
  *      perms: {microphone, accessibility, screen, camera} (true, false, or undefined = unknown) }
  * a: the actions, by name (see main.mjs).
@@ -28,7 +28,8 @@ export function menuItems(s, a, now = Date.now()) {
   });
   const brain = BRAINS.find(([id]) => id === p.provider) ?? BRAINS[0];
   return [
-    ...(s.update ? [{ label: `Update to v${s.update.version}`, sublabel: s.update.headline || 'Click to download', click: a.update }, { type: 'separator' }] : []),
+    ...(s.update ? [{ label: `Update to v${s.update.version}`, sublabel: s.update.headline || 'Restart to update', click: a.update }, { type: 'separator' }]
+      : s.whatsNew ? [{ label: `What's new in v${s.version}`, click: a.whatsNew }, { type: 'separator' }] : []),
 
     { label: 'Bob is listening', type: 'checkbox', checked: s.listening, accelerator: 'CommandOrControl+Shift+Space', click: a.listen },
     { label: 'Type to Bob', click: a.type },

@@ -31,6 +31,8 @@ const ICON = {
   playing: 'M5 2.5l8 5.5-8 5.5z',
   paused: 'M5.5 3v10M10.5 3v10',
 };
+/** The desktop shell's bridge (electron/preload.cjs); absent in a browser tab, like the test lab. */
+const desktop = (window as { bobDesktop?: { update?(): void } }).bobDesktop;
 const SVG = 'http://www.w3.org/2000/svg';
 function icon(d: string) {
   const svg = document.createElementNS(SVG, 'svg');
@@ -302,7 +304,7 @@ export class Presence {
 
   private cardTile(c: Card, ms: number, i: number) {
     const left = Math.round(((c.at ?? ms) - ms) / 60_000), held = c.held ?? [];
-    const status = c.kind === 'update' ? 'Download'
+    const status = c.kind === 'update' ? 'Restart to update'
       : c.kind === 'music' ? `${c.playing ? 'Playing' : 'Paused'}${c.note ? ` · ${c.note}` : ''}`
       : c.kind === 'meeting' ? (left > 0 ? `In ${left} min` : 'Now')
       : c.at ? held.length ? `${Math.max(0, left)}m · ${held.length} held` : `${Math.max(0, left)}m left` : `${held.length} while focusing`;
@@ -313,7 +315,8 @@ export class Presence {
         ? this.tile(c.playing ? 'music' : 'music paused', i, c.playing ? ICON.playing : ICON.paused, c.title, status, '', tip)
         : this.tile(c.kind, i, ICON[c.kind], c.kind === 'update' ? `${c.title} is out` : c.title, status, '', tip);
     tile.onclick = () => {
-      if ((c.kind === 'meeting' || c.kind === 'update') && c.url) fetch('/focus', { method: 'POST', body: JSON.stringify({ url: c.url }) }).catch(() => {});
+      if (c.kind === 'update' && desktop?.update) desktop.update();   // the shell swaps in the new version and restarts
+      else if ((c.kind === 'meeting' || c.kind === 'update') && c.url) fetch('/focus', { method: 'POST', body: JSON.stringify({ url: c.url }) }).catch(() => {});
       if (c.kind === 'music') {   // flip now, then show what the player really did (a failed pause flips back)
         const cmd = c.playing ? 'pause' : 'play', was = c.playing;
         c.playing = !c.playing;

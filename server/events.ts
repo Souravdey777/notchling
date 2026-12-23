@@ -28,7 +28,7 @@ export interface BuddyEvent {
 /** A non-session tile. at: the meeting's start, or when focus ends (ms since 1970). */
 export interface Card {
   id: string; kind: 'meeting' | 'focus' | 'update' | 'music'; title: string;
-  at?: number; url?: string; held?: string[];   // url: the call link (update: the DMG; music: the player app); held: what focus kept quiet
+  at?: number; url?: string; held?: string[];   // url: the call link (update: its release page; music: the player app); held: what focus kept quiet
   note?: string;                                // update: the release's headline; music: the artist
   playing?: boolean;                            // music: false while paused
 }

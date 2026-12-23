@@ -267,8 +267,10 @@ function handleConfirm(req: http.IncomingMessage, res: http.ServerResponse) {
   });
 }
 
-/** POST /update {version, url, headline, say} (tray): a newer release. The tile stays until Bob is updated;
- *  say: he also tells you once, in a bubble. Answers {heard}: whether a page was listening. */
+/** POST /update {version, url, headline, say} (tray): a newer release, downloaded and ready. The tile stays until
+ *  Bob is updated; say: he also tells you once, in a bubble. Never during a meeting, focus or a working AI
+ *  session. Answers {shown, heard}: whether it went out now, and whether a page was listening. */
+const quiet = () => { const n = ambient.now(); return !work.busy() && !n.focus && !n.meeting; };
 let updateTile: Card | null = null;
 function handleUpdate(req: http.IncomingMessage, res: http.ServerResponse) {
   let body = '';
@@ -279,9 +281,10 @@ function handleUpdate(req: http.IncomingMessage, res: http.ServerResponse) {
     const card = updateCard(input);
     if (!card) return res.writeHead(400).end();
     updateTile = card;
-    broadcast({ card });
-    if (input.say === true) broadcast({ state: 'done', session: 'ambient', bubble: `${card.title.replace('Bob ', '')} is out · hover me` });   // the tile carries the news
-    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ heard: clients.size > 0 }));
+    const shown = quiet();   // not now: the tray asks again in a minute
+    if (shown) broadcast({ card });
+    if (shown && input.say === true) broadcast({ state: 'done', session: 'ambient', bubble: `${card.title.replace('Bob ', '')} is ready · hover me` });   // the tile carries the news
+    sendJson(res, { heard: shown && clients.size > 0, shown });
   });
 }
 
@@ -333,7 +336,7 @@ function handlePomodoro(req: http.IncomingMessage, res: http.ServerResponse) {
 function handleStream(req: http.IncomingMessage, res: http.ServerResponse) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
   res.write('retry: 1000\n\n');
-  if (updateTile) res.write(`data: ${JSON.stringify({ card: updateTile })}\n\n`);
+  if (updateTile && quiet()) res.write(`data: ${JSON.stringify({ card: updateTile })}\n\n`);
   const song = ambient.song();
   if (song) res.write(`data: ${JSON.stringify({ card: song })}\n\n`);   // and with the song that's on
   clients.add(res);
@@ -367,7 +370,9 @@ server.on('request', (req, res) => {
   if (req.method === 'POST' && path === '/music') return void handleMusic(req, res);
   if (req.method === 'GET' && path === '/now') return handleNow(res);
   if (req.method === 'POST' && path === '/notice') {   // the shell: a short line from Bob ("mic muted")
-    readJson(req, 512).then(({ bubble }) => { if (typeof bubble === 'string' && bubble) broadcast({ session: 'ambient', bubble: bubble.slice(0, 40) }); res.writeHead(204).end(); });
+    readJson(req, 512).then(({ bubble, wait }) => {
+      if (wait === true && !quiet()) return sendJson(res, { heard: false, held: true });   // not now: the shell asks again
+      if (typeof bubble === 'string' && bubble) broadcast({ session: 'ambient', bubble: bubble.slice(0, 120) }); sendJson(res, { heard: clients.size > 0 }); });
     return;
   }
   if (req.method === 'POST' && path === '/confirm') return handleConfirm(req, res);
@@ -425,7 +430,7 @@ server.on('error', async (e: NodeJS.ErrnoException) => {
   await vite.close();
   openApp();
 });
-let ambient: ReturnType<typeof startAmbient> = { focus: () => {}, mood: () => 'idle', configure: () => {}, now: () => ({ track: null, focus: false, focusEnds: 0 }), music: async () => null, song: () => null };
+let ambient: ReturnType<typeof startAmbient> = { focus: () => {}, mood: () => 'idle', configure: () => {}, now: () => ({ track: null, focus: false, focusEnds: 0, meeting: false }), music: async () => null, song: () => null };
 server.listen(PORT, HOST, () => {
   ambient = startAmbient(broadcast);   // only once we own the port: a second server would double every reminder
   startCloneVoice();                   // same: one copy of the voice model in memory
