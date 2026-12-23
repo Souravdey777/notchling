@@ -333,8 +333,10 @@ describe('open', () => {
 
   it('opens web pages and usual folders without a question', async () => {
     mac.ran.length = 0;
+    mac.out = '/System/Library/CoreServices/Finder.app\n';   // for Linux, which has no Finder of its own
     const seen: BuddyEvent[] = [];
     for (const what of ['https://example.com', 'Downloads', 'Finder']) await runTask(`open ${what}`, answering(seen, false));
+    mac.out = '';
     expect(seen.some((e) => e.confirm)).toBe(false);
     expect(opened()).toEqual([['open', 'https://example.com'], ['open', expect.stringMatching(/\/Downloads$/)], ['open', '/System/Library/CoreServices/Finder.app']]);
   });
