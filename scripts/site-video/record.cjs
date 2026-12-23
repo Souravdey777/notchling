@@ -60,6 +60,8 @@ app.whenReady().then(async () => {
   for (let i = 0; i < 100 && !(await js('!!window.bob')); i++) await wait(200);
   await js(`bob.setListen(false); document.body.insertAdjacentHTML('afterbegin', ${JSON.stringify(desktop('Messages', W) + '<style>#tiles[hidden] { display: none; }</style>')});`);   // ponytail: index.html's #tiles { display: flex } beats [hidden], so the tiles never hide; remove once the app fixes it
   await wait(3000);   // his model loads and settles
+  // The story has no tiles of its own: drop live ones (the song you're playing, your meetings) and keep new ones out.
+  await js(`{ const c = bob.presence.cards; c.clear(); c.set = () => c; bob.presence.render(); }`);
 
   // Every frame Chromium paints, with when it came; resampled to FPS below.
   const frames = [];

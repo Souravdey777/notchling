@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EVENTS, addHooks, hasHooks, hookCommand, removeHooks, type Settings } from '../scripts/hooks';
+import { EVENTS, addHooks, hasHooks, hookCommand, hookPorts, removeHooks, type Settings } from '../scripts/hooks';
 
 const existing: Settings = {
   model: 'opus',
@@ -45,6 +45,8 @@ describe('hasHooks', () => {
     expect(hasHooks(existing)).toBe(false);
     expect(hasHooks({})).toBe(false);
     expect(hasHooks(removeHooks(addHooks(existing)))).toBe(false);
+    expect(hookPorts(addHooks(existing, 5000))).toEqual(['5000']);
+    expect(hookPorts(existing)).toEqual([]);
   });
 });
 
@@ -73,15 +75,19 @@ describe('cli', () => {
     const run = (port: number, cwd: string) => promisify(execFile)('node', [path.resolve('scripts/cli.ts'), 'status'],
       { cwd, env: { ...process.env, HOME: home, BOB_PORT: String(port) }, encoding: 'utf8' }).then((r) => r.stdout);
     const project = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-project-'));
-    fs.writeFileSync(file, JSON.stringify(addHooks({}), null, 2));
-
     const server = http.createServer((_, res) => res.end('ok'));
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const port = (server.address() as AddressInfo).port;
+    fs.writeFileSync(file, JSON.stringify(addHooks({}, port), null, 2));
     const up = await run(port, project);
     expect(up).toMatch(/\.claude\/settings\.json: hooks installed/);
     expect(up).toContain(`${path.join(project, '.claude', 'settings.json')}: no settings file`);
     expect(up).toContain(`server: running at http://127.0.0.1:${port}/`);
+
+    fs.writeFileSync(file, JSON.stringify(addHooks({}, 1), null, 2));   // hooks from another port: nothing listens on 1
+    const other = await run(port, project);
+    expect(other).toContain('server: not answering at http://127.0.0.1:1/');
+    expect(other).toContain(`The hooks send to port 1, but port ${port} is the one answering.`);
     await new Promise((r) => server.close(r));
 
     fs.writeFileSync(file, '{}');

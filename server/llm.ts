@@ -3,6 +3,7 @@
 // so this one small adapter covers them. With a local model nothing he hears or sees leaves this Mac.
 import fs from 'node:fs';
 import type Anthropic from '@anthropic-ai/sdk';
+import { env, loadEnv } from './env.ts';   // first, so BOB_PROVIDER in ~/.bob/.env counts
 
 export type Provider = 'claude' | 'gemini' | 'local';
 interface Brain { provider?: Provider; gemini?: { fast?: string; strong?: string }; local?: { url?: string; fast?: string; strong?: string } }
@@ -56,8 +57,9 @@ export const asParts = (blocks: Anthropic.ContentBlockParam[]): Part[] => blocks
 export async function complete(req: { model?: string; system: string; messages: Msg[]; tools?: Tool[]; json?: boolean; maxTokens?: number; signal?: AbortSignal }): Promise<Reply> {
   const gemini = current === 'gemini';
   const base = gemini ? 'https://generativelanguage.googleapis.com/v1beta/openai/' : (process.env.BOB_LOCAL_URL ?? cfg.local?.url ?? 'http://localhost:11434/v1/');
-  const key = gemini ? process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY : process.env.LOCAL_API_KEY ?? 'local';
-  if (!key) throw new LLMError('I need a Gemini key to think: add GEMINI_API_KEY to ~/.bob/.env and restart me.');
+  loadEnv();
+  const key = gemini ? env('GEMINI_API_KEY') ?? env('GOOGLE_API_KEY') : env('LOCAL_API_KEY') ?? 'local';
+  if (!key) throw new LLMError('I need a Gemini key to think: add GEMINI_API_KEY to ~/.bob/.env (menu › Bob\'s brain › Add an API key…).');
   let res: Response;
   try {
     res = await fetch(new URL('chat/completions', base), {

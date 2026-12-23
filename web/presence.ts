@@ -1,7 +1,7 @@
 import type { BuddyEvent, Card } from '../server/events';
 
 const clock = () => Date.now() / 1000;   // wall time, seconds: the animation clock can be paused, and saved cards outlive a restart
-const SAVED = 'bob.sessions';
+const SAVED = 'bob.sessions', NEWS_SEEN = 'bob.news';
 const LEAVE_MS = 700;     // the tiles' pop played backwards (#tiles.leaving in index.html): .42 s + 7 × 40 ms stagger
 const SHOW_FOR = 5_000;    // ms the tiles stay after you use the notch or a shortcut; then only the notch is left
 const REMIND_EVERY = 30;   // s between reminder chimes while a session waits on you
@@ -28,6 +28,7 @@ const ICON = {
   meeting: 'M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2v3M10.5 2v3',
   focus: 'M12.5 10A5.5 5.5 0 0 1 6 3.5a5.5 5.5 0 1 0 6.5 6.5z',
   update: 'M8 2v8.5M4.5 7L8 10.5 11.5 7M3 13.5h10',
+  news: 'M2.5 6.5v3h2.5l6 3.5V3L5 6.5zM13.5 6.5v3',
   playing: 'M5 2.5l8 5.5-8 5.5z',
   paused: 'M5.5 3v10M10.5 3v10',
 };
@@ -147,6 +148,7 @@ export class Presence {
 
   /** A meeting or the focus timer (server/ambient.ts): a tile of its own, not a session. */
   setCard(ev: BuddyEvent) {
+    if (ev.card?.kind === 'news' && localStorage.getItem(NEWS_SEEN) === ev.card.id) return;   // opened or closed already: it doesn't come back
     if (ev.card) { this.cards.set(ev.card.id, ev.card); this.dismissed.delete(ev.card.id); }   // news about it: its tile is back
     if (ev.uncard) { this.cards.delete(ev.uncard); this.dismissed.delete(ev.uncard); }
     this.render();
@@ -191,11 +193,12 @@ export class Presence {
     const ms = now * 1000, MIN = 60_000;
     // A meeting counts from 5 min before until 10 min after it starts; then it's gone.
     for (const c of this.cards.values()) if (c.kind === 'meeting' && ms >= (c.at ?? 0) + 10 * MIN) { this.cards.delete(c.id); this.dismissed.delete(c.id); }
+    for (const c of this.cards.values()) if (c.kind === 'news' && ms >= (c.at ?? 0)) this.cards.delete(c.id);
     const cards = [...this.cards.values()].filter((c) => !this.dismissed.has(c.id));
     // Needs you → a meeting about to start → failed → PR ready → working → coming up → done; newest first within each.
     const rank = ([id, s]: [string, Session]) => id === this.waiting ? 0 : s.badge && s.badge.kind !== 'pr' ? 1 : s.badge?.kind === 'pr' ? 2
       : s.state === 'done' || s.state === 'idle' || s.state === 'failed' ? 5 : 3;
-    const cardRank = (c: Card) => c.kind === 'meeting' ? ((c.at ?? 0) - ms < 2 * MIN ? 0.5 : 4) : c.kind === 'update' ? 4.5 : c.kind === 'music' ? 5.5 : 6;
+    const cardRank = (c: Card) => c.kind === 'meeting' ? ((c.at ?? 0) - ms < 2 * MIN ? 0.5 : 4) : c.kind === 'update' ? 4.5 : c.kind === 'news' ? 4.6 : c.kind === 'music' ? 5.5 : 6;
     type Tile = { rank: number; make: (i: number) => HTMLButtonElement };
     const tiles: Tile[] = [
       ...live.map((e) => ({ rank: rank(e), make: (i: number) => this.sessionTile(e[0], e[1], now, i) })),
@@ -300,20 +303,23 @@ export class Presence {
     return waiting ? tile : this.closable(tile, () => { this.sessions.delete(id); if (this.latest === id) this.latest = undefined; this.save(); });
   }
 
+  private newsSeen(c: Card) { this.cards.delete(c.id); localStorage.setItem(NEWS_SEEN, c.id); }
+
   private cardTile(c: Card, ms: number, i: number) {
     const left = Math.round(((c.at ?? ms) - ms) / 60_000), held = c.held ?? [];
     const status = c.kind === 'update' ? 'Download'
+      : c.kind === 'news' ? c.note ?? 'Open'
       : c.kind === 'music' ? `${c.playing ? 'Playing' : 'Paused'}${c.note ? ` · ${c.note}` : ''}`
       : c.kind === 'meeting' ? (left > 0 ? `In ${left} min` : 'Now')
       : c.at ? held.length ? `${Math.max(0, left)}m · ${held.length} held` : `${Math.max(0, left)}m left` : `${held.length} while focusing`;
-    const tip = c.kind === 'music' ? `${c.url} · click to ${c.playing ? 'pause' : 'play'}` : c.kind === 'update' ? (c.note ?? 'A new version of Bob') : c.kind === 'meeting' ? (c.url ? 'Click to join' : 'No call link') : held.join('\n');
+    const tip = c.kind === 'music' ? `${c.url} · click to ${c.playing ? 'pause' : 'play'}` : c.kind === 'update' ? (c.note ?? 'A new version of Bob') : c.kind === 'news' ? c.title : c.kind === 'meeting' ? (c.url ? 'Click to join' : 'No call link') : held.join('\n');
     const tile = c.kind === 'update' && c.note   // the news first: "Bob v0.0.3" above "Watches Codex and Cursor too"
       ? this.tile(c.kind, i, ICON.update, c.note, status, c.title, tip)
       : c.kind === 'music'   // the icon is the state: ▶ while playing, ❚❚ while paused
         ? this.tile(c.playing ? 'music' : 'music paused', i, c.playing ? ICON.playing : ICON.paused, c.title, status, '', tip)
         : this.tile(c.kind, i, ICON[c.kind], c.kind === 'update' ? `${c.title} is out` : c.title, status, '', tip);
     tile.onclick = () => {
-      if ((c.kind === 'meeting' || c.kind === 'update') && c.url) fetch('/focus', { method: 'POST', body: JSON.stringify({ url: c.url }) }).catch(() => {});
+      if ((c.kind === 'meeting' || c.kind === 'update' || c.kind === 'news') && c.url) fetch('/focus', { method: 'POST', body: JSON.stringify({ url: c.url }) }).catch(() => {});
       if (c.kind === 'music') {   // flip now, then show what the player really did (a failed pause flips back)
         const cmd = c.playing ? 'pause' : 'play', was = c.playing;
         c.playing = !c.playing;
@@ -323,9 +329,10 @@ export class Presence {
           .catch(() => { c.playing = was; })
           .finally(() => this.render());
       }
+      if (c.kind === 'news') this.newsSeen(c);
       if (c.kind === 'focus' && !c.at) this.cards.delete(c.id);   // "Held back" read: gone
       this.render();
     };
-    return this.closable(tile, () => this.dismissed.add(c.id));   // the song's tile comes back when the song or play/pause changes
+    return this.closable(tile, () => (c.kind === 'news' ? this.newsSeen(c) : this.dismissed.add(c.id)));   // the song's tile comes back when the song or play/pause changes
   }
 }
