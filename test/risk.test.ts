@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type Anthropic from '@anthropic-ai/sdk';
-import { check, decide, normKey } from '../server/risk';
+import { check, decide, normKey, openTarget } from '../server/risk';
 
 describe('risk check', () => {
   it('asks before clicking anything that sends, deletes or pays', () => {
@@ -39,5 +43,50 @@ describe('risk check', () => {
     const broken = { messages: { create: async () => { throw new Error('offline'); } } } as unknown as Anthropic;
     expect(await decide(() => broken, 'press Return', '', new AbortController().signal))
       .toEqual({ consequential: true, question: 'Go ahead and press Return?' });
+  });
+});
+
+describe('opening things', () => {
+  // A home folder of its own, so the test never depends on yours.
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'bob-open-')));
+  const home = path.join(tmp, 'home');
+  vi.spyOn(os, 'homedir').mockReturnValue(home);
+  afterAll(() => { vi.restoreAllMocks(); fs.rmSync(tmp, { recursive: true }); });
+  const put = (file: string, mode = 0o644) => { const f = path.join(tmp, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, '', { mode }); return f; };
+  for (const f of ['home/Documents/cv.pdf', 'home/Downloads/a b.pdf', 'home/Downloads/run.command', 'home/.ssh/config', 'home/Documents Old/x.pdf', 'else/x.pdf', 'else/x.command']) put(f);
+  put('home/Downloads/setup', 0o755);
+  put('home/Downloads/tool-1.2', 0o755);
+  put('home/Downloads/usb.pdf', 0o755);   // everything on a USB stick looks executable
+  fs.mkdirSync(path.join(home, 'Downloads/Evil.app'));
+  fs.symlinkSync(path.join(tmp, 'else/x.command'), path.join(home, 'Documents/notes.pdf'));
+  fs.symlinkSync(path.join(tmp, 'else'), path.join(home, 'Documents/link'));
+  fs.symlinkSync(path.join(home, 'Documents/cv.pdf'), path.join(home, 'Documents/latest.pdf'));
+  const verdict = (target: string) => check('open', { target });
+
+  it.each([
+    'Safari', 'Google Chrome', 'Safari.app', 'Downloads', 'documents', 'https://example.com/setup.pkg', 'www.example.com/a.sh', 'mailto:ana@x.com',
+    '~/Documents', '~/Documents/', '~/documents/cv.pdf', '"~/Downloads/a b.pdf"', '~/Downloads/usb.pdf', '~/Downloads/not-there.pdf', '~/', '~',
+    '~/Documents/latest.pdf', '~/Downloads/../Documents/cv.pdf', '/Applications', '/Applications/Safari.app', '/System/Applications/Calculator.app/',
+    pathToFileURL(path.join(home, 'Downloads/a b.pdf')).href,
+  ])('opens %s without a question', (target) => expect(verdict(target)).toEqual({ allow: true }));
+
+  it.each([
+    '~/Downloads/run.command', '~/Downloads/RUN.COMMAND', '~/Downloads/run.command/', '~/Downloads/Evil.app', '~/Downloads/not-there.PKG', '~/Downloads/x.dmg', '~/Documents/x.sh',
+    '~/Downloads/setup', '~/Downloads/tool-1.2', '~/Documents/notes.pdf', '~/Documents/link/x.command', '/tmp/x.terminal',
+    pathToFileURL(path.join(home, 'Downloads/run.command')).href, 'FILE:///tmp/a%2Esh',
+  ])('asks before %s, which can run something', (target) => expect(verdict(target)).toEqual({ ask: expect.stringMatching(/^Open .+\? It can run or install something\.$/) }));
+
+  it.each([
+    '~/.ssh/config', '~/Documents Old/x.pdf', '~/Downloads/../.ssh/config', '~/Documents/link/x.pdf', '/etc/hosts', '/', '/Applications/../etc/hosts', 'file:///etc/hosts',
+    'file://server/share/x.pdf', '../x.pdf', 'Documents/../../x',
+  ])('asks before %s, outside the usual folders', (target) => expect(verdict(target)).toEqual({ ask: expect.stringMatching(/^Open .+\? It's outside your usual folders\.$/) }));
+
+  it('names the file a link leads to, and reads each kind of target', () => {
+    expect(verdict('~/Documents/notes.pdf')).toEqual({ ask: `Open ${tmp}/else/x.command? It can run or install something.` });
+    expect(verdict('~/.ssh/config')).toMatchObject({ ask: expect.stringContaining('Open ~/.ssh/config?') });
+    expect(openTarget('~/Documents/latest.pdf')).toEqual({ path: path.join(home, 'Documents/cv.pdf') });
+    expect(openTarget('downloads')).toEqual({ path: path.join(home, 'Downloads') });
+    expect(openTarget('www.example.com')).toEqual({ url: 'https://www.example.com' });
+    expect(openTarget(' "Safari" ')).toEqual({ app: 'Safari' });
   });
 });
