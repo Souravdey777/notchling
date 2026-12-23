@@ -1,11 +1,11 @@
 // The chat brain: persona files from ~/.bob + a short "right now" note + the conversation so far.
-// Claude by default; Gemini or a local model when the tray says so (server/llm.ts).
+// Claude by default; the tray selects the provider (server/llm.ts).
 import Anthropic from '@anthropic-ai/sdk';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BuddyEvent } from './events.ts';
 import { TOOLS, useTool } from './hands.ts';
-import { asParts, asTools, complete, LLMError, models, NAME, provider, type Msg } from './llm.ts';
+import { asParts, asTools, complete, LLMError, models, NAME, provider, withProvider, type Msg, type Provider } from './llm.ts';
 import { anthropic, HOME } from './env.ts';
 
 export { HOME };
@@ -47,7 +47,7 @@ function persona(): string {
   ].filter(Boolean).join('\n\n');
 }
 
-const history: Anthropic.MessageParam[] = [];
+const histories = new Map<Provider, Anthropic.MessageParam[]>();
 let busy = false;
 
 export const isBusy = () => busy;
@@ -56,10 +56,16 @@ const MAX_STEPS = 6;   // tool rounds per message; the last round must answer in
 
 /** Streams a reply, using his hands when asked to do something on the Mac. `report` drives the
  *  character while a task runs. Errors come back as a short sentence for the bubble, never thrown. */
-export async function chat(text: string, now: string, onText: (delta: string) => void, report: (ev: BuddyEvent) => void): Promise<void> {
+export function chat(text: string, now: string, onText: (delta: string) => void, report: (ev: BuddyEvent) => void): Promise<void> {
+  return withProvider(() => chatTurn(text, now, onText, report));
+}
+
+async function chatTurn(text: string, now: string, onText: (delta: string) => void, report: (ev: BuddyEvent) => void) {
   busy = true;
   try {
-    if (provider() !== 'claude') return await chatOther(text, now, onText, report);
+    const history = histories.get(provider()) ?? [];
+    histories.set(provider(), history);
+    if (provider() !== 'claude') return await chatOther(text, now, onText, report, history);
     const client = anthropic();
     const user: Anthropic.MessageParam = { role: 'user', content: `<now>\n${now}\n</now>\n\n${text}` };
     const turn: Anthropic.MessageParam[] = [user];
@@ -95,8 +101,8 @@ export async function chat(text: string, now: string, onText: (delta: string) =>
   }
 }
 
-/** The same turn with Gemini or the local model: no streaming, the reply lands whole. */
-async function chatOther(text: string, now: string, onText: (delta: string) => void, report: (ev: BuddyEvent) => void) {
+/** OpenAI-compatible providers: no streaming, the reply lands whole. */
+async function chatOther(text: string, now: string, onText: (delta: string) => void, report: (ev: BuddyEvent) => void, history: Anthropic.MessageParam[]) {
   const user = `<now>\n${now}\n</now>\n\n${text}`;
   const past = history.map((m): Msg => (m.role === 'user' ? { role: 'user', content: String(m.content) } : { role: 'assistant', content: String(m.content) }));
   const turn: Msg[] = [{ role: 'user', content: user }];

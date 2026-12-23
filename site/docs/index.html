@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bob the Notchling docs: install, set up and use the Mac notch helper</title>
-<meta name="description" content="Install Bob with the .dmg or Homebrew, grant permissions, pick Claude, Gemini or a local model, connect Claude Code, Codex and Cursor, and fix common problems.">
+<meta name="description" content="Install Bob with the .dmg or Homebrew, grant permissions, pick Claude, Gemini, Azure Foundry or a local model, connect Claude Code, Codex and Cursor, and fix common problems.">
 <link rel="canonical" href="https://notchling.souravdey.space/docs/">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
 <script type="application/ld+json">
@@ -12,7 +12,7 @@
   "@context": "https://schema.org",
   "@type": "TechArticle",
   "headline": "Bob the Notchling docs: install, set up and use the Mac notch helper",
-  "description": "Install Bob with the .dmg or Homebrew, grant permissions, pick Claude, Gemini or a local model, connect Claude Code, Codex and Cursor, and fix common problems.",
+  "description": "Install Bob with the .dmg or Homebrew, grant permissions, pick Claude, Gemini, Azure Foundry or a local model, connect Claude Code, Codex and Cursor, and fix common problems.",
   "url": "https://notchling.souravdey.space/docs/",
   "image": "https://notchling.souravdey.space/media/og.jpg",
   "dateModified": "2026-12-21T00:00:00+00:00",
@@ -48,8 +48,8 @@
 <link rel="icon" href="/media/icon.webp">
 <meta property="og:title" content="Bob the Notchling docs: install, set up and use the Mac notch helper">
 <meta name="twitter:title" content="Bob the Notchling docs: install, set up and use the Mac notch helper">
-<meta property="og:description" content="Install Bob with the .dmg or Homebrew, grant permissions, pick Claude, Gemini or a local model, connect Claude Code, Codex and Cursor, and fix common problems.">
-<meta name="twitter:description" content="Install Bob with the .dmg or Homebrew, grant permissions, pick Claude, Gemini or a local model, connect Claude Code, Codex and Cursor, and fix common problems.">
+<meta property="og:description" content="Install Bob with the .dmg or Homebrew, grant permissions, pick Claude, Gemini, Azure Foundry or a local model, connect Claude Code, Codex and Cursor, and fix common problems.">
+<meta name="twitter:description" content="Install Bob with the .dmg or Homebrew, grant permissions, pick Claude, Gemini, Azure Foundry or a local model, connect Claude Code, Codex and Cursor, and fix common problems.">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Bob the Notchling">
 <meta name="twitter:image" content="https://notchling.souravdey.space/media/og.jpg">
@@ -205,9 +205,19 @@
     <tr><th>Brain</th><th>How</th><th>Cost</th></tr>
     <tr><td>Claude</td><td><code>ANTHROPIC_API_KEY=…</code> in <code>~/.bob/.env</code>, or <b>Add an API key…</b> in the menu</td><td>Haiku: a few dollars a month or less for most people</td></tr>
     <tr><td>Gemini</td><td><code>GEMINI_API_KEY=…</code> in <code>~/.bob/.env</code></td><td>Your Gemini plan</td></tr>
+    <tr><td><a href="#azure">Azure Foundry</a> (unreleased)</td><td>Resource endpoint, key and deployment name</td><td>Your Azure subscription</td></tr>
     <tr><td>This Mac (private)</td><td>Run Ollama or LM Studio with a model such as Llama or Qwen</td><td>Free, and nothing leaves your Mac</td></tr>
   </table>
   <p>Without a model he still handles <a href="#commands">instant commands</a> and simple things like “open Safari”.</p>
+  <h3 id="azure">Azure Foundry</h3>
+  <p>In a build with Azure support, open <b>Bob's brain › Add an API key…</b> and fill in <code>~/.bob/.env</code>. Copy the resource URL, key and deployment name from <a href="https://ai.azure.com/">Foundry</a>. Replace <code>gpt-6.2-sol</code> if your deployment has a different name.</p>
+  <pre><code>AZURE_FOUNDRY_ENDPOINT=https://my-resource.services.ai.azure.com
+AZURE_FOUNDRY_API_KEY=your-resource-key
+AZURE_FOUNDRY_FAST_MODEL=gpt-6.2-sol
+# Optional second deployment on the same resource:
+# AZURE_FOUNDRY_STRONG_MODEL=my-strong-deployment</code></pre>
+  <p>An <code>openai.azure.com</code> resource also works. Omit project and operation paths. Select <b>Bob's brain › Azure Foundry</b>, then <b>Type to Bob</b> and ask “Reply with exactly: Azure is working.” Simple commands like “open Safari” run locally and won't test the connection.</p>
+  <p>Bob uses Responses for <code>gpt-6.2-sol</code> and defaults to Chat Completions for other deployments. Choose models with function calling and image input for screen tasks. When you ask Bob to see or use the screen, he sends screenshots to your Azure resource.</p>
 
   <h3 id="claude-code">Connect Claude Code</h3>
   <p>Paste this into Terminal once. It adds Bob's hooks to <code>~/.claude/settings.json</code> and backs the file up first (<code>settings.json.bak-&lt;time&gt;</code>). The hooks run in the background and never slow Claude Code down, even when Bob isn't running.</p>

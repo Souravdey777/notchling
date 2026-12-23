@@ -15,7 +15,8 @@ npm run typecheck  # tsc, no output means fine
 
 - `npm run server` runs the server alone; open http://127.0.0.1:4848 in a browser to see Bob in a tab.
 - `npm run fire -- Stop` (or any state or Claude Code hook event) sends him one fake event, and `npm run demo` cycles every state. You don't need Claude Code running to work on him.
-- Chat, hands and dictation clean-up need `ANTHROPIC_API_KEY` in `~/.bob/.env`. Everything else works without a key.
+- For chat, hands and dictation clean-up, [choose a provider](README.md#his-brain): Claude, Gemini, [Azure Foundry](README.md#azure-foundry) or a local model. Claude Code hooks are optional.
+- `npm test -- test/azure.test.ts test/menu.test.ts` checks Azure request formats, tool replies, provider switching and the menu with mocked requests. No Azure credentials are needed.
 - `BOB_PORT` moves the server off 4848 if you already run the installed app.
 - Press `D` in the window for the debug overlay; `?state=typing` loops one state.
 
@@ -23,7 +24,7 @@ npm run typecheck  # tsc, no output means fine
 
 | Folder | What's in it |
 |---|---|
-| `server/` | The local server (Node, no framework): Claude Code events (`events.ts`), the ambient watchers (`ambient.ts`), chat (`brain.ts`), dictation (`dictate.ts`, `voice.ts`), the hands agent loop (`hands.ts`) and its risk check (`risk.ts`). `index.ts` wires the HTTP routes and the `/stream` of Server-Sent Events. |
+| `server/` | The local server (Node, no framework): Claude Code events (`events.ts`), the ambient watchers (`ambient.ts`), model providers and Azure API routing (`llm.ts`), chat (`brain.ts`), dictation (`dictate.ts`, `voice.ts`), the hands agent loop (`hands.ts`) and its risk check (`risk.ts`). `index.ts` wires the HTTP routes and the `/stream` of Server-Sent Events. |
 | `web/` | The page the island shows: three.js scene, the mascot and its animations (`mascot.ts`, `animations.ts`, `pose.ts`), the state queue (`controller.ts`), bubbles, session tiles and voice. Built with Vite. |
 | `electron/` | The desktop shell: the transparent notch window, tray menu and global shortcuts (`main.mjs`). |
 | `native/` | `hands.swift`: moves the mouse, types, reads the accessibility list and draws his cursor. Built with `swiftc` the first time it's needed. |

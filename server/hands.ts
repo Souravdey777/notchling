@@ -6,7 +6,7 @@
 // ponytail: whether to ask is the model's call (ask_user); a code-level gate on risky keys would add a
 // second check if the model ever skips one.
 import Anthropic from '@anthropic-ai/sdk';
-import { asParts, asTools, complete, models, provider } from './llm.ts';
+import { asParts, asTools, complete, LLMError, models, provider } from './llm.ts';
 import { anthropic } from './env.ts';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -194,7 +194,7 @@ export const STEP_TOOLS: Anthropic.ToolUnion[] = [
 ];
 
 const xy = { type: 'array', items: { type: 'integer' }, description: '[x, y] in screenshot pixels.' };
-/** For Gemini and local models, which lack Claude's computer toolset: the same actions as plain tools, under
+/** For providers without Claude's computer toolset: the same actions as plain tools, under
  *  the same names, so plan() and perform() run them unchanged. */
 export const PLAIN_TOOLS = asTools([
   ...(STEP_TOOLS.slice(1) as Anthropic.Tool[]),
@@ -451,11 +451,12 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     say('working', 'on it');
     const claude = provider() === 'claude';
     const client = claude ? anthropic() : undefined;
-    const STRONG = (provider() === 'claude' && process.env.BOB_HANDS_MODEL) || models().strong;   // the fast model lost its way on multi-step tasks
+    const { fast, strong } = models();
+    const STRONG = (claude && process.env.BOB_HANDS_MODEL) || strong;
     const history = new History();
     const granted = { n: 0 };
     let plan = '';
-    let model = STRONG, needShot = true, zoom: string | undefined, fails = 0, same = 0, last = '';
+    let model = fast, needShot = true, zoom: string | undefined, fails = 0, same = 0, last = '';
     for (let step = 1; step <= MAX_STEPS; step++) {
       stepsTaken = step;
       const front = await act<{ app: string }>('target');
@@ -483,7 +484,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       }
       const ctx: Ctx = { scale, report, signal: ac.signal, task, app: front.app, history, elements, windows, granted, step };
       const did: Did[] = [];
-      if (!claude) {   // Gemini or the local model: one reply, then its actions in order
+      if (!claude) {   // one reply, then its actions in order
         const r = await complete({ model, system: SYSTEM, messages: [{ role: 'user', content: asParts(content) }], tools: PLAIN_TOOLS, maxTokens: 2048, signal: ac.signal });
         if (r.text) { const t = keepPlan(r.text); if (t) { notes.push(t); say('working', t); } }
         console.log(`[bob] hands step ${step} ${model}: ${r.calls.length} actions, ${needShot ? 'screenshot' : 'no screenshot'}, ${elements.length} elements`);
@@ -719,6 +720,10 @@ export async function useTool(block: Anthropic.ToolUseBlock, report: Report): Pr
     }
     return result(`Unknown tool ${block.name}`, true);
   } catch (e) {
+    if (e instanceof LLMError) {
+      report({ session: 'hands', state: 'failed', ended: true, bubble: e.message });
+      return result(e.message, true);
+    }
     if (!(e instanceof HandsError)) console.error('[bob] hands failed:', e);
     report({ session: 'hands', state: 'failed', ended: true, bubble: e instanceof HandsError ? 'I need a hand with setup' : "my hands didn't work" });
     return result(e instanceof HandsError ? e.message : 'Something went wrong with my hands.', true);

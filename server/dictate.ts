@@ -1,4 +1,4 @@
-// Hold-Fn dictation: what you said (transcribed on this Mac by voice.ts), tidied by a small Claude model
+// Hold-Fn dictation: what you said (transcribed on this Mac by voice.ts), tidied by the fast model
 // for the app it goes into, then pasted where your caret is. "dictation": "raw" in config.json skips the model.
 import fs from 'node:fs';
 import { complete, models, provider } from './llm.ts';
@@ -32,7 +32,7 @@ export async function tidy(heard: string, app: string): Promise<string> {
   try {
     const system = `${SYSTEM}\nIt goes into ${app || 'an app'}, written as ${styleFor(app)}.`;
     const message = `<dictation>\n${heard}\n</dictation>`;
-    if (provider() !== 'claude') {   // Gemini or the local model
+    if (provider() !== 'claude') {
       const text = (await complete({ system, messages: [{ role: 'user', content: message }] })).text;
       return text && !/<\/?dictation>|^it goes into|^going into/i.test(text) ? text : heard;
     }

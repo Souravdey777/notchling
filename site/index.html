@@ -414,7 +414,7 @@
       <div class="card reveal"><h3>Instant commands</h3><p>“Lock the screen”, “dark mode”, “empty the trash”, “kill port 3000”, “pause”: done on the spot, with no model. Open any app by whatever name you call it.</p></div>
       <div class="card reveal"><h3>Reads your screen</h3><p>“Copy the text on screen” or “read the QR code” and it's on your clipboard. Apple's Vision does it on your Mac; nothing is uploaded.</p></div>
       <div class="card reveal"><h3>Tells you what's new</h3><p>When a new version is out, he says so once, shows a tile with its headline, and downloads it in one click.</p></div>
-      <div class="card reveal"><h3>Your model, your choice</h3><p>Claude or Gemini with your own key, or open models like Llama and Qwen in Ollama or LM Studio, running on your Mac. Switch from the menu bar.</p></div>
+      <div class="card reveal"><h3>Your model, your choice</h3><p>Claude, Gemini or Azure Foundry with your own key, or open models like Llama and Qwen in Ollama or LM Studio, running on your Mac. Switch from the menu bar.</p></div>
     </div>
 
     <div class="show reveal">
@@ -481,7 +481,7 @@
         <tbody>
           <tr><th>What it is</th><td>A helper in your notch that watches your coding sessions, does tasks, talks and dictates</td><td>A mode in the ChatGPT Mac app that watches your screen and acts</td><td>A menu-bar voice and screen agent</td></tr>
           <tr><th>Cost</th><td>Free and open source (MIT). You pay for the model you pick, or nothing with a local one</td><td>ChatGPT Pro or Business Premium, from $100 a month</td><td>Free and open source (MIT). You pay for the model you pick, or nothing with a local one</td></tr>
-          <tr><th>Models</th><td>Claude, Gemini, or a local model in Ollama or LM Studio</td><td>OpenAI's only</td><td>OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, or a local model</td></tr>
+          <tr><th>Models</th><td>Claude, Gemini, Azure Foundry, or a local model in Ollama or LM Studio</td><td>OpenAI's only</td><td>OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, or a local model</td></tr>
           <tr><th>Runs on</th><td>Macs with Apple silicon</td><td>macOS. Windows is planned</td><td>macOS 14+ on Apple silicon. Windows and Linux in preview</td></tr>
           <tr><th>How it sees</th><td>The buttons, fields and labels of the app it's working in, plus at most one screenshot per step</td><td>A live video of your whole desktop, with continuous audio</td><td>Screen images after each change, plus the app's buttons and labels</td></tr>
           <tr><th>How it acts</th><td>Presses buttons directly without moving your pointer. Clicks by position only when it has to</td><td>Moves the cursor and types while you watch, and yields when you move the mouse</td><td>In the background by default, so you keep the pointer. Also a preview mode and one that guides you</td></tr>
@@ -509,7 +509,7 @@
           <li>Notched MacBooks <span>· and a small pill at the top on Macs without a notch</span></li>
           <li>Claude Code session tracking <span>· one command, <a href="#connect">below</a></span></li>
           <li>Codex, Cursor, OpenCode and Copilot CLI sessions <span>· found automatically, no setup</span></li>
-          <li>Claude, Gemini, or a local model <span>· Ollama or LM Studio</span></li>
+          <li>Claude, Gemini, Azure Foundry, or a local model <span>· Ollama or LM Studio</span></li>
           <li>Speech on your Mac <span>· Apple speech on macOS 26+, or Whisper if you install it</span></li>
           <li>Spoken replies <span>· a voice that runs on your Mac, off by default</span></li>
           <li>Every desktop and Space, with no Dock icon</li>
@@ -542,7 +542,7 @@
     <div class="brew reveal"><p class="small">Or with Homebrew:</p><div class="cmd"><code id="brew">brew tap souravdey777/tap &amp;&amp; brew trust souravdey777/tap &amp;&amp; brew install --cask bob-the-notchling</code><button class="copy" data-copy="brew" aria-label="Copy the Homebrew command">Copy</button></div></div>
     <div class="steps">
       <div class="card reveal"><b>1. Install</b><p>Open the .dmg and drag Bob the Notchling into Applications.</p></div>
-      <div class="card reveal"><b>2. Pick a model</b><p>Put <code>ANTHROPIC_API_KEY</code> or <code>GEMINI_API_KEY</code> in <code>~/.bob/.env</code>, or run Ollama. Choose it in the menu bar under Bob's brain.</p></div>
+      <div class="card reveal"><b>2. Pick a model</b><p>Add a Claude or Gemini key to <code>~/.bob/.env</code>, <a href="/docs/#azure">configure Azure Foundry</a>, or run Ollama. Choose it in the menu bar under Bob's brain.</p></div>
       <div class="card reveal"><b>3. Hook up Claude Code</b><p>Run the <a href="#connect">one command below</a> in Terminal once, and your sessions show up on the island.</p></div>
       <div class="card reveal"><b>4. Say hi</b><p>Press <span class="k">⇧⌘Space</span> and talk, or hold <span class="k">Fn</span> to dictate.</p></div>
     </div>

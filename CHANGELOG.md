@@ -7,7 +7,14 @@ Downloads are on [GitHub Releases](https://github.com/Souravdey777/notchling/rel
 ## [Unreleased]
 
 ### Added
+- [Azure Foundry](README.md#azure-foundry) in **Bob's brain** for chat, screen tasks and dictation clean-up. Use one or two deployments. Bob uses the Responses API for `gpt-6.2-sol` tool calls.
 - Issue forms for bug reports and feature requests, and a pull request template ([#24](https://github.com/Souravdey777/notchling/pull/24)).
+
+### Changed
+- Each provider keeps its own in-memory chat history. Switching providers takes effect on the next turn, so an ongoing task stays with the provider that started it.
+
+### Fixed
+- Hands now starts with the fast model and switches to the strong model if the task stalls.
 
 ## [0.0.4] - 2026-12-20
 

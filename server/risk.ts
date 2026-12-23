@@ -75,7 +75,7 @@ export async function decide(client: () => Anthropic, action: string, context: s
   Promise<{ consequential: boolean; question: string }> {
   const fallback = { consequential: true, question: `Go ahead and ${action}?` };
   try {
-    if (provider() !== 'claude') {   // Gemini or the local model: a JSON object, checked here
+    if (provider() !== 'claude') {   // a JSON object, checked here
       const r = await complete({ system: `${DECIDE_SYSTEM}\nReply with only a JSON object: {"consequential": true|false, "question": "..."}`,
         messages: [{ role: 'user', content: `Action: ${action}\n\n${context}` }], json: true, maxTokens: 300, signal });
       const out = JSON.parse(r.text.replace(/^```(?:json)?|```$/g, '').trim());

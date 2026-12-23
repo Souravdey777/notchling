@@ -371,7 +371,7 @@ server.on('request', (req, res) => {
     return;
   }
   if (req.method === 'POST' && path === '/confirm') return handleConfirm(req, res);
-  if (req.method === 'POST' && path === '/model') {   // tray › Thinks with: {"provider": "claude"|"gemini"|"local"}
+  if (req.method === 'POST' && path === '/model') {   // tray › Bob's brain: {} reads the startup default
     let body = '';
     req.on('data', (c: Buffer) => { if (body.length < 1024) body += c; });
     req.on('end', () => {

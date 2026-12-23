@@ -6,6 +6,7 @@ export const ASK = ['Lock the screen', 'Turn on dark mode', "What's on port 3000
 export const BRAINS = [
   ['claude', 'Claude', 'ANTHROPIC_API_KEY in ~/.bob/.env'],
   ['gemini', 'Gemini', 'GEMINI_API_KEY in ~/.bob/.env'],
+  ['azure', 'Azure Foundry', 'Endpoint, API key and deployment in ~/.bob/.env'],
   ['local', 'This Mac (private)', 'Ollama or LM Studio running'],
 ];
 const mins = (ms) => Math.max(1, Math.round(ms / 60_000));

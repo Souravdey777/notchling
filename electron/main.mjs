@@ -21,7 +21,7 @@ const stateFile = path.join(app.getPath('userData'), 'window.json');
 const load = () => { try { const { demo: _, ...saved } = JSON.parse(fs.readFileSync(stateFile, 'utf8')); return saved; } catch { return {}; } };
 // The ticks the server needs (Show under the notch, Nudges and alerts, Keep Mac awake): all on by default.
 const SERVER_PREFS = ['meetings', 'music', 'water', 'bed', 'health', 'awake'];
-const prefs = { muted: true, speak: false, sessions: true, provider: 'claude', ...Object.fromEntries(SERVER_PREFS.map((k) => [k, true])), ...load() };
+const prefs = { muted: true, speak: false, sessions: true, ...Object.fromEntries(SERVER_PREFS.map((k) => [k, true])), ...load() };
 const save = () => fs.writeFileSync(stateFile, JSON.stringify(prefs));
 const BOB_HOME = process.env.BOB_HOME ?? path.join(os.homedir(), '.bob');
 const post = (route, body) => fetch(`${URL}${route}`, { method: 'POST', body: JSON.stringify(body) });
@@ -71,7 +71,9 @@ function sendSettings(tries = 20) {
 
 /** Tray › Thinks with: tell the server (it may still be starting, so retry a few times). */
 function sendProvider(tries = 20) {
-  fetch(`${URL}model`, { method: 'POST', body: JSON.stringify({ provider: prefs.provider }) })
+  post('model', { provider: prefs.provider })
+    .then((res) => res.json())
+    .then(({ provider }) => { prefs.provider ??= provider; }) // first launch: use the server's BOB_PROVIDER/config
     .catch(() => { if (tries > 0) setTimeout(() => sendProvider(tries - 1), 1000); });
 }
 function toggle(key) { prefs[key] = !prefs[key]; save(); applyPrefs(); if (SERVER_PREFS.includes(key)) sendSettings(); }
@@ -154,7 +156,22 @@ const ACTIONS = {
   focus: (on) => post('pomodoro', { on }).catch(() => {}),
   toggle,
   brain: (id) => { prefs.provider = id; save(); sendProvider(); },
-  keys: () => { const env = path.join(BOB_HOME, '.env'); fs.mkdirSync(BOB_HOME, { recursive: true }); if (!fs.existsSync(env)) fs.writeFileSync(env, '# Paste your key after the = of the brain you use. Bob reads it on your next message.\nANTHROPIC_API_KEY=\nGEMINI_API_KEY=\n'); shell.openPath(env); },
+  keys: () => {
+    const env = path.join(BOB_HOME, '.env');
+    fs.mkdirSync(BOB_HOME, { recursive: true });
+    if (!fs.existsSync(env)) fs.writeFileSync(env, `# Fill in the brain you use. Bob reads it on your next message.
+ANTHROPIC_API_KEY=
+GEMINI_API_KEY=
+
+# Azure Foundry: https://<resource>.services.ai.azure.com and deployment names
+AZURE_FOUNDRY_ENDPOINT=
+AZURE_FOUNDRY_API_KEY=
+AZURE_FOUNDRY_FAST_MODEL=
+# Optional: defaults to the fast deployment
+AZURE_FOUNDRY_STRONG_MODEL=
+`, { mode: 0o600 });
+    shell.openPath(env);
+  },
   allow,
   dance: () => post('event', { hook_event_name: 'BobDance' }).catch(() => {}),
   open: (url) => shell.openExternal(url),

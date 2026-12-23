@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type Anthropic from '@anthropic-ai/sdk';
 import { check, decide, normKey } from '../server/risk';
+import { provider, setProvider } from '../server/llm';
 
 describe('risk check', () => {
   it('asks before clicking anything that sends, deletes or pays', () => {
@@ -35,7 +36,10 @@ describe('risk check', () => {
     expect(check('key', { text: 'cmd+Return' }, { name: 'Search' })).toMatchObject({ decide: expect.any(String) });
   });
 
-  it('asks when the quick check fails', async () => {
+  it('asks when the quick check fails', async ({ onTestFinished }) => {
+    const previous = provider();
+    onTestFinished(() => { setProvider(previous); });
+    setProvider('claude'); // Use the mock below even if ~/.bob/.env selects a cloud deployment.
     const broken = { messages: { create: async () => { throw new Error('offline'); } } } as unknown as Anthropic;
     expect(await decide(() => broken, 'press Return', '', new AbortController().signal))
       .toEqual({ consequential: true, question: 'Go ahead and press Return?' });

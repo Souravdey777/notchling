@@ -15,6 +15,14 @@ const find = (items: Item[], label: string): Item | undefined => {
 };
 
 describe('menu', () => {
+  it('selects Azure Foundry separately from the private local provider', () => {
+    const items = menuItems({ ...base, prefs: { ...prefs, provider: 'azure' } }, a);
+    expect(find(items, "Bob's brain: Azure Foundry")).toBeDefined();
+    expect(find(items, 'Azure Foundry')?.checked).toBe(true);
+    expect(find(items, 'This Mac (private)')?.checked).toBe(false);
+    find(items, 'Azure Foundry')!.click!();
+    expect(calls.at(-1)).toEqual(['brain', 'azure']);
+  });
   it('shows the update and the song only when there is one', () => {
     expect(find(menuItems(base, a), 'Update')).toBeUndefined();
     expect(find(menuItems({ ...base, update: { version: '0.0.4', headline: 'x' } }, a), 'Update to v0.0.4')?.sublabel).toBe('x');
