@@ -79,6 +79,9 @@
     /* Asking: a thin bar runs out over the 2 minutes before no answer counts as Cancel. */
     #msg .timer { display: none; height: 2px; margin-top: 12px; border-radius: 1px; background: var(--fill); overflow: hidden; }
     #msg.asking .timer { display: block; }
+    /* You allow what you can read: a question is never cut, a very long one scrolls. */
+    #msg.asking .text { display: block; max-height: 300px; overflow-y: auto; overflow-wrap: anywhere; }
+    #msg.more .text { mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }   /* there is more below */
     #msg .timer i { display: block; height: 100%; background: #ff9f0a; animation: runout 120s linear forwards; }
     @keyframes runout { from { width: 100%; } to { width: 0; } }
     /* Working: what his hands are doing now, with Stop (same as Esc twice) and a shimmer, since step counts aren't known ahead. */
@@ -156,6 +159,7 @@
     #tiles .tile.build small { color: #ff453a; } #tiles .tile.build svg { stroke: #ff453a; }
     #tiles .tile.meeting small { color: #64d2ff; } #tiles .tile.meeting svg { stroke: #64d2ff; }
     #tiles .tile.update small { color: #30d158; } #tiles .tile.update svg { stroke: #30d158; }
+    #tiles .tile.news small { color: #ffd60a; } #tiles .tile.news svg { stroke: #ffd60a; }
     #tiles .tile.task svg { stroke: #0a84ff; }
     #tiles .tile.focus svg { stroke: #bf5af2; }
     #tiles .tile.music svg { stroke: #ff375f; fill: #ff375f; } #tiles .tile.music small { color: #ff375f; }

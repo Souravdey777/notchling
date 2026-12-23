@@ -11,6 +11,9 @@ describe('dictation style', () => {
 
   it('writes notes for notes and docs apps', () => {
     for (const app of ['Notes', 'Notion', 'Obsidian', 'Bear', 'Craft', 'Pages', 'Microsoft Word']) expect(styleFor(app)).toMatch(/^notes/);
+    // Bob pastes plain text, and these three don't turn Markdown into formatting.
+    for (const app of ['Notes', 'Pages', 'Microsoft Word']) expect(styleFor(app)).toMatch(/never Markdown/);
+    for (const app of ['Notion', 'Obsidian', 'Bear', 'Craft']) expect(styleFor(app)).toMatch(/^notes: Markdown/);
     expect(styleFor('WordPress')).not.toMatch(/^notes/);
   });
 

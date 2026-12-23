@@ -5,11 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createServer as createVite } from 'vite';
-import { mapHook, RELEASE_URL, updateCard, type BuddyEvent, type Card } from './events.ts';
+import { mapHook, newsCard, RELEASE_URL, updateCard, type BuddyEvent, type Card } from './events.ts';
 import { callLink, startAmbient, type MusicCmd } from './ambient.ts';
 import { stayAwake, Work } from './awake.ts';
 import { watchAgents } from './agents.ts';
-import { chat, describeNow, isBusy, type Activity } from './brain.ts';
+import { chat, describeNow, isBusy, rememberCommand, type Activity } from './brain.ts';
 import { macCommand, runMac } from './mac.ts';
 import { act, answer, ask, HandsError, holdCursor, instant, openSetup, runTask, sayAtCursor, stop, taskApp, watchFn } from './hands.ts';
 import { tidy } from './dictate.ts';
@@ -71,12 +71,16 @@ function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
     if (mac) {
       runMac(mac, { ask: (q) => ask(q, broadcast, new AbortController().signal), music: ambient.music })
         .catch(() => "That didn't work. macOS may need to allow Bob first.")
-        .then((t) => { broadcast({ session: 'bob', reply: { text: t } }); broadcast({ session: 'bob', reply: { done: true } }); });
+        .then((t) => {
+          rememberCommand(text, mac.cmd === 'screen_qr' && t.startsWith('Copied:') ? 'Copied the QR code.' : t);   // what the code says stays on this Mac
+          broadcast({ session: 'bob', reply: { text: t } }); broadcast({ session: 'bob', reply: { done: true } });
+        });
       return;
     }
     // "open Safari", "scroll down", "next tab": straight to his hands, no model at all.
     if (instant(text)) {
       const reply = (t: string) => {
+        rememberCommand(text, t);
         broadcast({ session: 'bob', reply: { text: t } });
         broadcast({ session: 'bob', reply: { done: true } });
       };
@@ -227,6 +231,11 @@ function handleFocus(req: http.IncomingMessage, res: http.ServerResponse) {
       spawn('open', [url], { stdio: 'ignore' }).on('error', () => {});
       return;
     }
+    // The news tile: only the link it carries.
+    if (typeof url === 'string' && url === newsTile?.url && process.platform === 'darwin') {
+      spawn('open', [url], { stdio: 'ignore' }).on('error', () => {});
+      return;
+    }
     // A meeting tile: its call link, only if it is one (Zoom, Meet, Teams, ...).
     if (typeof url === 'string' && callLink(url) === url && process.platform === 'darwin') {
       spawn('open', [url], { stdio: 'ignore' }).on('error', () => {});
@@ -285,6 +294,19 @@ function handleUpdate(req: http.IncomingMessage, res: http.ServerResponse) {
   });
 }
 
+/** POST /news (tray): site/news.json as it is, or {} for none. Its tile stays until you open or close it, or it's over.
+ *  say: also a bubble, once; answers {heard} like /update. A focus session holds the bubble for the next check. */
+let newsTile: Card | null = null;
+async function handleNews(req: http.IncomingMessage, res: http.ServerResponse) {
+  const body = await readJson(req), card = newsCard(body);
+  if (newsTile && newsTile.id !== card?.id) broadcast({ uncard: newsTile.id });
+  newsTile = card;
+  if (card) broadcast({ card });
+  const heard = !!card && clients.size > 0 && !ambient.now().focus;
+  if (card && heard && body.say === true) broadcast({ session: 'ambient', bubble: card.title });
+  sendJson(res, { heard });
+}
+
 /** A small JSON body from the tray or the page, or {} when it isn't one. */
 function readJson(req: http.IncomingMessage, max = 2048) {
   return new Promise<Record<string, unknown>>((resolve) => {
@@ -334,6 +356,7 @@ function handleStream(req: http.IncomingMessage, res: http.ServerResponse) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
   res.write('retry: 1000\n\n');
   if (updateTile) res.write(`data: ${JSON.stringify({ card: updateTile })}\n\n`);
+  if (newsTile) res.write(`data: ${JSON.stringify({ card: newsTile })}\n\n`);
   const song = ambient.song();
   if (song) res.write(`data: ${JSON.stringify({ card: song })}\n\n`);   // and with the song that's on
   clients.add(res);
@@ -363,6 +386,7 @@ server.on('request', (req, res) => {
   if (req.method === 'POST' && path === '/focus') return handleFocus(req, res);
   if (req.method === 'POST' && path === '/pomodoro') return handlePomodoro(req, res);
   if (req.method === 'POST' && path === '/update') return handleUpdate(req, res);
+  if (req.method === 'POST' && path === '/news') return void handleNews(req, res);
   if (req.method === 'POST' && path === '/settings') return void handleSettings(req, res);
   if (req.method === 'POST' && path === '/music') return void handleMusic(req, res);
   if (req.method === 'GET' && path === '/now') return handleNow(res);

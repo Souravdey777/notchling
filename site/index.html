@@ -4,19 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bob the Notchling · open-source Skydive alternative for Mac, in your notch</title>
-<meta name="description" content="Bob the Notchling is a free, open-source Skydive alternative for Mac. He lives in your notch, watches your Claude Code sessions, does things on your Mac while you watch, and types what you say wherever your cursor is.">
+<meta name="description" content="Bob the Notchling is a free, open-source Skydive alternative for Mac. He lives in your notch, watches your AI coding sessions, does tasks on your Mac and types what you say.">
 <link rel="canonical" href="https://notchling.souravdey.space/">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
+  "@id": "https://notchling.souravdey.space/#app",
   "name": "Bob the Notchling",
-  "description": "A free, open-source Skydive alternative for Mac: a helper in your MacBook notch that watches Claude Code sessions, does tasks on your Mac, talks and dictates.",
+  "description": "A free, open-source Skydive alternative for Mac: a helper in your MacBook notch that watches Claude Code, Codex, Cursor, OpenCode and Copilot CLI sessions, does tasks on your Mac, talks and dictates.",
   "url": "https://notchling.souravdey.space/",
   "applicationCategory": "UtilitiesApplication",
-  "operatingSystem": "macOS",
+  "operatingSystem": "macOS (Apple silicon)",
+  "softwareVersion": "0.0.4",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-  "downloadUrl": "https://github.com/Souravdey777/notchling/releases/download/v0.0.2/Bob-the-Notchling-0.0.2-arm64.dmg",
+  "downloadUrl": "https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-arm64.dmg",
   "screenshot": "https://notchling.souravdey.space/media/og.jpg",
   "image": "https://notchling.souravdey.space/media/og.jpg",
   "license": "https://opensource.org/licenses/MIT",
@@ -25,6 +27,87 @@
   "author": { "@type": "Person", "name": "Sourav Dey", "url": "https://souravdey.space" }
 }
 </script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Why won't it open the first time?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Bob isn't notarized by Apple yet, so macOS blocks a normal double-click. Right-click the app in Applications and choose Open, or allow it under System Settings › Privacy & Security › Open Anyway. You only do this once."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Do I need a MacBook with a notch?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. On a Mac without one, Bob lives in a small black pill at the top of the screen and works the same way."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Which permissions does he ask for, and why?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Accessibility and Screen Recording let his hands press, type and look at the screen; he lists both and ticks them off as you allow them. Microphone is for talking and dictation. Calendar and Automation (for Spotify or Music) are optional: say no and that feature just stays quiet."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What leaves my Mac?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Your voice doesn't: speech is transcribed on your Mac and the audio is deleted. Chat, tasks and dictation clean-up go to the model you picked. For a task, each step sends the buttons, fields and labels in the task app's windows (never other apps', password fields or password managers) and at most one screenshot of your main display, which is deleted right after it's sent. With a local model, nothing leaves your Mac at all."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What does it cost?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "The app is free. With Claude, chat and dictation use Haiku, the cheapest Claude model, which costs a typical user a few dollars a month or less; tasks cost more than chat, since each step is a model call. A local model in Ollama or LM Studio costs nothing."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Will he do something I didn't want?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Before anything consequential (sending, posting, deleting, paying, accepting terms, changing settings) he asks, and no answer in two minutes counts as Cancel. That check runs in code before every action, not just when the model remembers. He never types passwords, card numbers or one-time codes, and Esc twice stops him."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do I get updates?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Bob tells you himself when a new version is out: a bubble once, and a tile that downloads the new .dmg in one click. Drag it over the old app. With Homebrew, run brew upgrade --cask bob-the-notchling."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do I uninstall him?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Run the Claude Code hooks command with uninstall to take his hooks out of Claude Code, quit him from the menu bar, and drag the app to the Trash (with Homebrew: brew uninstall --cask bob-the-notchling). His settings and notes live in ~/.bob; delete that folder too if you like."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is Bob open source?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, under the MIT licence. The code is on GitHub."
+      }
+    }
+  ]
+}
+</script>
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
 <link rel="icon" href="media/icon.webp">
 <!-- Google Analytics: the same property as souravdey.space; filter by hostname notchling.souravdey.space -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-BJ96LSKFFB"></script>
@@ -34,8 +117,10 @@
   gtag('js', new Date());
   gtag('config', 'G-BJ96LSKFFB');
 </script>
-<meta property="og:title" content="Bob the Notchling">
-<meta property="og:description" content="A small furry helper who lives in your Mac's notch.">
+<meta property="og:title" content="Bob the Notchling: a free, open-source helper in your Mac's notch">
+<meta name="twitter:title" content="Bob the Notchling: a free, open-source helper in your Mac's notch">
+<meta property="og:description" content="Bob watches your Claude Code, Codex and Cursor sessions, does things on your Mac while you watch, and types what you say. Free, MIT, bring your own model.">
+<meta name="twitter:description" content="Bob watches your Claude Code, Codex and Cursor sessions, does things on your Mac while you watch, and types what you say. Free, MIT, bring your own model.">
 <meta property="og:image" content="https://notchling.souravdey.space/media/og.jpg">
 <meta property="og:image:width" content="1920">
 <meta property="og:image:height" content="1080">
@@ -54,14 +139,20 @@
   a:hover { text-decoration: underline; }
   .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
 
-  nav { position: sticky; top: 0; z-index: 10; background: rgba(255,255,255,.8); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid rgba(0,0,0,.06); }
-  nav .wrap { display: flex; align-items: center; gap: 28px; height: 52px; font-size: 14px; }
+  nav { position: sticky; top: 0; z-index: 10; background: rgba(255,255,255,.8); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid rgba(0,0,0,.06); transition: box-shadow .3s; }
+  nav.scrolled { box-shadow: 0 1px 12px rgba(0,0,0,.06); }
+  /* Same nav on / and /docs/: keep the two copies in step. */
+  nav .in { max-width: 1180px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; gap: 28px; height: 52px; font-size: 14px; }
   nav .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ink); margin-right: auto; }
   nav .brand img { width: 24px; height: 24px; }
-  nav a { color: var(--ink); }
+  nav .links { display: flex; gap: 28px; }
+  nav .links a { color: var(--mute); transition: color .2s; }
+  nav .links a:hover { color: var(--ink); text-decoration: none; }
+  nav .links a[aria-current] { color: var(--ink); font-weight: 600; }
   nav .cta { background: var(--blue); color: #fff; padding: 5px 14px; border-radius: 980px; }
   nav .cta:hover { text-decoration: none; background: #0077ed; }
-  @media (max-width: 640px) { nav .links { display: none; } }
+  @media (max-width: 640px) { nav .in { gap: 18px; } nav .links a:not(.keep) { display: none; } nav .cta { white-space: nowrap; } }
+  @media (max-width: 420px) { nav .brand { font-size: 0; } }   /* small phones: logo only, so "Download for Mac" fits; font-size 0 keeps the name for screen readers */
 
   .hero { text-align: center; padding: 72px 0 0; }
   .hero .icon { width: 96px; height: 96px; }
@@ -114,6 +205,20 @@
   thead th:nth-child(2) { color: var(--blue); }
   tbody th { font-weight: 500; color: var(--mute); width: 24%; }
   td { width: 38%; }
+  #compare td { width: 25.3%; }
+  /* Phones: no sideways scroll. Each row becomes a block, each answer labelled with whose it is. */
+  @media (max-width: 720px) {
+    #compare table { min-width: 0; font-size: 15px; }
+    #compare thead { display: none; }
+    #compare tbody tr { display: block; padding: 20px; border-top: 1px solid var(--line); }
+    #compare tbody tr:first-child { border-top: 0; }
+    #compare tbody th { display: block; width: auto; padding: 0 0 4px; border: 0; font-size: 17px; font-weight: 600; color: var(--ink); }
+    #compare td { display: grid; grid-template-columns: 68px 1fr; gap: 12px; width: auto; padding: 8px 0 0; border: 0; }
+    #compare td::before { font-size: 13px; font-weight: 600; line-height: 22px; color: var(--mute); }
+    #compare td:nth-child(2)::before { content: "Bob"; color: var(--blue); }
+    #compare td:nth-child(3)::before { content: "Skydive"; }
+    #compare td:nth-child(4)::before { content: "Freefall"; }
+  }
   .note { font-size: 13px; color: var(--mute); margin: 20px 4px 0; line-height: 1.5; }
 
   .download { text-align: center; }
@@ -168,6 +273,8 @@
   /* ---- connect + faq ---- */
   .connect { max-width: 820px; margin: 40px auto 0; text-align: left; background: var(--soft); border-radius: 22px; padding: 24px 28px; }
   .connect p { margin: 0 0 14px; color: var(--mute); } .connect p b { color: var(--ink); }
+  .guide { margin-top: 18px; font-size: 15px; }
+  .brew { max-width: 620px; margin: 8px auto 0; } .brew .small { margin-bottom: 8px; }
   .cmd { display: flex; gap: 12px; align-items: center; background: #1d1d1f; border-radius: 12px; padding: 12px 12px 12px 16px; }
   .cmd code { flex: 1; min-width: 0; background: none; color: #f5f5f7; padding: 0; font-size: 13px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
   .copy { flex: none; border: 0; border-radius: 8px; padding: 7px 14px; background: rgba(255,255,255,.14); color: #fff; font: 500 13px/1 -apple-system, sans-serif; cursor: pointer; transition: background .2s, transform .15s; }
@@ -177,8 +284,8 @@
   .faq details:hover { box-shadow: 0 6px 20px rgba(0,0,0,.05); }
   .faq summary { list-style: none; cursor: pointer; padding: 20px 56px 20px 24px; font-weight: 600; font-size: 18px; position: relative; }
   .faq summary::-webkit-details-marker { display: none; }
-  .faq summary::after { content: "+"; position: absolute; right: 22px; top: 50%; width: 28px; height: 28px; margin-top: -14px; border-radius: 50%; background: var(--soft); display: grid; place-items: center; font-weight: 400; font-size: 20px; color: var(--mute); transition: transform .35s cubic-bezier(.32,.72,0,1), background .2s; }
-  .faq details[open] summary::after { transform: rotate(45deg); background: #e8e8ed; }
+  .faq summary::after { content: ""; position: absolute; right: 22px; top: 50%; width: 28px; height: 28px; margin-top: -14px; border-radius: 50%; --bar: var(--mute); background: linear-gradient(var(--bar), var(--bar)) center / 12px 1.5px no-repeat, linear-gradient(var(--bar), var(--bar)) center / 1.5px 12px no-repeat, var(--soft); transition: transform .35s cubic-bezier(.32,.72,0,1), background-color .2s; }   /* drawn, not a "+" glyph: a glyph sits off-centre */
+  .faq details[open] summary::after { transform: rotate(45deg); background-color: #e8e8ed; }
   .faq details p { margin: 0; padding: 0 24px 22px; color: var(--mute); }
   .faq details[open] p { animation: drop .35s cubic-bezier(.2,.7,.2,1); }
   @keyframes drop { from { opacity: 0; transform: translateY(-6px); } }
@@ -220,7 +327,6 @@
   .btn.primary.shine { position: relative; overflow: hidden; }
   .btn.primary.shine::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; left: -60%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.35), transparent); animation: shine 4.5s ease-in-out 1.5s infinite; }
   @keyframes shine { 0%, 70% { left: -60%; } 100% { left: 130%; } }
-  nav { transition: box-shadow .3s; } nav.scrolled { box-shadow: 0 1px 12px rgba(0,0,0,.06); }
   .features .card.in:hover, .steps .card.in:hover { transform: translateY(-4px); box-shadow: 0 16px 40px rgba(0,0,0,.08); transition-delay: 0s; }
   .card .k { box-shadow: 0 2px 0 rgba(0,0,0,.12); }
   .card:hover .k { animation: press 1.6s ease-in-out infinite; }
@@ -236,29 +342,39 @@
     .reveal, h1 .line, .hero .lede, .hero .buttons, .hero .small, .film { opacity: 1 !important; transform: none !important; }
     .lists li::before { transform: none; }
   }
+  .peerlist { position: fixed; right: 20px; bottom: 20px; z-index: 20; display: block; line-height: 0; border-radius: 16px; box-shadow: 0 8px 24px rgba(0,0,0,.18); transition: transform .25s cubic-bezier(.32,.72,0,1); }
+  .peerlist:hover { transform: translateY(-2px); }
+  .peerlist img { width: 196px; height: auto; }
+  @media (max-width: 640px) { .peerlist { right: 12px; bottom: 12px; } .peerlist img { width: 160px; } }
+  /* Install guide: opens once the .dmg download starts. */
+  #guide { border: 0; padding: 0; border-radius: 22px; max-width: 520px; width: calc(100% - 32px); color: var(--ink); box-shadow: 0 24px 80px rgba(0,0,0,.25); }
+  #guide::backdrop { background: rgba(0,0,0,.35); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  #guide .in { padding: 32px; }
+  #guide h2 { font-size: 28px; margin: 0 0 4px; text-align: left; }
+  #guide ol { margin: 20px 0; padding-left: 22px; }
+  #guide li { margin: 0 0 12px; color: var(--mute); font-size: 15px; }
+  #guide li b { color: var(--ink); font-weight: 600; }
+  #guide code { font-size: 13px; }
+  #guide form { margin-top: 20px; text-align: right; }
+  #guide button { border: 0; cursor: pointer; font: inherit; }
 </style>
 </head>
 <body>
 
-<nav>
-  <div class="wrap">
-    <a class="brand" href="#"><img src="media/icon.webp" alt="">Bob the Notchling</a>
-    <span class="links"><a href="#film">Film</a></span>
-    <span class="links"><a href="#features">Features</a></span>
-    <span class="links"><a href="#how">How it works</a></span>
-    <span class="links"><a href="#faq">FAQ</a></span>
-    <a class="cta dmg" href="#download">Download</a>
-  </div>
-</nav>
+<nav><div class="in">
+  <a class="brand" href="#"><img src="media/icon.webp" alt="">Bob the Notchling</a>
+  <span class="links"><a href="#features">Features</a><a href="#how">How it works</a><a href="#compare">Compare</a><a href="#faq">FAQ</a><a class="keep" href="/docs/">Docs</a><a href="https://github.com/Souravdey777/notchling">GitHub</a></span>
+  <a class="cta dmg" href="#download">Download for Mac</a>
+</div></nav>
 
 <header class="hero">
   <div class="wrap">
     <img class="icon" src="media/icon.webp" width="96" height="96" alt="Bob the Notchling app icon">
     <h1><span class="line" style="--d:.05s">Meet Bob.</span><br><span class="line" style="--d:.18s">He lives in your notch.</span></h1>
-    <p class="lede">A small furry helper for your Mac. He watches your Claude Code sessions, does things on your Mac while you watch, and types what you say wherever your cursor is.</p>
+    <p class="lede">A small furry helper for your Mac. He watches your AI coding sessions, does things on your Mac while you watch, and types what you say wherever your cursor is.</p>
     <div class="buttons">
       <a class="btn primary dmg shine" href="#download">Download for Mac</a>
-      <a class="btn ghost" href="#film">Watch the film <span>›</span></a>
+      <a class="btn ghost" href="/docs/">Read the docs <span>›</span></a>
     </div>
     <p class="small">Free · macOS on Apple silicon · bring your own model</p>
   </div>
@@ -290,11 +406,14 @@
     <h2 class="reveal">Small. Quiet. Surprisingly handy.</h2>
     <p class="sub reveal">Bob stays out of the way in the black island around your notch, and speaks up only when something needs you.</p>
     <div class="features">
-      <div class="card reveal"><h3>Your Claude Code sessions</h3><p>He reacts as each session reads, edits, runs and finishes. Hover the island for one tile per session, with PRs, failing builds and meetings too. Only a question breaks through.</p></div>
+      <div class="card reveal"><h3>Your AI coding sessions</h3><p>He reacts as each Claude Code session reads, edits, runs and finishes, and finds Codex, Cursor, OpenCode and Copilot CLI sessions on his own. Hover the island for one tile per session; they fold away 5 seconds later. Only a question breaks through.</p></div>
       <div class="card reveal"><h3>Hands on your Mac</h3><p>Ask him to do something and he does it while you watch, with his own cursor, step by step on the island, with a Stop button.</p></div>
       <div class="card reveal"><h3>Asks before it matters</h3><p>Sending, deleting, paying, accepting or installing? He asks first: <span class="k">↩</span> allows, <span class="k">esc</span> cancels. The check is in code, not left to the model.</p></div>
       <div class="card reveal"><h3>Talk to him</h3><p>Press <span class="k">⇧⌘Space</span> and just talk. He listens, answers in a box above his head, and keeps listening until you stop.</p></div>
       <div class="card reveal"><h3>Dictate anywhere</h3><p>Hold <span class="k">Fn</span>, talk, let go. Your words are cleaned up for the app in front, an email, a chat or a prompt, and typed where your caret is.</p></div>
+      <div class="card reveal"><h3>Instant commands</h3><p>“Lock the screen”, “dark mode”, “empty the trash”, “kill port 3000”, “pause”: done on the spot, with no model. Open any app by whatever name you call it.</p></div>
+      <div class="card reveal"><h3>Reads your screen</h3><p>“Copy the text on screen” or “read the QR code” and it's on your clipboard. Apple's Vision does it on your Mac; nothing is uploaded.</p></div>
+      <div class="card reveal"><h3>Tells you what's new</h3><p>When a new version is out, he says so once, shows a tile with its headline, and downloads it in one click.</p></div>
       <div class="card reveal"><h3>Your model, your choice</h3><p>Claude or Gemini with your own key, or open models like Llama and Qwen in Ollama or LM Studio, running on your Mac. Switch from the menu bar.</p></div>
     </div>
 
@@ -303,7 +422,7 @@
       <img src="media/asking.webp" width="1980" height="796" alt="Bob asks: Send “On your way, see you at 6!” to Jev in Messages? with Cancel and Allow buttons" loading="lazy">
     </div>
     <div class="show flip reveal">
-      <div class="text"><h3>Every session, one glance.</h3><p>Hover the island for a tile per Claude Code session, in its project's colour, with the one that needs you first. Click a tile to jump straight to it.</p></div>
+      <div class="text"><h3>Every session, one glance.</h3><p>Hover the island for a tile per coding session, in its project's colour, with the one that needs you first. Click a tile to jump straight to it, or × to dismiss it. A PR's “ready” tile clears itself once it's merged.</p></div>
       <img src="media/sessions.webp" width="2040" height="886" alt="Session tiles under the island: a PR ready, two sessions working, and a meeting in 5 minutes" loading="lazy">
     </div>
     <div class="show reveal">
@@ -340,19 +459,45 @@
     <p class="sub reveal">Bob notices what's happening on your Mac, changes his mood to match, and nudges you now and then. All of it runs on your Mac.</p>
     <div class="moods">
       <div class="mood reveal"><div class="tile"><em><i style="background:#bf5af2"></i>Focus timer</em><b>Focus · 25 min</b><small>then a 5 min break</small></div><p>Turn it on from the menu bar: he works alongside you, then stretches when it's break time.</p></div>
-      <div class="mood reveal"><div class="tile"><em><i style="background:#30d158"></i>Music</em><b>♪ Song — Artist</b><small>nodding along</small></div><p>When Spotify or Apple Music is playing, he nods along and shows what's on.</p></div>
-      <div class="mood reveal"><div class="tile"><em><i style="background:#64d2ff"></i>Calendar</em><b>Standup in 5</b><small>tapping his watch</small></div><p>A meeting about to start? He checks his watch. Click the tile to open the meeting link.</p></div>
+      <div class="mood reveal"><div class="tile"><em><i style="background:#ff375f"></i>Music</em><b>▶ Song — Artist</b><small>nodding along</small></div><p>When Spotify or Apple Music is playing, he nods along and shows what's on. Click the tile to play or pause.</p></div>
+      <div class="mood reveal"><div class="tile"><em><i style="background:#64d2ff"></i>Calendar</em><b>Standup in 5</b><small>tapping his watch</small></div><p>A meeting about to start? He checks his watch and shows your camera for a quick look. Click the tile to open the meeting link.</p></div>
       <div class="mood reveal"><div class="tile"><em><i style="background:#0a84ff"></i>Every 45 min</em><b>Water break</b><small>sipping some water</small></div><p>Every 45 active minutes, he takes a sip and reminds you to do the same.</p></div>
       <div class="mood reveal"><div class="tile"><em><i style="background:#ff453a"></i>Battery</em><b>Battery 9%</b><small>wringing his hands</small></div><p>At 10% and falling, he gets visibly worried.</p></div>
       <div class="mood reveal"><div class="tile"><em><i style="background:#ff9f0a"></i>CPU</em><b>Running hot</b><small>fanning his face</small></div><p>When your Mac is working flat out, so is he.</p></div>
       <div class="mood reveal"><div class="tile"><em><i style="background:#5e5ce6"></i>Late night</em><b>It's 1am… bed?</b><small>yawning</small></div><p>Between midnight and 5am, he yawns behind his hand every 20 minutes.</p></div>
       <div class="mood reveal"><div class="tile"><em><i style="background:#8e8e93"></i>Away</em><b>Sitting down</b><small>3 min idle</small></div><p>Step away for a few minutes and he sits down to wait for you.</p></div>
     </div>
-    <p class="note center reveal">Claude Code gets tiles too: a PR ready, a build or deploy failing, and a session waiting on your answer.</p>
+    <p class="note center reveal">Coding sessions get tiles too: a PR ready, a build or deploy failing, and a session waiting on your answer.</p>
   </div>
 </section>
 
-<section id="support" class="gray">
+<section id="compare" class="gray">
+  <div class="wrap">
+    <h2 class="reveal">Bob, Skydive and Freefall.</h2>
+    <p class="sub reveal">Three ways to have your Mac do things when you ask. Here's how they differ, and where the other two are ahead.</p>
+    <div class="table-wrap reveal">
+      <table>
+        <thead><tr><th></th><th>Bob the Notchling</th><th>Skydive</th><th>Freefall</th></tr></thead>
+        <tbody>
+          <tr><th>What it is</th><td>A helper in your notch that watches your coding sessions, does tasks, talks and dictates</td><td>A mode in the ChatGPT Mac app that watches your screen and acts</td><td>A menu-bar voice and screen agent</td></tr>
+          <tr><th>Cost</th><td>Free and open source (MIT). You pay for the model you pick, or nothing with a local one</td><td>ChatGPT Pro or Business Premium, from $100 a month</td><td>Free and open source (MIT). You pay for the model you pick, or nothing with a local one</td></tr>
+          <tr><th>Models</th><td>Claude, Gemini, or a local model in Ollama or LM Studio</td><td>OpenAI's only</td><td>OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, or a local model</td></tr>
+          <tr><th>Runs on</th><td>Macs with Apple silicon</td><td>macOS. Windows is planned</td><td>macOS 14+ on Apple silicon. Windows and Linux in preview</td></tr>
+          <tr><th>How it sees</th><td>The buttons, fields and labels of the app it's working in, plus at most one screenshot per step</td><td>A live video of your whole desktop, with continuous audio</td><td>Screen images after each change, plus the app's buttons and labels</td></tr>
+          <tr><th>How it acts</th><td>Presses buttons directly without moving your pointer. Clicks by position only when it has to</td><td>Moves the cursor and types while you watch, and yields when you move the mouse</td><td>In the background by default, so you keep the pointer. Also a preview mode and one that guides you</td></tr>
+          <tr><th>Asks before</th><td>Sending, deleting, paying, accepting, installing. Checked in code before every action</td><td>Things like sending a message or permanently deleting files</td><td>Sending, deleting, paying, entering credentials</td></tr>
+          <tr><th>Your voice</th><td>Transcribed on your Mac</td><td>Streamed to OpenAI</td><td>Transcribed on your Mac, or sent to a live voice model</td></tr>
+          <tr><th>What leaves your Mac</th><td>That list of buttons and at most one screenshot per step, to the model you picked. Nothing with a local model</td><td>Screen video and microphone audio, to OpenAI, which says it doesn't keep them</td><td>Screen images and the app's text, to the model you picked. Nothing with a fully local setup</td></tr>
+          <tr><th>Coding sessions</th><td>Shows Claude Code, Codex, Cursor, OpenCode and Copilot CLI sessions on the island</td><td>None mentioned at launch</td><td>Coding agents can drive it through an MCP server</td></tr>
+          <tr><th>Where it's ahead</th><td>Keeping an eye on your coding sessions unasked, dictating anywhere, and the reminders around your day</td><td>Speed. OpenAI reports about 2 minutes per benchmark task, down from 11 with its earlier computer-use feature</td><td>Choice: more providers, a preview before it acts, and early Windows and Linux builds</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note reveal">Skydive is OpenAI's; <a href="https://github.com/walidboulanouar/freefall">Freefall</a> is an independent open-source project. Their columns come from what was published when they launched in December 2026, not from side-by-side testing, and both are changing quickly.</p>
+  </div>
+</section>
+
+<section id="support">
   <div class="wrap">
     <h2 class="reveal">What works, and what doesn't.</h2>
     <p class="sub reveal">An honest list, so you know before you download.</p>
@@ -363,6 +508,7 @@
           <li>Macs with Apple silicon (M1 and later) <span>· the download is arm64</span></li>
           <li>Notched MacBooks <span>· and a small pill at the top on Macs without a notch</span></li>
           <li>Claude Code session tracking <span>· one command, <a href="#connect">below</a></span></li>
+          <li>Codex, Cursor, OpenCode and Copilot CLI sessions <span>· found automatically, no setup</span></li>
           <li>Claude, Gemini, or a local model <span>· Ollama or LM Studio</span></li>
           <li>Speech on your Mac <span>· Apple speech on macOS 26+, or Whisper if you install it</span></li>
           <li>Spoken replies <span>· a voice that runs on your Mac, off by default</span></li>
@@ -390,15 +536,17 @@
   <div class="wrap">
     <img class="icon" src="media/icon.webp" width="128" height="128" alt="">
     <h2 class="reveal">Get Bob.</h2>
-    <p class="sub reveal">Version 0.0.2 · macOS on Apple silicon · about 210 MB</p>
-    <div class="buttons"><a class="btn primary dmg" id="dmg" href="https://github.com/Souravdey777/notchling/releases/download/v0.0.2/Bob-the-Notchling-0.0.2-arm64.dmg">Download the .dmg</a></div>
+    <p class="sub reveal">Version 0.0.4 · macOS on Apple silicon · about 210 MB</p>
+    <div class="buttons"><a class="btn primary dmg" id="dmg" href="https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-arm64.dmg">Download for Mac</a></div>
     <p class="small">Not notarized yet: the first time, right-click the app and choose Open.</p>
+    <div class="brew reveal"><p class="small">Or with Homebrew:</p><div class="cmd"><code id="brew">brew tap souravdey777/tap &amp;&amp; brew trust souravdey777/tap &amp;&amp; brew install --cask bob-the-notchling</code><button class="copy" data-copy="brew" aria-label="Copy the Homebrew command">Copy</button></div></div>
     <div class="steps">
       <div class="card reveal"><b>1. Install</b><p>Open the .dmg and drag Bob the Notchling into Applications.</p></div>
-      <div class="card reveal"><b>2. Pick a model</b><p>Put <code>ANTHROPIC_API_KEY</code> or <code>GEMINI_API_KEY</code> in <code>~/.bob/.env</code>, or run Ollama. Choose it in the menu bar under Thinks with.</p></div>
+      <div class="card reveal"><b>2. Pick a model</b><p>Put <code>ANTHROPIC_API_KEY</code> or <code>GEMINI_API_KEY</code> in <code>~/.bob/.env</code>, or run Ollama. Choose it in the menu bar under Bob's brain.</p></div>
       <div class="card reveal"><b>3. Hook up Claude Code</b><p>Run the <a href="#connect">one command below</a> in Terminal once, and your sessions show up on the island.</p></div>
       <div class="card reveal"><b>4. Say hi</b><p>Press <span class="k">⇧⌘Space</span> and talk, or hold <span class="k">Fn</span> to dictate.</p></div>
     </div>
+    <p class="small reveal guide"><a href="/docs/">Full setup guide, with pictures ›</a></p>
     <div class="connect reveal" id="connect">
       <p><b>Connect Claude Code.</b> Paste this into Terminal. It adds Bob's hooks to <code>~/.claude/settings.json</code> and backs the file up first. Swap <code>install</code> for <code>uninstall</code> to take them out.</p>
       <div class="cmd"><code id="cmd">ELECTRON_RUN_AS_NODE=1 &quot;/Applications/Bob the Notchling.app/Contents/MacOS/Bob the Notchling&quot; &quot;/Applications/Bob the Notchling.app/Contents/Resources/app/scripts/cli.ts&quot; install</code><button class="copy" data-copy="cmd" aria-label="Copy the command">Copy</button></div>
@@ -417,8 +565,8 @@
       <details class="reveal"><summary>What leaves my Mac?</summary><p>Your voice doesn't: speech is transcribed on your Mac and the audio is deleted. Chat, tasks and dictation clean-up go to the model you picked. For a task, each step sends the buttons, fields and labels in the task app's windows (never other apps', password fields or password managers) and at most one screenshot of your main display, which is deleted right after it's sent. With a local model, nothing leaves your Mac at all.</p></details>
       <details class="reveal"><summary>What does it cost?</summary><p>The app is free. With Claude, chat and dictation use Haiku, the cheapest Claude model, which costs a typical user a few dollars a month or less; tasks cost more than chat, since each step is a model call. A local model in Ollama or LM Studio costs nothing.</p></details>
       <details class="reveal"><summary>Will he do something I didn't want?</summary><p>Before anything consequential (sending, posting, deleting, paying, accepting terms, changing settings) he asks, and no answer in two minutes counts as Cancel. That check runs in code before every action, not just when the model remembers. He never types passwords, card numbers or one-time codes, and Esc twice stops him.</p></details>
-      <details class="reveal"><summary>How do I get updates?</summary><p>Bob tells you when a newer release is out and links to it. Download the new .dmg and drag it over the old app.</p></details>
-      <details class="reveal"><summary>How do I uninstall him?</summary><p>Run the command above with <code>uninstall</code> to take his hooks out of Claude Code, quit him from the menu bar, and drag the app to the Trash. His settings and notes live in <code>~/.bob</code>; delete that folder too if you like.</p></details>
+      <details class="reveal"><summary>How do I get updates?</summary><p>Bob tells you himself when a new version is out: a bubble once, and a tile that downloads the new .dmg in one click. Drag it over the old app. With Homebrew, run <code>brew upgrade --cask bob-the-notchling</code>.</p></details>
+      <details class="reveal"><summary>How do I uninstall him?</summary><p>Run the command above with <code>uninstall</code> to take his hooks out of Claude Code, quit him from the menu bar, and drag the app to the Trash (with Homebrew: <code>brew uninstall --cask bob-the-notchling</code>). His settings and notes live in <code>~/.bob</code>; delete that folder too if you like.</p></details>
       <details class="reveal"><summary>Is Bob open source?</summary><p>Yes, under the MIT licence. The code is on <a href="https://github.com/Souravdey777/notchling">GitHub</a>.</p></details>
     </div>
   </div>
@@ -434,15 +582,33 @@
       <a class="gh" href="https://github.com/Souravdey777/notchling"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Open source on GitHub</a>
       <a href="#how">How it works</a>
       <a href="#faq">FAQ</a>
-      <a href="#download">Download</a>
+      <a href="/docs/">Docs</a>
+      <a href="/docs/changelog/">Changelog</a>
+      <a href="#download">Download for Mac</a>
     </div>
     <p class="fine">MIT licence · macOS on Apple silicon · Not affiliated with Apple.</p>
   </div>
 </footer>
 
+<dialog id="guide" aria-labelledby="guide-title">
+  <div class="in">
+    <h2 id="guide-title">Bob is downloading.</h2>
+    <p class="small">Here's how to set him up once it finishes:</p>
+    <ol>
+      <li><b>Install.</b> Open the .dmg from Downloads and drag Bob the Notchling into Applications.</li>
+      <li><b>Open him the first time.</b> He isn't notarized yet, so right-click the app in Applications, choose Open, then Open again. Or allow it under System Settings › Privacy &amp; Security › Open Anyway. You only do this once.</li>
+      <li><b>Pick a model.</b> Put <code>ANTHROPIC_API_KEY</code> or <code>GEMINI_API_KEY</code> in <code>~/.bob/.env</code>, or run Ollama. Choose it in the menu bar under Bob's brain.</li>
+      <li><b>Hook up Claude Code.</b> Run the <a href="#connect">one command</a> in Terminal once.</li>
+      <li><b>Say hi.</b> Press ⇧⌘Space and talk, or hold Fn to dictate.</li>
+    </ol>
+    <p class="small">More detail, with pictures, in the <a href="/docs/#install">install guide</a>.</p>
+    <form method="dialog"><button class="btn primary">Got it</button></form>
+  </div>
+</dialog>
+
 <script>
   // Where the .dmg is served from: change this one line when it moves.
-  const DMG_URL = 'https://github.com/Souravdey777/notchling/releases/download/v0.0.2/Bob-the-Notchling-0.0.2-arm64.dmg';   // pinned: a new release can't break it
+  const DMG_URL = 'https://github.com/Souravdey777/notchling/releases/download/v0.0.4/Bob-the-Notchling-0.0.4-arm64.dmg';   // pinned: a new release can't break it
   document.getElementById('dmg').href = DMG_URL;
   // Reduced motion: show the poster, play only when asked.
   const v = document.querySelector('.film video');
@@ -467,12 +633,18 @@
   document.querySelectorAll('.reveal').forEach(el => io.observe(el));
   // Analytics events: downloads, film plays, the Claude Code command copied.
   const track = (name, params) => { if (window.gtag) gtag('event', name, params); };
+  // A .dmg download opens the install guide; the download keeps going and the page stays.
+  // The guide closes on Got it, Esc, a click outside it, or any link in it.
+  const guide = document.getElementById('guide');
+  guide.addEventListener('click', e => { if (e.target === guide || e.target.closest('a')) guide.close(); });
   document.querySelectorAll('a.dmg').forEach(a => a.addEventListener('click', () => {
-    if (a.href.endsWith('.dmg')) track('download_dmg', { version: '0.0.2', link_text: a.textContent.trim() });
+    if (!a.href.endsWith('.dmg')) return;
+    track('download_dmg', { version: '0.0.4', link_text: a.textContent.trim() });
+    if (!guide.open) guide.showModal();
   }));
   // Copy the Claude Code command.
   document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
-    track('copy_claude_code_command');
+    track(b.dataset.copy === 'brew' ? 'copy_brew_command' : 'copy_claude_code_command');
     try { await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent); }
     catch { getSelection().selectAllChildren(document.getElementById(b.dataset.copy)); b.textContent = 'Press ⌘C'; return; }   // clipboard refused: select it instead
     b.textContent = 'Copied'; b.classList.add('done');
@@ -495,5 +667,6 @@
     player.appendChild(f);
   });
 </script>
+<a class="peerlist" href="https://peerlist.io/souravdey777/project/bob-the-notchling" target="_blank" rel="noopener"><img src="media/peerlist-badge-dark.svg" width="245" height="72" alt="Bob the Notchling is live on Peerlist Launchpad. Upvote him"></a>
 </body>
 </html>

@@ -35,6 +35,16 @@ const SHOTS = [
     { session: 's2', project: 'api', title: 'Rate-limit /chat', state: 'working', bubble: 'running npm test' },
     { session: 's3', project: 'site', title: 'Island polish', state: 'done', bubble: 'done ✓', badge: { kind: 'pr', text: 'PR ready' } },
     { session: 'ambient', card: { id: 'meet', kind: 'meeting', title: 'Standup', at: now + 5 * 60_000, url: 'https://example.com' } }] },
+  // For the site's /docs page (npm run docs-shots copies them to site/media/docs).
+  { name: 'states', h: 250, app: 'Terminal', hover: true, events: [
+    { session: 's1', project: 'notchling', title: 'Add the docs page', state: 'needs_attention', bubble: 'needs your OK: running npm test' },
+    { session: 'agent:codex:api', project: 'api', title: 'Codex', state: 'working', bubble: 'working' },
+    { session: 's3', project: 'site', title: 'Fix the FAQ icon', state: 'listening', bubble: 'on it' },
+    { session: 's4', project: 'cli', title: 'Bump to 0.0.4', state: 'failed', bubble: 'hit an error', ended: true }] },
+  { name: 'update', h: 220, app: 'Finder', hover: true, events: [
+    { session: 'ambient', card: { id: 'update', kind: 'update', title: 'Bob v0.0.3', url: 'https://github.com/Souravdey777/notchling/releases/tag/v0.0.3', note: 'Watches Codex and Cursor too' } }] },
+  { name: 'music', h: 220, app: 'Finder', hover: true, events: [
+    { session: 'ambient', card: { id: 'music', kind: 'music', title: 'Midnight City', note: 'M83', playing: true, url: 'Spotify' } }] },
 ];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -109,6 +119,9 @@ async function shoot(shot) {
   await js(`bob.setListen(false); document.body.insertAdjacentHTML('afterbegin', ${JSON.stringify(desktop(shot.app))});`);
   await wait(2500);   // his model loads and settles
   for (const ev of shot.events) await js(`bob.handle(${JSON.stringify(ev)})`);
+  // Only the shot's own tiles: drop live ones that reached the page anyway (the song you're playing, your meetings).
+  const keep = shot.events.map((ev) => ev.card?.id).filter(Boolean);
+  await js(`{ const c = bob.presence.cards; for (const id of [...c.keys()]) if (!${JSON.stringify(keep)}.includes(id)) c.delete(id); bob.presence.render(); }`);
   if (shot.hover) await js(`document.getElementById('island').dispatchEvent(new PointerEvent('pointerenter'))`);
   await wait(1800);   // the island's springs settle
   const screen = await win.webContents.capturePage();
@@ -136,7 +149,8 @@ async function shoot(shot) {
 }
 
 module.exports = { desktop, DISPLAY, wait };
-if (require.main !== module) return;
+// Run directly? (require.main isn't this module when Electron loads the entry, so compare argv instead.)
+if (!process.argv.slice(1).some((a) => path.resolve(a) === __filename)) return;
 const only = SHOTS.find((s) => s.name === process.argv.at(-1));
 if (only) app.whenReady().then(() => shoot(only)).catch((e) => { console.error(only.name, e.message); process.exitCode = 1; }).finally(() => app.quit());
 else {

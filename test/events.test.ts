@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mapHook, prettifyTool, redact, stripDirs, updateCard } from '../server/events';
+import fs from 'node:fs';
+import { mapHook, newsCard, prettifyTool, redact, stripDirs, updateCard } from '../server/events';
 
 const pre = (tool_name: string, tool_input: Record<string, unknown>) =>
   mapHook({ hook_event_name: 'PreToolUse', tool_name, tool_input, session_id: 's1' });
@@ -119,5 +120,25 @@ describe('updateCard', () => {
     expect(updateCard({ version: '0.0.3', url: 'https://github.com/someone/bob-the-notchling/releases/download/v1/x.dmg' })).toBeNull();
     expect(updateCard({ version: '1; rm -rf', url: dmg })).toBeNull();
     expect(updateCard(null)).toBeNull();
+  });
+});
+
+describe('newsCard', () => {
+  const now = Date.parse('2026-12-24T00:00:00Z');
+  const news = { id: 'a', title: ' Bob is  up ', note: 'Upvote', url: 'https://peerlist.io/x', until: '2026-12-25T00:00:00Z' };
+  it('makes a tile until the news is over', () => {
+    expect(newsCard(news, now)).toEqual({ id: 'news:a', kind: 'news', title: 'Bob is up', note: 'Upvote', url: 'https://peerlist.io/x', at: Date.parse(news.until) });
+    expect(newsCard(news, now + 2 * 86_400_000)).toBeNull();
+  });
+  it('refuses anything but a dated https link', () => {
+    for (const bad of [{ url: 'http://x.io' }, { url: 'file:///etc/passwd' }, { url: 'nope' }, { until: 'soon' }, { until: undefined }, { title: ' ' }, { id: 'a b' }]) {
+      expect(newsCard({ ...news, ...bad }, now)).toBeNull();
+    }
+    expect(newsCard({}, now)).toBeNull();
+    expect(newsCard(null, now)).toBeNull();
+  });
+  it('accepts the news.json on the site, or an empty one', () => {
+    const live = JSON.parse(fs.readFileSync(new URL('../site/news.json', import.meta.url), 'utf8'));
+    if (Object.keys(live).length) expect(newsCard(live, Date.parse(live.until) - 1)).not.toBeNull();
   });
 });

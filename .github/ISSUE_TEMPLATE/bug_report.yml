@@ -1,0 +1,111 @@
+name: Bug report
+description: Bob did something wrong, or didn't do something he should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. If you'd like to fix it yourself, [CONTRIBUTING.md](https://github.com/Souravdey777/notchling/blob/main/CONTRIBUTING.md) shows how to run Bob from source.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched [open issues](https://github.com/Souravdey777/notchling/issues) and this isn't one of them.
+          required: true
+        - label: It still happens on the [latest version](https://github.com/Souravdey777/notchling/releases/latest).
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of Bob
+      options:
+        - AI coding session tiles
+        - Talking / voice
+        - Dictation (hold fn)
+        - Hands (Bob using your Mac)
+        - The notch / island
+        - Now Playing, meetings or camera check
+        - Install or updates
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Bob version or commit
+      description: The menu bar shows it as "Quit Bob (v0.0.4)". From source, `git rev-parse --short HEAD`.
+      placeholder: 0.0.4 or 4b68eaa
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed Bob
+      options:
+        - DMG from GitHub or the website
+        - Homebrew
+        - From source
+    validations:
+      required: true
+  - type: dropdown
+    id: brain
+    attributes:
+      label: Bob's brain
+      options:
+        - Claude
+        - Gemini
+        - A local model
+        - None set up yet
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: macOS 26.1
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac model
+      placeholder: MacBook Pro 14" M4
+    validations:
+      required: true
+  - type: dropdown
+    id: notch
+    attributes:
+      label: Where Bob is showing
+      options:
+        - On a built-in screen with a notch
+        - On a built-in screen without a notch
+        - On an external display
+    validations:
+      required: true
+  - type: textarea
+    id: did
+    attributes:
+      label: What you did
+      placeholder: Steps, one per line.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: got
+    attributes:
+      label: What happened instead
+      description: A screenshot or short clip helps for anything on the island.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: End of ~/.bob/app.log
+      description: "Menu bar › Help and more › Show the log, or `tail -50 ~/.bob/app.log`. **Never paste your API key.** Check it for anything private before you paste it."
+      render: text
