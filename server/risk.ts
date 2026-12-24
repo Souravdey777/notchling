@@ -8,6 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { complete, models, provider } from './llm.ts';
+import { winOpenRisk, winTarget } from './risk-win.ts';
+
+const WIN = process.platform === 'win32';
 
 /** What an action lands on: from the element list, a hit test at a click, or the focused element, and whose it is. */
 export interface Target { role?: string; subrole?: string; name?: string; value?: string; app?: string; appId?: string; label?: string }   // label: the control's own title, never its contents
@@ -54,7 +57,7 @@ const search = (t?: Target) => t?.subrole === 'AXSearchField' || /^(search|find|
 
 // Terminals, and code editors with one inside: there Return can run a command. Matched on the app's name and
 // bundle id, since names get translated. An app missing here keeps the quick check.
-const SHELL_APP = /terminal|termius|iterm|ghostty|\bwarp\b|kitty|alacritty|wezterm|\bhyper\b|\btabby\b|\brio\b|^code\b|visual studio code|vscod|cursor|windsurf|antigravity|\bkiro\b|\bzed\b|jetbrains|android.studio|\bnova\b|emacs|macvim/i;
+const SHELL_APP = /terminal|powershell|\bpwsh\b|command prompt|command processor|git bash|mintty|cmder|conemu|termius|iterm|ghostty|\bwarp\b|kitty|alacritty|wezterm|\bhyper\b|\btabby\b|\brio\b|^code\b|visual studio code|vscod|cursor|windsurf|antigravity|\bkiro\b|\bzed\b|jetbrains|android.studio|\bnova\b|emacs|macvim/i;
 // Not their one-line boxes (find, go to file). No role at all counts: some terminals share no accessibility info.
 const shell = (t?: Target) => [t?.app, t?.appId].some((a) => a && SHELL_APP.test(a)) && !/^AX(TextField|ComboBox)$/.test(t?.role ?? '');
 const RUN_KEY = /(^|\+)return$|(^|\+)ctrl\+(\w+\+)*[jmo]$/;   // a shell takes ctrl+j, ctrl+m and ctrl+o as Return
@@ -107,6 +110,7 @@ const real = (p: string) => { try { return fs.realpathSync.native(p); } catch { 
 /** What `open` was asked for: a web or mail link, a path, or an app by name. The check and hands.ts both
  *  read it here, so they can't disagree about what a target means. */
 export function openTarget(target: string): { url: string } | { path: string } | { app: string } {
+  if (WIN) return winTarget(target, os.homedir());
   const t = target.trim().replace(/^["']|["']$/g, '');
   if (/^(https?|mailto):/i.test(t)) return { url: t };
   if (/^www\./i.test(t)) return { url: `https://${t}` };
@@ -161,10 +165,10 @@ function openRisk(p: string): string | undefined {
 
 /** The check for a path already resolved by openTarget(): the very one that gets opened. */
 export function checkPath(p: string): Verdict {
-  const why = openRisk(p);
+  const why = WIN ? winOpenRisk(p, os.homedir()) : openRisk(p);
   if (!why) return { allow: true };
-  const home = `${real(os.homedir())}/`;
-  return { ask: `Open ${p.startsWith(home) ? `~/${p.slice(home.length)}` : p}? ${why}` };
+  const home = `${real(os.homedir())}${path.sep}`;
+  return { ask: `Open ${p.startsWith(home) ? `~${path.sep}${p.slice(home.length)}` : p}? ${why}` };
 }
 
 /** The instant part: allow, ask you, refuse, or hand a description to decide(). `typed`: see typedAfter(). */
