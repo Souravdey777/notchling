@@ -283,7 +283,7 @@ describe('risk gate', () => {
     expect(await allowed('Delete the draft?', 'key', { text: 'Return' })).toBe('Send the message to Ana?');
     quick('Go ahead and press Return?');
     expect(await allowed('Delete the draft?', 'key', { text: 'Return' })).toBe('Go ahead and press Return?');
-    expect(await allowed('Install it?', 'open', { target: '/nowhere/x.pkg' })).toBe('Open /nowhere/x.pkg? It can run or install something.');
+    expect(await allowed('Install it?', 'open', { target: '/nowhere/x.pkg' })).toBe(`Open ${path.resolve('/nowhere/x.pkg')}? It can run or install something.`);
     mac.focus = {};
   });
 
@@ -325,13 +325,14 @@ describe('open', () => {
     mac.ran.length = 0;
     const seen: BuddyEvent[] = [];
     expect(await runTask('open /nowhere/x.command', answering(seen, false))).toMatchObject({ state: 'stopped' });
-    expect(seen.find((e) => e.confirm)?.bubble).toBe('Open /nowhere/x.command? It can run or install something.');
+    expect(seen.find((e) => e.confirm)?.bubble).toBe(`Open ${path.resolve('/nowhere/x.command')}? It can run or install something.`);
     expect(opened()).toEqual([]);
     expect(await runTask('open /nowhere/x.command', answering([], true))).toMatchObject({ state: 'done' });
-    expect(opened()).toEqual([['open', '/nowhere/x.command']]);
+    expect(opened()).toEqual([['open', path.resolve('/nowhere/x.command')]]);
   });
 
-  it('opens web pages and usual folders without a question', async () => {
+  // Finder's path is a Mac one, which Windows reads as a folder on C:.
+  it.skipIf(process.platform === 'win32')('opens web pages and usual folders without a question', async () => {
     mac.ran.length = 0;
     mac.out = '/System/Library/CoreServices/Finder.app\n';   // for Linux, which has no Finder of its own
     const seen: BuddyEvent[] = [];

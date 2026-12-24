@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -103,21 +103,24 @@ describe('risk check', () => {
   });
 });
 
-describe('opening things', () => {
+// These are the Mac's rules: its folders, .app bundles, executable bits and links. Windows has none of its own yet.
+describe.skipIf(process.platform === 'win32')('opening things', () => {
   // A home folder of its own, so the test never depends on yours.
   const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'bob-open-')));
   const home = path.join(tmp, 'home');
-  vi.spyOn(os, 'homedir').mockReturnValue(home);
   afterAll(() => { vi.restoreAllMocks(); fs.rmSync(tmp, { recursive: true }); });
   const put = (file: string, mode = 0o644) => { const f = path.join(tmp, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, '', { mode }); return f; };
-  for (const f of ['home/Documents/cv.pdf', 'home/Downloads/a b.pdf', 'home/Downloads/run.command', 'home/.ssh/config', 'home/Documents Old/x.pdf', 'else/x.pdf', 'else/x.command']) put(f);
-  put('home/Downloads/setup', 0o755);
-  put('home/Downloads/tool-1.2', 0o755);
-  put('home/Downloads/usb.pdf', 0o755);   // everything on a USB stick looks executable
-  fs.mkdirSync(path.join(home, 'Downloads/Evil.app'));
-  fs.symlinkSync(path.join(tmp, 'else/x.command'), path.join(home, 'Documents/notes.pdf'));
-  fs.symlinkSync(path.join(tmp, 'else'), path.join(home, 'Documents/link'));
-  fs.symlinkSync(path.join(home, 'Documents/cv.pdf'), path.join(home, 'Documents/latest.pdf'));
+  beforeAll(() => {   // not in the describe body, which runs even when the tests are skipped
+    vi.spyOn(os, 'homedir').mockReturnValue(home);
+    for (const f of ['home/Documents/cv.pdf', 'home/Downloads/a b.pdf', 'home/Downloads/run.command', 'home/.ssh/config', 'home/Documents Old/x.pdf', 'else/x.pdf', 'else/x.command']) put(f);
+    put('home/Downloads/setup', 0o755);
+    put('home/Downloads/tool-1.2', 0o755);
+    put('home/Downloads/usb.pdf', 0o755);   // everything on a USB stick looks executable
+    fs.mkdirSync(path.join(home, 'Downloads/Evil.app'));
+    fs.symlinkSync(path.join(tmp, 'else/x.command'), path.join(home, 'Documents/notes.pdf'));
+    fs.symlinkSync(path.join(tmp, 'else'), path.join(home, 'Documents/link'));
+    fs.symlinkSync(path.join(home, 'Documents/cv.pdf'), path.join(home, 'Documents/latest.pdf'));
+  });
   const verdict = (target: string) => check('open', { target });
 
   it.each([
