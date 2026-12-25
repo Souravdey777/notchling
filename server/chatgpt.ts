@@ -96,9 +96,9 @@ export async function signIn(open: (url: string) => void = openBrowser, timeout 
     const back = await new Promise<URLSearchParams>((ok, no) => {
       timer = setTimeout(() => no(new LLMError('The ChatGPT sign-in timed out.')), timeout);
       server.on('request', (req, res) => {
-        const u = new URL(req.url ?? '/', redirect);
+        const u = URL.parse(req.url ?? '/', redirect);   // null for a malformed target such as "//"
         // Not our reply (another page or program guessing at the port): turn it away and keep waiting.
-        if (req.method !== 'GET' || u.pathname !== '/auth/callback' || u.searchParams.get('state') !== state) return void res.writeHead(400).end();
+        if (!u || req.method !== 'GET' || req.headers.host !== new URL(redirect).host || u.pathname !== '/auth/callback' || u.searchParams.get('state') !== state) return void res.writeHead(400).end();
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', Connection: 'close' }).end('<p style="font:16px system-ui;margin:3em">You can close this tab and go back to Bob.</p>');
         ok(u.searchParams);
       });

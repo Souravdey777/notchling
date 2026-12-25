@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
@@ -76,6 +77,20 @@ it.each([
 ])('refuses a sign-in with %s', async (_, o, why) => {
   await expect((await pretend(o)).done).rejects.toThrow(why);
   expect(saved().access_token).toBeUndefined();
+});
+
+it('survives a malformed request, and refuses another host name', async () => {
+  const statuses: (number | undefined)[] = [];
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('no exchange'); }));
+  await expect(gpt.signIn(async (u) => {
+    const q = new URL(u).searchParams, port = new URL(q.get('redirect_uri')!).port;
+    const get = (path: string, headers = {}) => new Promise<void>((ok, no) => {
+      http.get({ host: '127.0.0.1', port, path, headers }, (r) => { statuses.push(r.statusCode); r.resume(); ok(); }).on('error', no);
+    });
+    await get('//');
+    await get(`/auth/callback?code=c&client_id=oaiapp_1&state=${q.get('state')}`, { host: 'evil.example' });
+  }, 300)).rejects.toThrow(/timed out/);
+  expect(statuses).toEqual([400, 400]);
 });
 
 it('does not swap in another account', async () => {
