@@ -104,6 +104,7 @@ export async function signIn(open: (url: string) => void = openBrowser, timeout 
       });
       open(url.toString());
     });
+    if (back.get('error')) console.error(`[bob] ChatGPT sign-in came back with ${JSON.stringify([back.get('error'), back.get('error_description')]).slice(0, 300)}`);
     if (back.get('error')) throw new LLMError(back.get('error') === 'access_denied' ? "You didn't allow it, so I'm not using your ChatGPT plan." : "ChatGPT's sign-in didn't work.");
     const given = back.get('client_id') ?? undefined, code = back.get('code');
     const clientId = saved.client_id ?? given;
