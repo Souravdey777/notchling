@@ -5,6 +5,7 @@
 export const ASK = ['Lock the screen', 'Turn on dark mode', "What's on port 3000?", 'Copy the text on screen', 'Read the QR code on screen', 'Empty the trash'];
 export const BRAINS = [
   ['claude', 'Claude', 'ANTHROPIC_API_KEY in ~/.bob/.env'],
+  ['chatgpt', 'ChatGPT', 'Your ChatGPT plan, no API key'],
   ['gemini', 'Gemini', 'GEMINI_API_KEY in ~/.bob/.env'],
   ['local', 'This Mac (private)', 'Ollama or LM Studio running'],
 ];

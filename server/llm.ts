@@ -1,12 +1,13 @@
-// Which model thinks for Bob: Claude (default), Gemini, or a local model (Ollama, LM Studio, llama.cpp…).
+// Which model thinks for Bob: Claude (default), ChatGPT, Gemini, or a local model (Ollama, LM Studio, llama.cpp…).
 // Claude goes through its own SDK in each caller; Gemini and local models both speak the OpenAI chat format,
-// so this one small adapter covers them. With a local model nothing he hears or sees leaves this Mac.
+// so this one small adapter covers them; ChatGPT, on your own plan, is in chatgpt.ts. With a local model nothing he hears or sees leaves this Mac.
 import fs from 'node:fs';
 import type Anthropic from '@anthropic-ai/sdk';
+import { completeChatGPT } from './chatgpt.ts';
 import { env, loadEnv } from './env.ts';   // first, so BOB_PROVIDER in ~/.bob/.env counts
 
-export type Provider = 'claude' | 'gemini' | 'local';
-interface Brain { provider?: Provider; gemini?: { fast?: string; strong?: string }; local?: { url?: string; fast?: string; strong?: string } }
+export type Provider = 'claude' | 'chatgpt' | 'gemini' | 'local';
+interface Brain { provider?: Provider; chatgpt?: { fast?: string; strong?: string }; gemini?: { fast?: string; strong?: string }; local?: { url?: string; fast?: string; strong?: string } }
 
 const cfg = (JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8')) as { brain?: Brain }).brain ?? {};
 let current: Provider = (process.env.BOB_PROVIDER as Provider) || cfg.provider || 'claude';
@@ -14,19 +15,20 @@ let current: Provider = (process.env.BOB_PROVIDER as Provider) || cfg.provider |
 export const provider = () => current;
 /** The tray's Thinks with menu (POST /model). */
 export function setProvider(p: string) {
-  if (p === 'claude' || p === 'gemini' || p === 'local') current = p;
+  if (p === 'claude' || p === 'chatgpt' || p === 'gemini' || p === 'local') current = p;
   return current;
 }
 
 /** fast: chat, dictation, the risk check and his hands' first try. strong: his hands when the fast one stalls. */
 export function models(): { fast: string; strong: string } {
+  if (current === 'chatgpt') return { fast: cfg.chatgpt?.fast ?? 'gpt-6.2-sol', strong: cfg.chatgpt?.strong ?? 'gpt-6.2-sol' };
   if (current === 'gemini') return { fast: cfg.gemini?.fast ?? 'gemini-flash-latest', strong: cfg.gemini?.strong ?? 'gemini-pro-latest' };
   // Local: the instruct build answers directly; the plain qwen3-vl thinks first (20–80 s for a sentence).
   if (current === 'local') { const m = cfg.local?.fast ?? 'qwen3-vl:8b-instruct'; return { fast: m, strong: cfg.local?.strong ?? m }; }
   return { fast: process.env.BOB_HANDS_MODEL ?? 'claude-haiku-5-5', strong: 'claude-sonnet-5-5' };
 }
 
-export const NAME: Record<Provider, string> = { claude: 'Claude', gemini: 'Gemini', local: 'your local model' };
+export const NAME: Record<Provider, string> = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', local: 'your local model' };
 
 /** A failure worth saying out loud, in one sentence for the bubble. */
 export class LLMError extends Error {}
@@ -53,8 +55,9 @@ export const asParts = (blocks: Anthropic.ContentBlockParam[]): Part[] => blocks
   return [];
 });
 
-/** One chat completion from Gemini or the local model. json: reply as a JSON object. */
+/** One chat completion from ChatGPT, Gemini or the local model. json: reply as a JSON object. */
 export async function complete(req: { model?: string; system: string; messages: Msg[]; tools?: Tool[]; json?: boolean; maxTokens?: number; signal?: AbortSignal }): Promise<Reply> {
+  if (current === 'chatgpt') return completeChatGPT({ ...req, model: req.model ?? models().fast });
   const gemini = current === 'gemini';
   const base = gemini ? 'https://generativelanguage.googleapis.com/v1beta/openai/' : (process.env.BOB_LOCAL_URL ?? cfg.local?.url ?? 'http://localhost:11434/v1/');
   loadEnv();
