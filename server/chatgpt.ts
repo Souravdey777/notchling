@@ -109,7 +109,13 @@ export async function signIn(open: (url: string) => void = openBrowser, timeout 
     const clientId = saved.client_id ?? given;
     if (!code || !clientId || clientId === NEW_CLIENT || (given && given !== clientId)) throw new LLMError("ChatGPT's sign-in reply was incomplete. Try again.");
 
-    const t = await tokenRequest({ grant_type: 'authorization_code', client_id: clientId, code, code_verifier: verifier, redirect_uri: redirect, resource: API });
+    // Keep the id before the exchange: when that fails (invalid_grant), OpenAI wants the next try to use it, not register again.
+    if (!saved.client_id) save({ ...saved, client_id: clientId });
+    const t = await tokenRequest({ grant_type: 'authorization_code', client_id: clientId, code, code_verifier: verifier, redirect_uri: redirect, resource: API }).catch((e) => {
+      // Its shape only, never the code itself.
+      console.error(`[bob] ChatGPT sign-in: reply had ${[...back.keys()].join(', ')}; code ${code.length} characters, ${/^[\w.~-]+$/.test(code) ? 'plain' : 'with special characters'}; ${saved.client_id ? 'returning' : 'new'} client`);
+      throw e.code === 'invalid_grant' ? new LLMError("ChatGPT's sign-in didn't go through. Try once more.") : e;
+    });
     const { keys } = await (await fetch(`${ISSUER}/.well-known/jwks.json`, { signal: AbortSignal.timeout(30_000) })).json() as { keys: Jwk[] };
     const who = verifyIdToken(t.id_token ?? '', { clientId, nonce }, keys);
     if (saved.subject && saved.subject !== who.sub) throw new LLMError('That was a different ChatGPT account from last time.');

@@ -93,6 +93,19 @@ it('survives a malformed request, and refuses another host name', async () => {
   expect(statuses).toEqual([400, 400]);
 });
 
+it('after a refused exchange, the next try reuses the id it was given', async () => {
+  const p = await pretend();
+  const ok = fetch;
+  vi.stubGlobal('fetch', vi.fn(async () => json({ error: 'invalid_grant' }, 400)));
+  await expect(p.done).rejects.toThrow(/once more/);
+  expect(saved()).toEqual({ host: expect.any(String), client_id: 'oaiapp_1' });
+  vi.stubGlobal('fetch', ok);
+  const again = await pretend();
+  await again.done;
+  expect(again.asked.searchParams.get('client_id')).toBe('oaiapp_1');
+  expect(again.asked.searchParams.has('agent_name_hint')).toBe(false);
+});
+
 it('does not swap in another account', async () => {
   signedIn();
   await expect((await pretend({ claims: { sub: 'someone else' } })).done).rejects.toThrow(/different ChatGPT account/);
