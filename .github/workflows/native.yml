@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15-intel   # the Apple silicon ones are often all taken; this only builds and self-tests
+    runs-on: macos-26-intel   # the Apple silicon ones are often all taken; this only builds and self-tests
     timeout-minutes: 15
     steps:
       - name: Check out repository
