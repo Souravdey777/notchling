@@ -1,6 +1,6 @@
 # Bob 2.0: plan
 
-Written Friday 25 December 2026, 20:00 IST. Updated Saturday 26 December, 02:15 IST. **Nothing is built yet. This needs your OK first.**
+Written Friday 25 December 2026, 20:00 IST. Updated Saturday 26 December, 02:15 IST. **Status: scope approved. ChatGPT sign-in is built but doesn't work with the real service yet.**
 
 ## The short version
 
@@ -60,22 +60,25 @@ For item 3: Claude Code gets only "say" and "ask". Questions are labelled as com
 
 ## To-do
 
-**You** marks the steps only you can do. The rest are mine.
+**You** marks the steps only you can do. The rest are mine. Ticked means finished. "Built" means the code is written and passes tests against a pretend OpenAI, but hasn't worked with the real one.
 
 ### 1. Prove ChatGPT sign-in (before Sat 12:00)
 - [x] **You:** approve the scope
-- [x] Build a bare sign-in: open the browser, catch the reply, check it, save the tokens privately
+- [x] Write the bare sign-in: open the browser, catch the reply, check it, save the tokens privately
+- [ ] **Blocked:** make it work with real ChatGPT. Tries 1 and 2: OpenAI refused the last step (`invalid_grant`). Try 3: "access denied". Cause unknown
+- [ ] **You:** say whether you have ChatGPT Plus. OpenAI names only Plus and Pro as eligible
 - [ ] Send one request and get an answer
-- [ ] **You:** sign in with your ChatGPT account
+- [ ] **You:** sign in with a ChatGPT Plus or Pro account (or someone you trust tests it)
 - [ ] Try a chat, a dictation, and one hands task with a screenshot and an Allow
 - [ ] **You:** go or no-go
 
 ### 2. Finish the ChatGPT brain
-- [ ] Connect it to `complete()`, so chat, dictation, hands and the safety checks all use it
-- [ ] Refresh the sign-in when it expires, and add Sign out
-- [ ] Menu: "Continue with ChatGPT", "Using ChatGPT plan", manage usage link, note that screenshots go to OpenAI
-- [ ] One clear sentence each for: plan limit reached, no internet, sign-in expired
-- [ ] Tests, including that a failed safety check still asks you
+- [ ] Connect it to `complete()`, so chat, dictation, hands and the safety checks all use it (built)
+- [ ] Refresh the sign-in when it expires (built)
+- [ ] Add Sign out
+- [ ] Menu (only a plain "ChatGPT" choice so far): "Continue with ChatGPT", "Using ChatGPT plan", manage usage link, note that screenshots go to OpenAI
+- [ ] One clear sentence each for: plan limit reached, no internet, sign-in expired (built)
+- [x] Offline tests, including that a failed safety check still asks you
 
 ### 3. Safety fixes (never dropped)
 - [ ] Release held keys as soon as Bob is stopped
