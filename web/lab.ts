@@ -157,6 +157,8 @@ export function lab(m: Bob) {
         [1500, send({ session: 'hands', state: 'done', ended: true, bubble: body.approved ? 'Sent the email to Sam' : 'Didn’t send it', project: 'Mail' })]]);
       return json({});
     }
+    if (path === '/brain') return new Promise((r) => setTimeout(r, 1200)).then(() => json(body.key?.startsWith('sk-ant-api') ? { provider: 'claude' } : { error: body.key ? "That doesn't look like a Claude or Gemini API key." : "I can't find Ollama or LM Studio. Start it, then pick this again." }));
+    if (path === '/answer') return json({});
     if (path === '/setup') {
       run([[600, send({ session: 'hands', state: 'needs_attention', bubble: 'I need two permissions first', setup: { accessibility: true, screen: true } })],
         [1200, send({ session: 'hands', state: 'working', bubble: 'all set, on it' })],
@@ -199,7 +201,7 @@ export function lab(m: Bob) {
     tourButton.textContent = 'Stop the tour'; tourButton.classList.add('on');
   };
   /** A clean island: no sessions, tiles, question or running scenario. */
-  const reset = () => { timers.forEach(clearTimeout); light(); m.presence.clear(); m.hold(null); m.play('idle'); };
+  const reset = () => { timers.forEach(clearTimeout); light(); m.presence.clear(); m.hold(null); m.play('idle'); m.handle({ pick: null }); m.handle({ question: null }); };
   reset();   // last time's lab sessions are saved in this browser; start without them
   panel.appendChild(el('div', { className: 'card' }, el('div', { className: 'chips' }, tourButton,
     button('Reset', () => { stopTour(); reset(); }))));
@@ -223,12 +225,18 @@ export function lab(m: Bob) {
       [300, () => fire('reading', 'lab-3', '/lab/docs')]])],
   ]);
 
+  feature('Claude Code talks to you', [
+    ['Says a line', 'Claude Code speaks through Bob', once(send({ claude: { text: 'The tests pass, and the build is ready to look at' } }))],
+    ['Asks you a question', 'you pick an answer, and it goes back to the session', once(send({ question: { id: 'lab', text: 'Which database should the new project use?', options: ['Postgres', 'SQLite', 'You choose'] } }))],
+  ]);
+
   feature('Other AI agents', [
     ['Codex works', 'found by its process: a tile while it uses the CPU', once(send({ session: 'agent:Codex:/lab/api', state: 'working', title: 'Codex', project: 'api' }))],
     ['Cursor finishes', 'its process went quiet', once(send({ session: 'agent:Cursor:/lab/web', state: 'done', title: 'Cursor', project: 'web' }))],
   ]);
 
   feature('Bob on your Mac', [
+    ['Picks what to think with', 'the first-run choice', once(send({ pick: 'now' }))],
     ['Does a task', 'opens an app and works through the steps', () => {
       const task = 'find Jev in Contacts';
       const w = (step: number, doing: string) => send({ session: 'hands', state: 'working', work: { task, step, doing } });

@@ -3,7 +3,7 @@
 // so this one small adapter covers them; ChatGPT, on your own plan, is in chatgpt.ts. With a local model nothing he hears or sees leaves this Mac.
 import fs from 'node:fs';
 import type Anthropic from '@anthropic-ai/sdk';
-import { completeChatGPT } from './chatgpt.ts';
+import { completeChatGPT, signedIn } from './chatgpt.ts';
 import { env, loadEnv } from './env.ts';   // first, so BOB_PROVIDER in ~/.bob/.env counts
 
 export type Provider = 'claude' | 'chatgpt' | 'gemini' | 'local' | 'other';
@@ -33,6 +33,30 @@ export const NAME: Record<Provider, string> = { claude: 'Claude', chatgpt: 'Chat
 
 /** A failure worth saying out loud, in one sentence for the bubble. */
 export class LLMError extends Error {}
+/** No key or sign-in for this brain: the island offers the choice again. */
+export class SetupError extends LLMError {}
+
+/** Whether the brain picked has what it needs. A local model counts: it may just start later than Bob. */
+export function ready(): boolean {
+  loadEnv();
+  if (current === 'claude') return !!(env('ANTHROPIC_API_KEY') ?? env('ANTHROPIC_AUTH_TOKEN'));
+  if (current === 'chatgpt') return signedIn();
+  if (current === 'gemini') return !!(env('GEMINI_API_KEY') ?? env('GOOGLE_API_KEY'));
+  return current === 'local' || !!(env('AI_URL') && env('AI_MODEL'));
+}
+
+const localUrl = () => (process.env.BOB_LOCAL_URL ?? cfg.local?.url ?? 'http://localhost:11434/v1/').replace(/\/*$/, '/');
+/** Is Ollama or LM Studio answering, with the model Bob uses? Throws the sentence that says what's missing. */
+export async function checkLocal() {
+  const want = cfg.local?.fast ?? 'qwen3-vl:8b-instruct';
+  let list: { data?: { id: string }[] };
+  try {
+    const res = await fetch(new URL('models', localUrl()), { headers: { Authorization: `Bearer ${env('LOCAL_API_KEY') ?? 'local'}` }, signal: AbortSignal.timeout(3000) });
+    if (!res.ok) throw new Error(String(res.status));
+    list = await res.json() as typeof list;
+  } catch { throw new LLMError("I can't find Ollama or LM Studio. Start it, then pick this again."); }
+  if (!list.data?.some((m) => m.id === want)) throw new LLMError(`Your local model app doesn't have ${want} yet. With Ollama: ollama pull ${want}`);
+}
 
 type Part = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 export type Msg =
@@ -64,10 +88,10 @@ export async function complete(req: { model?: string; system: string; messages: 
   if (other && !(URL.canParse(env('AI_URL') ?? '') && env('AI_MODEL'))) throw new LLMError('I need AI_URL, AI_API_KEY and AI_MODEL in ~/.bob/.env (menu › Bob\'s brain › Add an API key…).');
   // The key and your screenshots go there: never in the clear, except to this Mac itself.
   if (other && !/^(https:|http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$))/.test(new URL(env('AI_URL')!).href)) throw new LLMError('AI_URL has to start with https, so nobody on the way can read your key.');
-  const at = gemini ? 'https://generativelanguage.googleapis.com/v1beta/openai/' : other ? env('AI_URL')! : (process.env.BOB_LOCAL_URL ?? cfg.local?.url ?? 'http://localhost:11434/v1/');
+  const at = gemini ? 'https://generativelanguage.googleapis.com/v1beta/openai/' : other ? env('AI_URL')! : localUrl();
   const base = at.replace(/\/*$/, '/');   // without the slash, "…/v1" would lose its v1
   const key = gemini ? env('GEMINI_API_KEY') ?? env('GOOGLE_API_KEY') : other ? env('AI_API_KEY') ?? 'none' : env('LOCAL_API_KEY') ?? 'local';
-  if (!key) throw new LLMError('I need a Gemini key to think: add GEMINI_API_KEY to ~/.bob/.env (menu › Bob\'s brain › Add an API key…).');
+  if (!key) throw new SetupError('I need a Gemini key to think: add GEMINI_API_KEY to ~/.bob/.env (menu › Bob\'s brain › Add an API key…).');
   let res: Response;
   try {
     res = await fetch(new URL('chat/completions', base), {

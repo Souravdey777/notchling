@@ -2,7 +2,7 @@
 // (the island), a tray menu, and the same menu on right-click.
 import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, systemPreferences } from 'electron';
 import { execFile, spawn } from 'node:child_process';
-import { glyphs, menuItems, shortcut } from './menu.mjs';
+import { BRAINS, glyphs, menuItems, shortcut } from './menu.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,9 +70,9 @@ function sendSettings(tries = 20) {
 }
 
 /** Tray › Thinks with: tell the server (it may still be starting, so retry a few times). */
-function sendProvider(tries = 20) {
-  fetch(`${URL}model`, { method: 'POST', body: JSON.stringify({ provider: prefs.provider }) })
-    .catch(() => { if (tries > 0) setTimeout(() => sendProvider(tries - 1), 1000); });
+function sendProvider(now = false, tries = 20) {   // now: you just picked it, so say what it still needs
+  fetch(`${URL}model`, { method: 'POST', body: JSON.stringify({ provider: prefs.provider, now }) })
+    .catch(() => { if (tries > 0) setTimeout(() => sendProvider(now, tries - 1), 1000); });
 }
 function toggle(key) { prefs[key] = !prefs[key]; save(); applyPrefs(); if (SERVER_PREFS.includes(key)) sendSettings(); if (key === 'news') checkNews(); }
 
@@ -201,7 +201,7 @@ const ACTIONS = {
   shortcut: (key, k) => { prefs[key] = k; save(); bindShortcuts(); applyPrefs(); },
   focus: (on) => post('pomodoro', { on }).catch(() => {}),
   toggle,
-  brain: (id) => { prefs.provider = id; save(); sendProvider(); },
+  brain: (id) => { prefs.provider = id; save(); sendProvider(true); },
   keys: () => { const env = path.join(BOB_HOME, '.env'); fs.mkdirSync(BOB_HOME, { recursive: true, mode: 0o700 }); if (!fs.existsSync(env)) fs.writeFileSync(env, '# Paste your key after the = of the brain you use. Bob reads it on your next message.\nANTHROPIC_API_KEY=\nGEMINI_API_KEY=\n\n# Another AI service, if it speaks the OpenAI chat format:\nAI_URL=\nAI_API_KEY=\nAI_MODEL=\n', { mode: 0o600 }); fs.chmodSync(env, 0o600); shell.openPath(env); },
   allow,
   dance: () => post('event', { hook_event_name: 'BobDance' }).catch(() => {}),
@@ -233,6 +233,7 @@ const trayMenu = () => openMenu((m) => tray.popUpContextMenu(m));
 // Click-through everywhere but the island: the page says when the pointer is over it.
 ipcMain.on('hover', (_e, over) => win.setIgnoreMouseEvents(!over, { forward: true }));
 ipcMain.on('focus', () => { app.focus({ steal: true }); win.focus(); });
+ipcMain.on('brain', (_e, id) => { if (BRAINS.some(([b]) => b === id)) { prefs.provider = id; save(); } });
 ipcMain.on('keys', (_e, on) => {
   for (const k of ['Return', 'Escape']) {
     if (on && !globalShortcut.isRegistered(k)) globalShortcut.register(k, () => win.webContents.send('key', k));

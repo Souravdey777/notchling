@@ -26,7 +26,7 @@
 
 - **Your AI coding sessions, at a glance.** Claude Code through its hooks; Codex, Cursor's agent, OpenCode and Copilot CLI found by a process scan, no setup. He reacts as each session reads, edits, runs and finishes. Only a question breaks through; hover the island for one card per session, named by what you asked it, with the ones that finished while you weren't looking kept until you open them. PR ready (until it's merged), tests or a deploy failing, a meeting about to start and your focus timer get cards too. What lasts, like the song playing or the minutes left in a focus block, stays on the right of the notch.
 - **Hands.** Ask him to do something on your Mac and he does it while you watch, with his own cursor, asking **Allow / Cancel** before anything consequential. Simple things (lock the screen, dark mode, what's on port 3000, pause the music, copy the text on screen) need no model at all.
-- **Talk and dictate.** ⇧⌘Space to talk to him hands-free. Hold **Fn** anywhere to dictate: what you say is cleaned up for the app in front (an email, a chat message, notes, a prompt) and typed where your caret is.
+- **Talk and dictate.** ⇧⌘Space to talk to him hands-free. Hold **Fn** anywhere to dictate: what you say is cleaned up for the place you're in (an email, a chat message, notes, a prompt, a subject line), websites included, and typed where your caret is.
 - **Your model, your choice.** Speech is transcribed on your Mac. Chat, hands and dictation clean-up run on Claude or Gemini with your own API key, or on a model in Ollama or LM Studio on your Mac, where nothing leaves it. With Claude, chat and dictation use Haiku, which costs a typical user a few dollars a month or less; a local model costs nothing.
 
 <p align="center"><a href="https://notchling.souravdey.space/#film"><img src="site/media/film-poster.webp" width="640" alt="Meet Bob: the poster of the launch film. Click to watch it, 1:36 with sound, on the website"></a><br>
@@ -48,7 +48,7 @@
 
 <p align="center"><img src="docs/images/done.webp" width="880" alt="Done: a green tick, Done · Jev's card is open, 6 steps"></p>
 
-**Setup takes one click.** The first time, he lists the two permissions his hands need and ticks each one off as you allow it.
+**Setup takes one click.** The first time, he asks what to think with: your ChatGPT plan, an API key you paste, or a model on this Mac. Then he lists the two permissions his hands need and ticks each one off as you allow it.
 
 <p align="center"><img src="docs/images/setup.webp" width="880" alt="Setup: Accessibility and Screen Recording checklist with an Open Settings button"></p>
 
@@ -93,6 +93,14 @@ npx bob install          # hook it into Claude Code (~/.claude/settings.json)
 ```
 
 Put your key in `~/.bob/.env` as `ANTHROPIC_API_KEY=...` or `GEMINI_API_KEY=...`, or run Ollama (see [His brain](#his-brain-claude-gemini-or-a-local-model)). `npx bob install --project` writes to `./.claude/settings.json` instead. `npx bob uninstall` removes only Bob's entries. Both back the file up to `settings.json.bak-<timestamp>` first. `npx bob status` tells you whether his hooks are in `~/.claude/settings.json` and `./.claude/settings.json`, and whether his server answers where they send.
+
+**Let Claude Code talk through Bob** (optional), once, in a terminal:
+
+```bash
+claude mcp add --scope user --transport http bob http://127.0.0.1:4848/mcp
+```
+
+New sessions then have two tools: **say** shows a short line on the island (spoken only if "Read replies out loud" is on), and **ask** shows a question with 2 to 4 buttons and gives Claude your answer. Try "ask me on Bob which one I prefer". Both are labelled as Claude Code's. You answer by clicking; after 2 minutes without a click, Claude is told you didn't answer. They can't use Bob's hands, and an answer never counts as an Allow for something Bob is doing. `claude mcp remove --scope user bob` takes them out.
 
 ## How it works
 
@@ -156,7 +164,7 @@ Pick one in the menu bar under **Bob's brain**; it switches at once (`server/llm
 | **This Mac (private)** | Ollama or LM Studio running | `qwen3-vl:8b-instruct` for both |
 | **Another AI service** | `AI_URL`, `AI_API_KEY`, `AI_MODEL` | `AI_MODEL` for both |
 
-- Keys go in `~/.bob/.env`, read again whenever the file changes, so no restart is needed (the environment wins). **Bob's brain › Add an API key…** opens that file.
+- Keys go in `~/.bob/.env`, read again whenever the file changes, so no restart is needed (the environment wins). **Bob's brain › Add an API key…** opens that file. With no key he asks on the island, where you can paste a Claude or Gemini key; he saves it there, readable only by you.
 - **Another AI service** is any that speaks the OpenAI chat format. Put its address (up to `/v1`), key and model in `~/.bob/.env`. His hands send screenshots, so pick a model that can see images and use tools. Your messages and those screenshots go to that service, so its address has to be `https` (plain `http` works only for this Mac), and check that its terms allow an app like Bob.
 - A local model talks the OpenAI chat format at `http://localhost:11434/v1/` (Ollama) by default. For LM Studio or llama.cpp, set `"brain": { "local": { "url": "http://localhost:1234/v1/" } }` in `config.json` or `BOB_LOCAL_URL`. His hands send screenshots, so pick a model that can see images; `ollama pull qwen3-vl:8b-instruct` gets the default. With a local model nothing he hears or sees leaves your Mac.
 - Small models sometimes say "sent!" without doing anything. With Gemini or a local model, a reply that reports something done is checked against the record of what his hands did (`server/claims.ts`, one or two more short model calls); if nothing shows it, he says so in front of the reply. It's a model's check, so it can miss one, or doubt a true one.
@@ -172,7 +180,7 @@ Press **⇧⌘Space** and just talk (below), or menu → **Type to Bob**, type, 
 
 **By voice, hands-free.** Press **⇧⌘Space** (or the menu's *Bob is listening*) once and just talk: an orange dot on the island shows he's listening and pulses with your voice. Each time you finish a sentence (about a second of quiet, measured against your room's own background noise) it goes to him, he answers, and he listens again; silence doesn't end it. Press **⇧⌘Space** again, or click the orange dot, to stop. The chat's mic button still asks one question at a time.
 
-**Dictation: hold Fn.** Hold **Fn** (🌐) anywhere, talk, let go: what you said is typed where your caret is. It's transcribed on your Mac (Apple speech, or Whisper if you've installed it), then the fast model of the brain you picked removes the ums and false starts and formats it for the app in front: an email in Mail, a chat message in Slack or Messages, notes with headings and lists in Notes, Notion, Obsidian, Bear, Craft, Pages or Word, a clear prompt in Claude or a terminal. Your clipboard is put back afterwards. Fn with another key (Fn+arrow) is left alone, and a quick tap does nothing. Set *System Settings › Keyboard › Press 🌐 key to* **Do Nothing** so macOS doesn't open its own picker. `"dictation": "raw"` in `config.json` pastes exactly what was heard, without the model.
+**Dictation: hold Fn.** Hold **Fn** (🌐) anywhere, talk, let go: what you said is typed where your caret is. It's transcribed on your Mac (Apple speech, or Whisper if you've installed it), then the fast model of the brain you picked removes the ums and false starts and formats it for the place you're in: an email in Mail or Gmail, a chat message in Slack, Messages or WhatsApp, notes with headings and lists in Notes, Notion, Obsidian, Bear, Craft, Pages, Word or Google Docs, a clear prompt in Claude, ChatGPT or a terminal, a comment on GitHub, and one short line in a subject or search box. In a browser he goes by the website's name, or the end of the tab's title if the browser doesn't share it; neither leaves your Mac. Your clipboard is put back afterwards. Fn with another key (Fn+arrow) is left alone, and a quick tap does nothing. Set *System Settings › Keyboard › Press 🌐 key to* **Do Nothing** so macOS doesn't open its own picker. `"dictation": "raw"` in `config.json` pastes exactly what was heard, without the model.
 
 - ⇧⌘Space while he's listening: send now, don't wait for the pause. While he's talking: interrupt him and talk.
 - Start typing while he listens and it switches to text. Esc stops everything.

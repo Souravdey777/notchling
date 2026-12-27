@@ -8,7 +8,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { HOME } from './env.ts';
-import { LLMError, type Msg, type Reply, type Tool } from './llm.ts';
+import { LLMError, SetupError, type Msg, type Reply, type Tool } from './llm.ts';
 
 const ISSUER = 'https://auth.openai.com';
 const TOKEN_URL = `${ISSUER}/api/accounts/oauth/token`;
@@ -32,6 +32,9 @@ function save(s: Saved) {
   fs.writeFileSync(tmp, JSON.stringify(s, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, FILE);
 }
+
+/** Signed in, as far as this Mac knows. */
+export const signedIn = () => !!load()?.refresh_token;
 
 const random = () => crypto.randomBytes(32).toString('base64url');
 const AGAIN = 'I need you to sign in to ChatGPT again.';
@@ -141,7 +144,7 @@ let renewing: Promise<string> | undefined;
 export async function accessToken(force = false): Promise<string> {
   if (renewing) return renewing;
   const s = load();
-  if (!s?.access_token || !s.refresh_token || !s.client_id) throw new LLMError('I need you to sign in to ChatGPT first.');
+  if (!s?.access_token || !s.refresh_token || !s.client_id) throw new SetupError('I need you to sign in to ChatGPT first.');
   if (!force && (s.expires_at ?? 0) > Date.now() + 2 * 60_000) return s.access_token;
   renewing = (async () => {
     try {
@@ -151,7 +154,7 @@ export async function accessToken(force = false): Promise<string> {
     } catch (e) {
       if (!DEAD.test((e as { code?: string }).code ?? '')) throw e;   // a network blip: keep the sign-in
       save({ ...s, access_token: undefined, refresh_token: undefined, expires_at: undefined });
-      throw new LLMError(AGAIN);
+      throw new SetupError(AGAIN);
     }
   })().finally(() => { renewing = undefined; });
   return renewing;
@@ -161,7 +164,7 @@ export async function accessToken(force = false): Promise<string> {
 function problem(status: number, code = ''): LLMError {
   if (code === 'subscription_sharing_usage_limit_exceeded') return new LLMError("You've reached your ChatGPT plan's limit for now. See chatgpt.com/settings/usage.");
   if (code === 'subscription_sharing_user_not_eligible') return new LLMError("Your ChatGPT plan can't be used with other apps.");
-  if (status === 401) return new LLMError(AGAIN);
+  if (status === 401) return new SetupError(AGAIN);
   if (status === 403) return new LLMError("ChatGPT didn't allow that with your plan.");
   if (status === 429) return new LLMError("I'm rate-limited. Try me again in a minute.");
   return new LLMError(`Something broke on ChatGPT's side (${code || status}).`);

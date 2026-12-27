@@ -295,6 +295,41 @@ func target() -> [String: Any] {
   return ["app": "none", "pid": 0]
 }
 
+/// For dictation: target(), plus the website's host if the caret is in a page, and whether its field holds one line.
+/// Never the page's address or contents. The end of the window's title (a tab's site: "… - Gmail") is for server/dictate.ts
+/// to recognise a site by when a browser doesn't share its page; it stays on this Mac.
+var woken: Set<pid_t> = []   // apps asked to share their controls: asking again restarts their wait
+func caretPlace() -> [String: Any] {
+  var out = target()
+  let owner = NSRunningApplication(processIdentifier: targetPid)
+  guard targetPid != 0, !secretApp(owner) else { return out }
+  let app = AXUIElementCreateApplication(targetPid)
+  AXUIElementSetMessagingTimeout(app, 0.5)
+  if !woken.contains(targetPid), AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success { woken.insert(targetPid) }   // Electron apps
+  if let w = value(app, kAXFocusedWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID(), let t = value(w as! AXUIElement, kAXTitleAttribute) as? String { out["title"] = String(t.suffix(60)) }
+  var focused = value(app, kAXFocusedUIElementAttribute)
+  // Electron apps and some browsers don't name it: look through the front window, for at most 0.4 s.
+  if focused == nil, let w = value(app, kAXFocusedWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID() {
+    var queue = [w as! AXUIElement], next = 0
+    let until = Date().addingTimeInterval(0.4)
+    while next < queue.count, Date() < until {
+      let e = queue[next]; next += 1
+      if out["site"] == nil, text(e, kAXRoleAttribute) == "AXWebArea", let host = (value(e, kAXURLAttribute) as? URL)?.host { out["site"] = host.lowercased() }
+      if next > 1, value(e, kAXFocusedAttribute) as? Bool == true { focused = e; break }
+      queue += (value(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+    }
+  }
+  guard let f = focused, CFGetTypeID(f) == AXUIElementGetTypeID() else { return out }
+  var e = f as! AXUIElement
+  out["line"] = ["AXTextField", "AXComboBox"].contains(text(e, kAXRoleAttribute) ?? "")
+  for _ in 0..<60 {   // up to the outermost page: an editor often sits in a frame of its own
+    if text(e, kAXRoleAttribute) == "AXWebArea", let host = (value(e, kAXURLAttribute) as? URL)?.host { out["site"] = host.lowercased() }
+    guard let up = value(e, kAXParentAttribute), CFGetTypeID(up) == AXUIElementGetTypeID() else { break }
+    e = up as! AXUIElement
+  }
+  return out
+}
+
 /// Password managers and Keychain Access: their lists are never read.
 /// ponytail: a name match; add bundle IDs if a manager slips past it.
 func secretApp(_ app: NSRunningApplication?) -> Bool {
@@ -472,6 +507,8 @@ func handle(_ cmd: [String: Any], reply: @escaping ([String: Any]) -> Void) thro
     reply([:])
   case "target":
     reply(target())
+  case "place":
+    reply(caretPlace())
   case "inspect":
     reply(inspect(point(cmd)))
   case "elements":

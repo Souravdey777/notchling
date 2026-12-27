@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { BuddyEvent } from './events.ts';
 import { TOOLS, useTool } from './hands.ts';
-import { asParts, asTools, complete, LLMError, models, NAME, provider, type Msg } from './llm.ts';
+import { asParts, asTools, complete, LLMError, models, NAME, provider, ready, SetupError, type Msg } from './llm.ts';
 import { anthropic, HOME } from './env.ts';
 import { doubt, unsupported } from './claims.ts';
 
@@ -123,6 +123,7 @@ export async function chat(text: string, now: string, onText: (delta: string) =>
     ok = true;
   } catch (e) {
     onText(explain(e));
+    if (e instanceof SetupError || (provider() === 'claude' && !(e instanceof Anthropic.APIError) && !ready())) report({ pick: 'now' });
   } finally {
     // A turn that broke after his hands acted still counts: forgotten, he'd deny it and do it twice.
     if (ok || lines.length) remember(user, said || (ok ? '' : '(something broke before I could answer)'), lines);

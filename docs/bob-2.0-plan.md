@@ -12,7 +12,7 @@ Written Friday 25 December 2026, 20:00 IST. Updated Sunday 27 December. **Status
 
 **Launch:** Monday 28 December, about 17:00 IST (moved from Sunday).
 **Version:** tag it `v2.0.0`.
-**The one big unknown:** nobody has tried this sign-in with Bob yet. We test it first, on Saturday morning, with your ChatGPT account.
+**The one big unknown:** the sign-in. Three tries with the real service have failed so far. It needs a ChatGPT Plus or Pro account to test.
 
 ## What goes in
 
@@ -70,7 +70,7 @@ For item 3: Claude Code gets only "say" and "ask". Questions are labelled as com
 - [ ] Send one request and get an answer
 - [ ] **You:** sign in with a ChatGPT Plus or Pro account (or someone you trust tests it)
 - [ ] Try a chat, a dictation, and one hands task with a screenshot and an Allow
-- [ ] **You:** go or no-go
+- [ ] **You:** go or no-go. On a no-go, take ChatGPT out of the menu, the first-run choice and the README
 
 ### 2. Finish the ChatGPT brain
 - [ ] Connect it to `complete()`, so chat, dictation, hands and the safety checks all use it (built)
@@ -89,10 +89,11 @@ For item 3: Claude Code gets only "say" and "ask". Questions are labelled as com
 - [x] A test for each code fix
 
 ### 4. Other features, in this order
-- [ ] First-run choice: ChatGPT, API key or local model
-- [ ] Claude Code: "say" tool
-- [ ] Claude Code: "ask" tool, with the answer sent back
-- [ ] Claude Code: one command to set it up, and docs
+- [x] First-run choice: ChatGPT, API key or local model (its ChatGPT button depends on the sign-in above)
+- [x] Claude Code: "say" tool
+- [x] Claude Code: "ask" tool, with the answer sent back
+- [x] Claude Code: one command to set it up, and docs
+- [x] Dictation fits the place: email, message, notes, prompt, GitHub comment or a one-line field, in websites too (needs a try by voice)
 - [x] Open at login, off by default, with a clear message if macOS refuses (needs a try in the installed app)
 - [x] Other AI services: address, key and model in `.env`, and docs (not tried with a real service)
 - [x] Shortcuts: change talk and mute from the menu. No warning when a key is taken: macOS doesn't tell apps
@@ -183,7 +184,7 @@ Read on 25 December: all issues, comments and PRs in both repos, and all 141 com
 
 **Where the evidence is thin**
 
-- Windows has more requests than plans do. The headline is the best thing that can ship safely by Sunday, not the top request.
+- Windows has more requests than plans do. The headline is the best thing that can ship safely by Monday, not the top request.
 - Only one commenter asked for ChatGPT by name. The seven wanted ChatGPT, Claude, OpenCode Go or several. Claude plan users still need a key or a local model.
 - Most comments are about the video, from people who may never have installed Bob. Only a handful of reports come from real use.
 - I didn't read comments on LinkedIn, X, Instagram, Peerlist or Reddit. Discussions are off in both repos.

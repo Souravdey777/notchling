@@ -11,6 +11,7 @@ import { Presence } from './presence';
 import { fillBubble, scrollIfLong } from './bubble';
 import { chime } from './sound';
 import { Speaker, record } from './voice';
+import { BrainCard, QuestionCard } from './cards';
 
 const params = new URLSearchParams(location.search);
 if (params.has('lab')) document.body.classList.add('lab'); // before the stage sizes the canvas
@@ -171,8 +172,9 @@ function showAttn(ev: BuddyEvent) {
     return;
   }
   if (attn.confirm) {
-    const id = attn.confirm, question = attn;
+    const id = attn.confirm, question = attn, asked = performance.now();
     const answer = (approved: boolean) => {
+      if (approved && performance.now() - asked < 500) return;   // it just slid under a click meant for another card
       if (approved && !question.read) return text.scrollBy({ top: text.clientHeight - 40 });
       voiceAnswer = undefined;
       actions.replaceChildren();
@@ -200,6 +202,8 @@ function layout() {
   if (!attn?.confirm && keysOn) { holdKeys(false); onKey = undefined; voiceAnswer = undefined; }
   msgBox.hidden = !attn;
   workBox.hidden = !work || !!attn;
+  questionCard.visible = questionCard.open && !attn;   // his own Allow / Cancel always comes first
+  pickBox.hidden = !brainCard.open || !!attn || questionCard.open || !workBox.hidden;
   if (attn?.confirm) {
     // Until the end of a long question has been on screen, Allow says "Read on" and scrolls instead of allowing.
     const t = msgBox.querySelector('.text')!, allow = msgBox.querySelector('.actions .primary')?.firstChild;
@@ -208,7 +212,7 @@ function layout() {
     msgBox.classList.toggle('more', more);
     if (allow && allow.textContent !== (more ? 'Read on' : 'Allow')) allow.textContent = more ? 'Read on' : 'Allow';
   } else msgBox.classList.remove('more');
-  const tall = !!attn || !workBox.hidden || !chatBox.hidden;
+  const tall = !!attn || !workBox.hidden || !chatBox.hidden || questionCard.open || !pickBox.hidden;
   // The status line (done, opened Safari...) always shows in the island; his hands' also shows by the cursor.
   // Between messages the right ear keeps what lasts: a meeting about to start, the focus timer, the song playing.
   // Holding fn to dictate comes first: it's what you're doing right now. The mic dot beside it moves with your voice.
@@ -312,8 +316,11 @@ const presence = new Presence(msgBox.querySelector<HTMLElement>('.text')!, islan
 
 // Desktop: the window is click-through except over the island (electron/preload.cjs).
 const desktop = (window as unknown as {
-  bobDesktop?: { hover(over: boolean): void; focus(): void; keys(on: boolean): void; onKey(cb: (k: string) => void): void };
+  bobDesktop?: { hover(over: boolean): void; focus(): void; brain(id: string): void; keys(on: boolean): void; onKey(cb: (k: string) => void): void };
 }).bobDesktop;
+const pickBox = document.getElementById('pick')!;
+const brainCard = new BrainCard(pickBox, desktop, () => { say('Ready. Try me'); if (!forced) play('done'); });
+const questionCard = new QuestionCard(document.getElementById('question')!);
 let onKey: ((k: string) => void) | undefined;
 desktop?.onKey((k) => onKey?.(k));
 if (desktop) {
@@ -431,6 +438,7 @@ let dictation: Recording | undefined, dictatedAt = 0, dictatingSince = 0;
 function dictate(what: 'start' | 'stop' | 'cancel') {
   if (what === 'start') {
     if (dictation) return;
+    speaker.stop();   // the mic would hear him
     presence.show();
     const rec: Recording = record((l) => micDot.style.setProperty('--level', l.toFixed(2)), true);
     dictation = rec;
@@ -483,7 +491,7 @@ function setHandsFree(on: boolean) {
   handsFree = on;
   micDot.hidden = !on;
   document.body.classList.toggle('hands-free', on);   // the hint says how to stop
-  if (on) { cancelListening(); listenLoop(); }
+  if (on) { speaker.stop(); cancelListening(); listenLoop(); }   // quiet first: the mic would hear him
   else if (handsRec) { handsRec.cancelled = true; handsRec.stop(); }
   fetch('/say', { method: 'POST', body: JSON.stringify({ text: on ? 'Listening' : 'Stopped listening', ms: 1500 }) }).catch(() => {});
 }
@@ -568,10 +576,23 @@ function onReply(ev: BuddyEvent) {
   }
 }
 
+/** A line from Claude Code. Never out loud while a mic is or may come on: heard, it would be a request to him, or a "yes". */
+function claudeSays({ text, quiet }: NonNullable<BuddyEvent['claude']>) {
+  presence.show();
+  questionCard.say(text);
+  if (prefs.speak && !quiet && !handsFree && !conversing && !recording && !dictation && !voiceAnswer && !replying && !speaker.busy) { speaker.feed(text); speaker.flush(); }
+}
 function handle(ev: BuddyEvent) {
   const now = time.now;
   recent.unshift(`${new Date().toLocaleTimeString()}  ${ev.state ?? '-'}  ${ev.bubble ?? ''}`);
   recent.length = Math.min(recent.length, 10);
+  if (ev.pick !== undefined) { if (ev.pick) closeChat(); return brainCard.show(ev.pick); }
+  if (ev.claude) return claudeSays(ev.claude);
+  if (ev.question !== undefined) {
+    questionCard.show(ev.question);
+    if (ev.question && !presence.isWaiting) { if (!forced) play('needs_attention'); if (!prefs.muted) chime('needs_attention'); }
+    return;
+  }
   if (ev.session === 'bob') return onReply(ev);   // his own chat, not a Claude Code session
   if (ev.work !== undefined) showWork(ev.work);
   if (ev.work !== undefined && !ev.state && !ev.bubble) return;   // a progress line only

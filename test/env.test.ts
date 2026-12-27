@@ -50,3 +50,21 @@ it('makes a new Anthropic client only when the key changes', () => {
   write('ANTHROPIC_API_KEY=sk-two\n');
   expect(mod.anthropic().apiKey).toBe('sk-two');
 });
+
+it('saves a pasted key on its own line, privately, and leaves the rest alone', () => {
+  const key = `sk-ant-api03-${'a$&b'.replace(/\W/g, '_').repeat(8)}`;
+  fs.chmodSync(file, 0o644);
+  write('# mine\nANTHROPIC_API_KEY=\nBOB_TEST_KEY=g-1');
+  mod.saveKey('ANTHROPIC_API_KEY', key, file);
+  mod.saveKey('GEMINI_API_KEY', 'AIza-x', file);
+  expect(fs.readFileSync(file, 'utf8')).toBe(`# mine\nANTHROPIC_API_KEY=${key}\nBOB_TEST_KEY=g-1\nGEMINI_API_KEY=AIza-x\n`);
+  expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  expect(mod.env('ANTHROPIC_API_KEY')).toBe(key);   // works at once
+});
+
+it('knows whose key it is, and turns the wrong kinds away', () => {
+  expect(mod.keyName(`sk-ant-api03-${'x'.repeat(40)}`)).toBe('ANTHROPIC_API_KEY');
+  expect(mod.keyName(`AIza${'x'.repeat(35)}`)).toBe('GEMINI_API_KEY');
+  // A Claude plan's token, an OpenAI key, and a line smuggled in after the key.
+  for (const k of [`sk-ant-oat01-${'x'.repeat(40)}`, `sk-proj-${'x'.repeat(40)}`, `sk-ant-api03-${'x'.repeat(40)}\nBOB_HOME=/tmp`, '']) expect(mod.keyName(k), k).toBeUndefined();
+});

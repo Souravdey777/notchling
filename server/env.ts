@@ -26,6 +26,21 @@ export function loadEnv(file = ENV_FILE) {
   for (const k of fromFile) process.env[k] = vars[k];
 }
 
+/** Which line of ~/.bob/.env a pasted key belongs on. Only sk-ant-api: a Claude plan's own tokens (sk-ant-oat…) aren't for other apps. */
+export const keyName = (key: string) => (/^sk-ant-api[\w-]{20,300}$/.test(key) ? 'ANTHROPIC_API_KEY' : /^(AIza[\w-]{30,60}|AQ\.[\w.-]{20,300})$/.test(key) ? 'GEMINI_API_KEY' : undefined);
+
+/** Puts a key in ~/.bob/.env, leaving every other line alone. */
+export function saveKey(name: string, key: string, file = ENV_FILE) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  let text = '';
+  if (fs.existsSync(file)) { fs.chmodSync(file, 0o600); text = fs.readFileSync(file, 'utf8'); }
+  const old = new RegExp(`^[ \\t]*(export[ \\t]+)?${name}[ \\t]*=.*$`, 'gm');
+  text = old.test(text) ? text.replace(old, () => `${name}=${key}`) : `${text}${text && !text.endsWith('\n') ? '\n' : ''}${name}=${key}\n`;
+  fs.writeFileSync(file, text, { mode: 0o600 });
+  seen = undefined;
+  loadEnv(file);
+}
+
 /** The value of a variable, or undefined when it's missing or blank (`ANTHROPIC_API_KEY=` in a fresh file). */
 export const env = (name: string) => process.env[name]?.trim() || undefined;
 
