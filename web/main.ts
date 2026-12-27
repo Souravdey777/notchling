@@ -408,7 +408,7 @@ async function talkByVoice() {
   chatInput.placeholder = 'Listening… (or type)';
   if (!forced) play('listening');
   const began = performance.now();
-  const rec: Recording = record((level) => chatBox.style.setProperty('--level', level.toFixed(2)));
+  const rec: Recording = record((level) => chatBox.style.setProperty('--level', level.toFixed(2)), false, asking);
   recording = rec;
   try {
     const wav = await rec.done;
@@ -469,6 +469,7 @@ function endDictation() {
 // Whisper's usual guesses at silence or room noise: not worth a turn.
 const NOISE = /^\W*$|^\W*(\[.*\]|\(.*\)|thank you\.?|thanks for watching!?|you|bye\.?)\W*$/i;
 const STOP = /^\W*(bob\W+)?(stop|cancel|never ?mind|wait|quiet|enough)\b/i;
+const asking = () => !!voiceAnswer;
 let queued = '';   // said while he was still busy with the last thing: next
 /** What you said out loud. began: when that recording did. over: he was talking during it, so it may be his own voice: never an Allow. */
 function hear(text: string, began: number, over = false) {
@@ -477,6 +478,7 @@ function hear(text: string, began: number, over = false) {
   if (voiceAnswer) {   // a yes counts only from a recording that began after the question came up
     if (short && NO.test(text)) { speaker.stop(); return voiceAnswer(false); }
     if (short && !over && YES.test(text) && began > askedAt) { speaker.stop(); return voiceAnswer(true); }
+    console.warn(`[bob] heard ${text.split(/\s+/).length} words, not a yes or no to this question`);   // never the words
     return say('Say yes or no');
   }
   speaker.stop();
@@ -499,7 +501,7 @@ async function listenLoop() {
       micDot.style.setProperty('--level', l.toFixed(2));
       rec.talking = spoke;
       over ||= speaker.speaking;
-    });
+    }, false, asking);
     handsRec = rec;
     const began = performance.now();
     let wav: Blob | null;
