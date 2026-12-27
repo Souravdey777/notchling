@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cleanTranscript } from '../server/voice';
-import { encodeWav, endpointer } from '../web/voice';
+import { encodeWav, endpointer, ownVoice } from '../web/voice';
 
 /** Runs frames of the given RMS through a fresh endpointer; returns how many ms in it ended, or -1. */
 function endsAt(frames: number[]) {
@@ -29,6 +29,14 @@ describe('endpointer', () => {
     const cough = endsAt([...ms(500, 0.002), ...ms(128, 0.2), ...ms(7000, 0.002)]);
     expect(cough).toBeGreaterThanOrEqual(6000);   // too short to count: waits for real speech
   });
+});
+
+it('knows his own voice from yours when you talk over him', () => {
+  const said = 'I am opening Messages now. Say yes when you are ready.';
+  expect(ownVoice('opening messages now', said)).toBe(true);
+  expect(ownVoice('Yes.', said)).toBe(true);   // could be him: never an Allow
+  expect(ownVoice('no wait stop', said)).toBe(false);
+  expect(ownVoice('yes', 'I am opening Messages now.')).toBe(false);
 });
 
 describe('voice', () => {

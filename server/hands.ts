@@ -166,6 +166,7 @@ export function ask(question: string, report: Report, signal: AbortSignal): Prom
       asks.delete(id);
       clearTimeout(timer);
       signal.removeEventListener('abort', no);
+      console.log(`[bob] asked ${JSON.stringify(question.slice(0, 200))}: ${ok ? 'Allow' : 'Cancel, or no answer'}`);
       resolve(ok);
     };
     const no = () => done(false);

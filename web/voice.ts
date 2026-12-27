@@ -49,10 +49,10 @@ export function encodeWav(samples: Float32Array, rate = RATE): ArrayBuffer {
 
 /**
  * A recording in progress: ends by itself when you pause, or when you call stop(). Resolves null if you
- * said nothing. `onLevel` gets 0..1 per frame, for showing that he hears you. `held`: pauses don't end it,
+ * said nothing. `onLevel` gets 0..1 per frame, for showing that he hears you, and whether you've started talking. `held`: pauses don't end it,
  * only stop() (or the 60 s cap) does: hold-Fn dictation, where you stop by letting go.
  */
-export function record(onLevel?: (level: number) => void, held = false) {
+export function record(onLevel?: (level: number, spoke: boolean) => void, held = false) {
   let stopped = false, stop = () => { stopped = true; };   // let go before the mic opened: it closes again at once
   const done = (async (): Promise<Blob | null> => {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
@@ -72,9 +72,9 @@ export function record(onLevel?: (level: number) => void, held = false) {
         const data = new Float32Array(e.inputBuffer.getChannelData(0));
         chunks.push(data);
         const rms = Math.sqrt(data.reduce((a, s) => a + s * s, 0) / data.length);
-        onLevel?.(Math.min(1, rms * 10));
         const r = end(rms);
         spoke = r.spoke;
+        onLevel?.(Math.min(1, rms * 10), spoke);
         if (r.done && (!held || chunks.length * FRAME >= (MAX_MS / 1000) * RATE)) resolve();
       };
     });
@@ -89,6 +89,13 @@ export function record(onLevel?: (level: number) => void, held = false) {
   return { done, stop: () => stop() };
 }
 
+/** Whether what the mic heard while he was talking is his own voice: nearly all of it is in what he was saying. */
+export function ownVoice(heard: string, said: string): boolean {
+  const words = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const his = new Set(words(said)), w = words(heard);
+  return w.length > 0 && w.filter((x) => his.has(x)).length / w.length >= 0.7;
+}
+
 /**
  * Speaks text as it streams in, a sentence at a time, so he starts talking before the reply is complete.
  * With `clone` (server/tts.py running your cloned voice), each sentence goes to /speak the moment it's
@@ -101,6 +108,7 @@ export class Speaker {
   private queued = 0;              // sentences not yet finished
   private waiting: (() => void)[] = [];
   private audio?: HTMLAudioElement;
+  said = '';                       // the last of what he said out loud, to know his own voice by (ownVoice)
   private epoch = 0;               // bumped by stop(): sentences queued before it stay silent
   private started = false;         // this reply has said something already
 
@@ -155,6 +163,7 @@ export class Speaker {
   private say(raw: string) {
     const text = raw.trim();
     if (!text) return;
+    this.said = `${this.said} ${text}`.slice(-1000);
     this.started = true;
     const epoch = this.epoch;
     const wav = this.clone
