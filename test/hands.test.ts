@@ -207,6 +207,13 @@ describe('risk gate', () => {
     Object.defineProperty(mac, 'focus', { configurable: true, get: () => (looks++ ? {} : { ...code, role: 'AXTextArea' }) });
     expect((await perform([call('key', { text: 'Tab' })], c))[0].failed).toBe(true);
     expect(c.typed.get(code.appId)).toBe('rm x[tab]');
+    // A paste of two lines you allowed, stopped the same way: the line it would have run isn't forgotten.
+    mac.clip = 'one\ntwo';
+    looks = 0;
+    const p: Ctx = { ...c, typed: new Map([[code.appId, 'rm x']]), report: (e) => { if (e.confirm) { queueMicrotask(() => answer(e.confirm!, true)); } } };
+    expect((await perform([call('key', { text: 'cmd+v' })], p))[0].failed).toBe(true);
+    expect(p.typed.get(code.appId)).toBe('rm x[maybe pasted]two');
+    mac.clip = '';
     Object.defineProperty(mac, 'focus', { configurable: true, writable: true, value: {} });
   });
 

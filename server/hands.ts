@@ -694,8 +694,8 @@ export async function perform(calls: { id: string; name: string; input: unknown 
       // The check already noted this as typed. It may not have gone out, or only partly: what was on the line still counts, and so does this:
       // the words, or what the check wrote down for a paste, a key or a click. Only a Return leaves nothing, so the old line stays.
       for (const at of new Set([...lines.keys(), ...ctx.typed.keys()])) if (lines.get(at) !== ctx.typed.get(at)) {
-        const old = lines.get(at) ?? '';
-        ctx.typed.set(at, /^type/.test(c.name) ? old + String(input.text ?? '').replace(/\n+$/, '') : ctx.typed.get(at) || old);
+        const old = lines.get(at) ?? '', now = ctx.typed.get(at) ?? '';
+        ctx.typed.set(at, /^type/.test(c.name) ? old + String(input.text ?? '').replace(/\n+$/, '') : now.startsWith(old) ? now : `${old}${now && `[maybe pasted]${now}`}`);
       }
       did.line = `${label}: failed (${e instanceof Error ? e.message : e})`;
     }
