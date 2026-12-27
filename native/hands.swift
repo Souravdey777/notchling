@@ -281,6 +281,9 @@ let ACTIONABLE: Set<String> = [
   "AXTextArea", "AXLink", "AXMenuItem", "AXSlider", "AXIncrementor", "AXDisclosureTriangle", "AXTab", "AXSwitch",
 ]
 
+/// A result as the reply to command `id`. That id always wins: the server matches replies by it, and drops one it can't match.
+func answered(_ result: [String: Any], _ id: Any) -> [String: Any] { result.merging(["id": id, "ok": true]) { _, own in own } }
+
 /// The frontmost ordinary window's app (the island floats above them, so it's never picked), brought forward.
 func target() -> [String: Any] {
   let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -290,7 +293,7 @@ func target() -> [String: Any] {
     targetPid = pid
     let app = NSRunningApplication(processIdentifier: pid)
     app?.activate()
-    return ["app": app?.localizedName ?? (w[kCGWindowOwnerName as String] as? String ?? "?"), "id": app?.bundleIdentifier ?? "", "pid": pid]
+    return ["app": app?.localizedName ?? (w[kCGWindowOwnerName as String] as? String ?? "?"), "appId": app?.bundleIdentifier ?? "", "pid": pid]
   }
   return ["app": "none", "pid": 0]
 }
@@ -299,7 +302,9 @@ func target() -> [String: Any] {
 /// Never the page's address or contents. The end of the window's title (a tab's site: "… - Gmail") is for server/dictate.ts
 /// to recognise a site by when a browser doesn't share its page; it stays on this Mac.
 var woken: Set<pid_t> = []   // apps asked to share their controls: asking again restarts their wait
+var caret: AXUIElement?   // the field caretPlace() found, for apps that don't name the focused one
 func caretPlace() -> [String: Any] {
+  caret = nil
   var out = target()
   let owner = NSRunningApplication(processIdentifier: targetPid)
   guard targetPid != 0, !secretApp(owner) else { return out }
@@ -321,6 +326,7 @@ func caretPlace() -> [String: Any] {
   }
   guard let f = focused, CFGetTypeID(f) == AXUIElementGetTypeID() else { return out }
   var e = f as! AXUIElement
+  caret = e
   out["line"] = ["AXTextField", "AXComboBox"].contains(text(e, kAXRoleAttribute) ?? "")
   for _ in 0..<60 {   // up to the outermost page: an editor often sits in a frame of its own
     if text(e, kAXRoleAttribute) == "AXWebArea", let host = (value(e, kAXURLAttribute) as? URL)?.host { out["site"] = host.lowercased() }
@@ -328,6 +334,26 @@ func caretPlace() -> [String: Any] {
     e = up as! AXUIElement
   }
   return out
+}
+
+/// The character before the caret: "" at the start of the text, nil when the app doesn't say or it's a password.
+func beforeCaret() -> String? {
+  guard let front = NSWorkspace.shared.frontmostApplication, !secretApp(front) else { return nil }
+  let app = AXUIElementCreateApplication(front.processIdentifier)
+  AXUIElementSetMessagingTimeout(app, 0.5)
+  var e = caret, pid: pid_t = 0
+  if let f = value(app, kAXFocusedUIElementAttribute), CFGetTypeID(f) == AXUIElementGetTypeID() { e = (f as! AXUIElement) }
+  guard let e, AXUIElementGetPid(e, &pid) == .success, pid == front.processIdentifier, text(e, kAXSubroleAttribute) != kAXSecureTextFieldSubrole,
+        let sel = value(e, kAXSelectedTextRangeAttribute), CFGetTypeID(sel) == AXValueGetTypeID() else { return nil }
+  var at = CFRange()
+  guard AXValueGetValue(sel as! AXValue, .cfRange, &at), at.location >= 0 else { return nil }
+  if at.location == 0 { return "" }
+  let n = min(2, at.location)   // two, so half an emoji is never read
+  var last = CFRange(location: at.location - n, length: n), out: CFTypeRef?
+  if let range = AXValueCreate(.cfRange, &last), AXUIElementCopyParameterizedAttributeValue(e, kAXStringForRangeParameterizedAttribute as CFString, range, &out) == .success,
+     let s = out as? String, let c = s.last { return String(c) }
+  guard let all = value(e, kAXValueAttribute) as? NSString, at.location <= all.length else { return nil }
+  return all.substring(with: NSRange(location: at.location - n, length: n)).last.map { String($0) }
 }
 
 /// Password managers and Keychain Access: their lists are never read.
@@ -509,6 +535,8 @@ func handle(_ cmd: [String: Any], reply: @escaping ([String: Any]) -> Void) thro
     reply(target())
   case "place":
     reply(caretPlace())
+  case "before":
+    reply(beforeCaret().map { ["char": $0] } ?? [:])
   case "inspect":
     reply(inspect(point(cmd)))
   case "elements":
@@ -615,13 +643,14 @@ func handle(_ cmd: [String: Any], reply: @escaping ([String: Any]) -> Void) thro
 
 // MARK: main
 
-if CommandLine.arguments.contains("--selftest") {   // run by the test suite: key parsing only
+if CommandLine.arguments.contains("--selftest") {   // run by the test suite: key parsing and replies
   // precondition, not assert: -O strips asserts
   let (f, k) = try parse("ctrl+shift+Tab")
   precondition(f.contains(.maskControl) && f.contains(.maskShift) && k == 48)
   let cmdC = try parse("super+c"), pageDown = try parse("Page_Down")
   precondition(cmdC.0.contains(.maskCommand) && cmdC.1 == 8 && pageDown.1 == 121)
   precondition((try? parse("hyper+q")) == nil)
+  precondition(answered(["id": "com.apple.Notes"], 7)["id"] as? Int == 7)   // a result can't take the reply's id
   print("ok")
   exit(0)
 }
@@ -657,7 +686,7 @@ Thread.detachNewThread {
           let cmd = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
     let id = cmd["id"] ?? NSNull()
     DispatchQueue.main.async {
-      do { try handle(cmd) { send($0.merging(["id": id, "ok": true]) { a, _ in a }) } }
+      do { try handle(cmd) { send(answered($0, id)) } }
       catch { send(["id": id, "error": (error as? Fail)?.message ?? "\(error)"]) }
     }
   }

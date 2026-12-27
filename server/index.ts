@@ -15,7 +15,7 @@ import { watchAgents } from './agents.ts';
 import { chat, describeNow, isBusy, rememberCommand, type Activity } from './brain.ts';
 import { macCommand, runMac } from './mac.ts';
 import { act, answer, ask, HandsError, holdCursor, instant, openSetup, paste, runTask, sayAtCursor, stop, taskApp, watchFn } from './hands.ts';
-import { tidy, type Place } from './dictate.ts';
+import { spaced, tidy, type Place } from './dictate.ts';
 import { cloneReady, speakClone, startCloneVoice, transcribe, VoiceError } from './voice.ts';
 import { kokoroReady, speakKokoro, startKokoro } from './kokoro.ts';
 
@@ -119,6 +119,7 @@ function handleEvent(req: http.IncomingMessage, res: http.ServerResponse) {
 
 // Hold Fn: the page records while the key is down; on release it sends the audio to /dictate.
 // The app in front when you pressed it is where the text goes. A quick tap (under 0.3 s) is nothing.
+let typed = { app: '', text: '', at: 0 };   // the last dictation, for apps that don't say what's before the caret
 let dictateTo: Promise<Place> = Promise.resolve({ app: '' }), fnAt = 0, typing = Promise.resolve();   // typing: one dictation at a time, in the order you said them
 watchFn(async (what) => {
   if (what === 'down') {
@@ -130,7 +131,7 @@ watchFn(async (what) => {
 
 /** POST /dictate (body: 16 kHz mono WAV): transcribe, tidy for the front app, paste. -> {"text": "..."}. */
 function handleDictate(req: http.IncomingMessage, res: http.ServerResponse) {
-  const pressed = dictateTo;   // the next press changes it
+  const pressed = dictateTo, pressedAt = fnAt;   // the next press changes them
   const chunks: Buffer[] = [];
   let size = 0;
   req.on('data', (c: Buffer) => { size += c.length; if (size <= MAX_AUDIO) chunks.push(c); });
@@ -145,7 +146,12 @@ function handleDictate(req: http.IncomingMessage, res: http.ServerResponse) {
       let to = await pressed;
       if (to.line === undefined) to = await act<Place>('place').catch(() => to);
       const text = await tidy(heard, to);
-      if (text) await paste(text);
+      if (text) {
+        // The app says what the caret follows; if not, it's the last dictation when this one began before that was typed.
+        const { char } = await act<{ char?: string }>('before').catch(() => ({ char: undefined }));
+        await paste(spaced(text, char ?? (pressedAt < typed.at && to.app === typed.app ? typed.text.slice(-1) : '')));
+        typed = { app: to.app, text, at: Date.now() };
+      }
       sayAtCursor(text ? '' : "I didn't catch that", text ? 1 : 2000);
       holdCursor('dictate', false, text ? 300 : 2000);
       reply(200, { text });

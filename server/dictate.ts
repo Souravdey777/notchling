@@ -50,6 +50,13 @@ Reply with the cleaned text only, nothing before or after it.`;
 // What Whisper writes for silence or room noise: nothing to type. (Same guesses web/main.ts ignores.)
 export const NOISE = /^\W*$|^\W*(\[.*\]|\(.*\)|thank you\.?|thanks for watching!?|you|bye\.?)\W*$/i;
 
+/** A space first when it lands right after a word or the end of a sentence ("Friday." + "Please"). before: the character
+ *  there, if the app said. Not in scripts written without spaces. */
+export function spaced(text: string, before = ''): string {
+  return /[\p{L}\p{N}.,!?;:…)\]}”’%]$/u.test(before) && /^[\p{L}\p{N}(\[“‘"'$€£₹]/u.test(text) && !NO_SPACES.test(before + text[0]) ? ` ${text}` : text;
+}
+const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
 /** Never throws: on any failure you get exactly what was heard. */
 export async function tidy(heard: string, to: Place): Promise<string> {
   heard = heard.trim();

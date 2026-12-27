@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { styleFor, tidy } from '../server/dictate';
+import { spaced, styleFor, tidy } from '../server/dictate';
 
 describe('dictation style', () => {
   it('writes for the app in front', () => {
@@ -51,4 +51,13 @@ describe('dictation style', () => {
   it('types nothing for silence, without asking the model', async () => {
     for (const heard of ['', '  ', '[BLANK_AUDIO]', ' you', '(music)']) expect(await tidy(heard, { app: 'Claude' })).toBe('');
   });
+});
+
+it('puts a space between two dictations, and only where one belongs', () => {
+  expect(spaced('Please bring it.', '.')).toBe(' Please bring it.');
+  expect(spaced('and more', 'd')).toBe(' and more');
+  for (const before of ['', ' ', '\n', '(', '/', '@', undefined]) expect(spaced('Hello', before)).toBe('Hello');
+  expect(spaced(', then', 'd')).toBe(', then');
+  expect(spaced('明日', '。')).toBe('明日');
+  expect(spaced('世界', '好')).toBe('世界');
 });
