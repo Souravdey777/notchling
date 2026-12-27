@@ -382,6 +382,7 @@ export interface Ctx {
   scale: number; report: Report; signal: AbortSignal; task: string; app: string; appId?: string; history: History;
   elements: Element[]; windows: Win[]; granted: { said: string }; typed: Map<string, string>; step: number;
   acted?: string[];   // actions that ran so far
+  judged?: { app?: string; appId?: string };   // the app the last checked action goes to
   moved?: boolean;    // something was clicked, pressed or opened earlier in this step
   opening?: { url: string } | { path: string };   // where the `open` being checked will go
   hit?: string;       // what the click being checked lands on, for the record
@@ -596,12 +597,12 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
 }
 
 /** Waits for the screen to change and then hold still, at most `ms`: the fixed pause is only the limit. The full time when
- *  nothing changes or the app shares too little to tell. */
-export async function settle(ms: number): Promise<void> {
+ *  nothing changes or the app shares too little to tell. leaving: the app that was in front, when another should take its place. */
+export async function settle(ms: number, leaving?: string): Promise<void> {
   const end = Date.now() + ms;
   for (let last = '', since = 0; ;) {
-    const l = await act<{ key: string; changed: boolean; count: number }>('look').catch(() => undefined);
-    if (!l?.changed || l.count < 5) last = '';
+    const l = await act<{ key: string; changed: boolean; count: number; appId?: string }>('look').catch(() => undefined);
+    if (!l?.changed || l.count < 5 || (leaving && (!l.appId || l.appId === leaving))) last = '';
     else if (l.key !== last) { last = l.key; since = Date.now(); }
     else if (Date.now() - since >= 300) return;
     const left = end - Date.now();
@@ -611,9 +612,9 @@ export async function settle(ms: number): Promise<void> {
 }
 
 const TEXT = /^AX(TextField|TextArea|ComboBox)$/;
-const focus = () => act<{ role?: string; empty?: boolean }>('inspect').catch(() => undefined);
+const focus = () => act<Target & { empty?: boolean }>('inspect').catch(() => undefined);
 /** Up to `ms` for what has focus to look right; what it was at the end either way. */
-async function focusUntil(ok: (f?: { role?: string; empty?: boolean }) => boolean, ms: number) {
+async function focusUntil(ok: (f?: Target & { empty?: boolean }) => boolean, ms: number) {
   const end = Date.now() + ms;
   for (;;) {
     const f = await focus();
@@ -658,7 +659,7 @@ export async function perform(calls: { id: string; name: string; input: unknown 
           break;
         case 'open':
           await open(ctx.opening!);   // set by gate()
-          await settle(800);   // give the app a moment to come forward
+          await settle(800, ctx.appId);   // give the app a moment to come forward
           did.line = `opened ${input.target}`;
           break;
         case 'press_element':
@@ -669,12 +670,13 @@ export async function perform(calls: { id: string; name: string; input: unknown 
         case 'type_into':
           await show(input.element);
           await act('focus', { element: input.element });
-          did.line = `typed ${JSON.stringify(input.text)} into #${input.element}${await typeText(input.text)}`;
+          did.line = `typed ${JSON.stringify(input.text)} into #${input.element}${await typeText(input.text, ctx)}`;
           break;
         default: {
           const step = plan(c.name, input, scale);
-          if (c.name === 'type') did.line = `${label}: ok${await typeText(input.text)}`;
+          if (c.name === 'type') did.line = `${label}: ok${await typeText(input.text, ctx)}`;
           else if ('helper' in step) {
+            if (/^(key|hold_key)$/.test(c.name)) await stillThere(ctx);
             await act(step.helper, step.args);
             did.pixels = 'at' in step.args && step.args.at !== undefined;
           } else if (step.local === 'screenshot') did.wantShot = true;
@@ -700,9 +702,19 @@ export async function perform(calls: { id: string; name: string; input: unknown 
   return out;
 }
 
+/** Right before keys go out: you haven't stopped him, and the app they go to is still the one that was checked. */
+async function stillThere(ctx: Ctx) {
+  const was = ctx.judged;
+  const same = (f?: Target) => !was || !f?.app || (was.appId && f.appId ? f.appId === was.appId : f.app === was.app);
+  const f = await focusUntil(same, 600);   // an app takes a moment to come forward
+  if (ctx.signal.aborted) throw new Error('stopped');
+  if (!same(f)) throw new HandsError(`${f?.app} is in front now, not ${was?.app}; look again first`);
+  if (f?.subrole === 'AXSecureTextField') throw new HandsError('that is a password field; the user has to type it');
+  return f;
+}
 /** Types, then says whether the words landed when the field can tell: not knowing, he types them again. */
-async function typeText(text: string): Promise<string> {
-  const before = await focus();
+async function typeText(text: string, ctx: Ctx): Promise<string> {
+  const before = await stillThere(ctx);
   await act('type', { text });
   if (!before?.empty || !text.trim() || text.endsWith('\n')) return '';   // only a field that was empty can tell; Return may have sent it
   const after = await focusUntil((f) => f?.empty === false, 400);
@@ -762,6 +774,7 @@ export async function gate(name: string, input: Record<string, any>, ctx: Ctx): 
     if (front?.app && (ctx.appId ? front.appId !== ctx.appId : front.app !== ctx.app)) return `${front.app} is in front now, so that element is out of date; look again first`;
   }
 
+  ctx.judged = { app: target.app, appId: target.appId };
   const at = target.appId || target.app || '';
   const typed = ctx.typed.get(at) ?? '';
   let verdict = name === 'open' && 'path' in ctx.opening! ? checkPath(ctx.opening.path) : check(name, input, target, typed);
@@ -792,6 +805,7 @@ ${ctx.history.forRisk() || '(none)'}`;
     const ok = await ask(verdict.ask, ctx.report, ctx.signal);
     ctx.report({ session: 'hands', state: 'working', bubble: ok ? 'thanks, going ahead' : 'ok, not doing that' });
     if (!ok) return 'the user said no; do not try it another way';
+    await act('target').catch(() => {});   // clicking Allow put Bob in front: your app again, before any keys
     if (clip !== undefined && await clipboard() !== clip) return 'the clipboard changed while the user was deciding; look again';
   }
   ctx.typed.set(at, paste === 'clip' && clip ? typedAfter(typed, 'type', { text: clip.repeat(input.repeat ?? 1) }, target) : typedAfter(typed, name, input, target));

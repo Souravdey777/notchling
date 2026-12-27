@@ -448,7 +448,8 @@ func fingerprint(_ r: [String: Any]) -> String {
 func look() -> [String: Any] {
   let keep = (elements, targetPid)
   defer { (elements, targetPid) = keep }
-  if let front = NSWorkspace.shared.frontmostApplication?.processIdentifier { targetPid = front }
+  let front = NSWorkspace.shared.frontmostApplication, appId = front?.bundleIdentifier ?? ""
+  if let front { targetPid = front.processIdentifier }
   // An app that is still opening answers nothing, and each question would wait a second or more: ask one short one first.
   let all = AXUIElementCreateSystemWide(), app = AXUIElementCreateApplication(targetPid)
   AXUIElementSetMessagingTimeout(all, 0.1)   // for every element
@@ -459,7 +460,7 @@ func look() -> [String: Any] {
   // A big window read in full would take longer than the pause it saves.
   guard let r = readElements(limit: 150, until: Date().addingTimeInterval(0.3)) else { return ["key": "", "changed": false, "count": 0] }
   let key = fingerprint(r)
-  return ["key": key, "changed": key != listed, "count": elements.count]
+  return ["key": key, "changed": key != listed, "count": elements.count, "appId": appId]
 }
 
 /// What a click at `at` would hit, or (without `at`) what has keyboard focus: for the risk check.

@@ -158,8 +158,40 @@ describe('risk gate', () => {
     const took = async (look: object) => { mac.look = look as typeof mac.look; const t = Date.now(); await settle(900); return Date.now() - t; };
     expect(await took({ key: 'a', changed: true, count: 40 })).toBeLessThan(700);
     expect(await took({ key: 'a', changed: false, count: 40 })).toBeGreaterThan(850);   // still loading, for all he knows
+    mac.look = { key: 'a', changed: true, count: 40, appId: 'old' };
+    const t = Date.now(); await settle(900, 'old'); expect(Date.now() - t).toBeGreaterThan(850);   // the app he opened isn't in front yet
     expect(await took({ key: 'a', changed: true, count: 2 })).toBeGreaterThan(850);     // a splash screen, or an app that shares nothing
     mac.look = {};
+  });
+
+  it('sends no keys once you stop him, or when another app has come in front since the check', async () => {
+    const typed = () => mac.ops.filter((o) => o.op === 'type' || o.op === 'key').length;
+    const notes = { app: 'Notes', appId: 'com.apple.Notes', role: 'AXTextArea' }, was = typed();
+    for (const [name, text] of [['type', 'Hello'], ['key', 'a']]) {
+      // The check reads what has focus first; the next look, right before the keys, finds Terminal.
+      let looks = 0;
+      Object.defineProperty(mac, 'focus', { configurable: true, get: () => (looks++ ? { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' } : notes) });
+      expect((await perform([call(name, { text })], { ...ctx([]), granted: { said: '' } }))[0]).toMatchObject({ failed: true, line: expect.stringContaining('Terminal is in front now') });
+      const stopping = new AbortController();
+      looks = 0;
+      Object.defineProperty(mac, 'focus', { configurable: true, get: () => { if (looks++) stopping.abort(); return notes; } });
+      expect((await perform([call(name, { text })], { ...ctx([]), granted: { said: '' }, signal: stopping.signal }))[0].failed).toBe(true);
+    }
+    expect(typed()).toBe(was);
+    Object.defineProperty(mac, 'focus', { configurable: true, writable: true, value: {} });
+  });
+
+  it('gives your app the front back after you click Allow, before any keys', async () => {
+    const messages = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };
+    mac.focus = messages;
+    const allow = (e: BuddyEvent) => { if (e.confirm) { mac.focus = { app: 'Bob the Notchling', appId: 'com.notchling.bob' }; queueMicrotask(() => answer(e.confirm!, true)); setTimeout(() => { mac.focus = messages; }, 150); } };
+    const from = mac.ops.length;
+    const did = await perform([call('type', { text: 'rm -rf x\n' })], { ...ctx([]), granted: { said: '' }, report: allow });
+    expect(did[0].failed).toBe(false);
+    const ops = mac.ops.slice(from).map((o) => o.op);
+    expect(ops.indexOf('target')).toBeGreaterThan(-1);
+    expect(ops.indexOf('type')).toBeGreaterThan(ops.indexOf('target'));
+    mac.focus = {};
   });
 
   it('types once the field a click opened is ready, and says whether the words landed', async () => {
