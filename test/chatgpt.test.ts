@@ -104,6 +104,7 @@ it('after a refused exchange, the next try reuses the id it was given', async ()
   await again.done;
   expect(again.asked.searchParams.get('client_id')).toBe('oaiapp_1');
   expect(again.asked.searchParams.has('agent_name_hint')).toBe(false);
+  expect(again.asked.searchParams.get('prompt')).toBe('consent');
 });
 
 it('does not swap in another account', async () => {

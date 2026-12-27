@@ -66,7 +66,8 @@ For item 3: Claude Code gets only "say" and "ask". Questions are labelled as com
 - [x] **You:** approve the scope
 - [x] Write the bare sign-in: open the browser, catch the reply, check it, save the tokens privately
 - [ ] **Blocked:** make it work with real ChatGPT. Tries 1 and 2: OpenAI refused the last step (`invalid_grant`). Try 3: "access denied". Cause unknown
-- [ ] **You:** say whether you have ChatGPT Plus. OpenAI names only Plus and Pro as eligible
+- [x] **You:** say whether you have ChatGPT Plus (yes)
+- [x] Ask for your approval again after an "access denied", as OpenAI's docs say (not tried with the real service yet)
 - [ ] Send one request and get an answer
 - [ ] **You:** sign in with a ChatGPT Plus or Pro account (or someone you trust tests it)
 - [ ] Try a chat, a dictation, and one hands task with a screenshot and an Allow
@@ -93,7 +94,8 @@ For item 3: Claude Code gets only "say" and "ask". Questions are labelled as com
 - [x] Claude Code: "say" tool
 - [x] Claude Code: "ask" tool, with the answer sent back
 - [x] Claude Code: one command to set it up, and docs
-- [x] Dictation fits the place: email, message, notes, prompt, GitHub comment or a one-line field, in websites too (needs a try by voice)
+- [x] Dictation fits the place: email, message, notes, prompt, GitHub comment or a one-line field, in websites too
+- [ ] **You:** try that dictation by voice in Mail or Gmail, a chat, Notes and ChatGPT
 - [x] Open at login, off by default, with a clear message if macOS refuses (needs a try in the installed app)
 - [x] Other AI services: address, key and model in `.env`, and docs (not tried with a real service)
 - [x] Shortcuts: change talk and mute from the menu. No warning when a key is taken: macOS doesn't tell apps

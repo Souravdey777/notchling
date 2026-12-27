@@ -87,6 +87,8 @@ export async function signIn(open: (url: string) => void = openBrowser, timeout 
   url.search = new URLSearchParams({
     client_id: saved.client_id ?? NEW_CLIENT,
     ...(saved.client_id ? {} : { agent_name_hint: 'Bob the Notchling' }),
+    // Registered but never approved: OpenAI only asks you again if told to.
+    ...(saved.client_id && !saved.subject ? { prompt: 'consent' } : {}),
     ext_agent_host_id: saved.host,
     response_type: 'code', redirect_uri: redirect, resource: API,
     scope: `openid profile email offline_access resource.invoke ${PLAN}`,
