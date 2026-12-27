@@ -191,6 +191,7 @@ function showAttn(ev: BuddyEvent) {
     onKey = (k) => answer(k === 'Return');
     voiceAnswer = answer;   // "yes" / "no" out loud works too (heard)
     askedAt = asked;
+    speaker.stop();   // quiet, so the yes he hears can only be yours
     holdKeys(true);
     if (conversing && !handsFree && !recording) talkByVoice();   // you asked by voice: answer by voice
     return;
@@ -468,13 +469,13 @@ function endDictation() {
 const NOISE = /^\W*$|^\W*(\[.*\]|\(.*\)|thank you\.?|thanks for watching!?|you|bye\.?)\W*$/i;
 const STOP = /^\W*(bob\W+)?(stop|cancel|never ?mind|wait|quiet|enough)\b/i;
 let queued = '';   // said while he was still busy with the last thing: next
-/** What you said out loud. spokeAt: when you started. over: he was talking then, so it may be his own voice. */
+/** What you said out loud. spokeAt: when you started. over: he was talking during it, so it may be his own voice: never an Allow. */
 function hear(text: string, spokeAt: number, over = false) {
   if (over && ownVoice(text, speaker.said)) return;
   const short = text.split(/\s+/).length <= 5;
   if (voiceAnswer) {   // only what you began to say after the question came up can answer it (300 ms: how long talking takes to notice)
     if (short && NO.test(text)) { speaker.stop(); return voiceAnswer(false); }
-    if (short && YES.test(text) && spokeAt - 300 > askedAt) { speaker.stop(); return voiceAnswer(true); }
+    if (short && !over && YES.test(text) && spokeAt - 300 > askedAt) { speaker.stop(); return voiceAnswer(true); }
     return say('Say yes or no');
   }
   speaker.stop();
@@ -492,11 +493,11 @@ let loopRun = 0;
 async function listenLoop() {
   const run = ++loopRun;                                  // turning it off and on again must not leave two loops
   while (handsFree && run === loopRun) {
-    let spokeAt = 0, over = false;
+    let spokeAt = 0, his = 0;   // his: when he was last talking during this recording
     const rec: Recording = record((l, spoke) => {
       micDot.style.setProperty('--level', l.toFixed(2));
       if (spoke && !spokeAt) spokeAt = performance.now();
-      over ||= speaker.speaking;
+      if (speaker.speaking) his = performance.now();
     });
     handsRec = rec;
     const began = performance.now();
@@ -509,7 +510,7 @@ async function listenLoop() {
     const heard: { text?: string } = await (await fetch('/listen', { method: 'POST', body: wav })).json().catch(() => ({}));
     const text = heard.text?.trim();
     if (!handsFree || !text || NOISE.test(text) || dictation || dictatedAt > began) continue;   // dictation, not for him
-    hear(text, spokeAt, over);
+    hear(text, spokeAt, his > spokeAt - 300);
   }
 }
 function setHandsFree(on: boolean) {

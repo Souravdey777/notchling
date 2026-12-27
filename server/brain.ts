@@ -97,7 +97,7 @@ export async function chat(text: string, now: string, onText: (delta: string) =>
   let said = '', ok = false, failed = '';
   const hear = (t: string) => { said += t; onText(t); };
   try {
-    if (provider() !== 'claude') { await chatOther(text, now, hear, report, lines); ok = true; return; }
+    if (provider() !== 'claude') { await chatOther(text, now, hear, onText, report, lines); ok = true; return; }
     const client = anthropic();
     const turn: Anthropic.MessageParam[] = [{ role: 'user', content: user }];
     for (let step = 1; ; step++) {
@@ -116,7 +116,7 @@ export async function chat(text: string, now: string, onText: (delta: string) =>
       const reply = await stream.finalMessage();
       if (reply.stop_reason === 'refusal') return onText("I'd rather not answer that one.");
       if (reply.stop_reason !== 'tool_use') {
-        if (!said.slice(before).trim()) hear(ending(failed, steps));   // never end a task without a word
+        if (!said.slice(before).trim()) onText(ending(failed, steps));   // never end a task without a word. Not in `said`: button names from the screen aren't his words
         break;
       }
       const calls = reply.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
@@ -143,7 +143,7 @@ export async function chat(text: string, now: string, onText: (delta: string) =>
 
 /** The same turn with Gemini or the local model: no streaming, the reply lands whole, and a claim that
  *  something is done is checked against what ran before you see it. */
-async function chatOther(text: string, now: string, onText: (delta: string) => void, report: (ev: BuddyEvent) => void, lines: string[]) {
+async function chatOther(text: string, now: string, onText: (delta: string) => void, show: (t: string) => void, report: (ev: BuddyEvent) => void, lines: string[]) {
   const user = `<now>\n${now}\n</now>\n\n${text}`;
   const past = history.map((m): Msg => (m.role === 'user' ? { role: 'user', content: String(m.content) } : { role: 'assistant', content: String(m.content) }));
   const turn: Msg[] = [{ role: 'user', content: user }];
@@ -161,7 +161,7 @@ async function chatOther(text: string, now: string, onText: (delta: string) => v
       if (!made) say(reply);
       else if (last) say(failed ? `I couldn't finish that. ${failed}` : doubt(reply, steps));
     } else if (reply) unsaid = reply;
-    else if (last && (!said || failed || steps.length)) say(ending(failed, steps) || "I don't have an answer for that one.");
+    else if (last && (!said || failed || steps.length)) show(`${said ? ' ' : ''}${ending(failed, steps) || "I don't have an answer for that one."}`);   // shown, not remembered as his words
     if (last) break;
     turn.push(r.message);
     const shots: Msg[] = [];
