@@ -72,6 +72,7 @@ export async function complete(req: { model?: string; system: string; messages: 
   try {
     res = await fetch(new URL('chat/completions', base), {
       method: 'POST', signal: req.signal,
+      redirect: other ? 'error' : 'follow',   // a redirect could leave https, or go to a server you didn't name
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
       body: JSON.stringify({
         model: req.model ?? models().fast,

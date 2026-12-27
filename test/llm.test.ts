@@ -47,6 +47,7 @@ it('talks to another service with the address, key and model you gave', async ()
   expect((await complete({ system: '', messages: [] })).text).toBe('Hi.');
   const [url, init] = fetch.mock.calls[0] as unknown as [URL, RequestInit];
   expect(String(url)).toBe('https://ai.example/v1/chat/completions');
+  expect(init.redirect).toBe('error');
   expect(init.headers).toMatchObject({ Authorization: 'Bearer k1' });
   expect(JSON.parse(String(init.body))).toMatchObject({ model: 'big' });
   expect(JSON.parse(String(init.body))).not.toHaveProperty('reasoning_effort');
