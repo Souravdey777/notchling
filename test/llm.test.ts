@@ -29,9 +29,19 @@ it('talks to another service with the address, key and model you gave', async ()
   setProvider('other');
   for (const k of ['AI_URL', 'AI_API_KEY', 'AI_MODEL']) vi.stubEnv(k, '');
   await expect(complete({ system: '', messages: [] })).rejects.toThrow(/AI_URL, AI_API_KEY and AI_MODEL/);
+  vi.stubEnv('AI_MODEL', 'big');
+  const never = vi.fn();
+  vi.stubGlobal('fetch', never);
+  for (const url of ['http://ai.example/v1', 'http://localhost.ai.example/v1', 'http://localhost@ai.example/v1', 'file:///x']) {
+    vi.stubEnv('AI_URL', url);
+    await expect(complete({ system: '', messages: [] }), url).rejects.toThrow(/https/);
+  }
+  expect(never).not.toHaveBeenCalled();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: 'Hi.' } }] }))));
+  vi.stubEnv('AI_URL', 'http://localhost:9000/v1');   // on this Mac: fine
+  expect((await complete({ system: '', messages: [] })).text).toBe('Hi.');
   vi.stubEnv('AI_URL', 'https://ai.example/v1');   // no slash at the end, as people paste it
   vi.stubEnv('AI_API_KEY', 'k1');
-  vi.stubEnv('AI_MODEL', 'big');
   const fetch = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: 'Hi.' } }] })));
   vi.stubGlobal('fetch', fetch);
   expect((await complete({ system: '', messages: [] })).text).toBe('Hi.');

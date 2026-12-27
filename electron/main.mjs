@@ -202,7 +202,7 @@ const ACTIONS = {
   focus: (on) => post('pomodoro', { on }).catch(() => {}),
   toggle,
   brain: (id) => { prefs.provider = id; save(); sendProvider(); },
-  keys: () => { const env = path.join(BOB_HOME, '.env'); fs.mkdirSync(BOB_HOME, { recursive: true }); if (!fs.existsSync(env)) fs.writeFileSync(env, '# Paste your key after the = of the brain you use. Bob reads it on your next message.\nANTHROPIC_API_KEY=\nGEMINI_API_KEY=\n\n# Another AI service, if it speaks the OpenAI chat format:\nAI_URL=\nAI_API_KEY=\nAI_MODEL=\n'); shell.openPath(env); },
+  keys: () => { const env = path.join(BOB_HOME, '.env'); fs.mkdirSync(BOB_HOME, { recursive: true, mode: 0o700 }); if (!fs.existsSync(env)) fs.writeFileSync(env, '# Paste your key after the = of the brain you use. Bob reads it on your next message.\nANTHROPIC_API_KEY=\nGEMINI_API_KEY=\n\n# Another AI service, if it speaks the OpenAI chat format:\nAI_URL=\nAI_API_KEY=\nAI_MODEL=\n', { mode: 0o600 }); fs.chmodSync(env, 0o600); shell.openPath(env); },
   allow,
   dance: () => post('event', { hook_event_name: 'BobDance' }).catch(() => {}),
   open: (url) => shell.openExternal(url),

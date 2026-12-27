@@ -62,6 +62,8 @@ export async function complete(req: { model?: string; system: string; messages: 
   const gemini = current === 'gemini', other = current === 'other';
   loadEnv();
   if (other && !(URL.canParse(env('AI_URL') ?? '') && env('AI_MODEL'))) throw new LLMError('I need AI_URL, AI_API_KEY and AI_MODEL in ~/.bob/.env (menu › Bob\'s brain › Add an API key…).');
+  // The key and your screenshots go there: never in the clear, except to this Mac itself.
+  if (other && !/^(https:|http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$))/.test(new URL(env('AI_URL')!).href)) throw new LLMError('AI_URL has to start with https, so nobody on the way can read your key.');
   const at = gemini ? 'https://generativelanguage.googleapis.com/v1beta/openai/' : other ? env('AI_URL')! : (process.env.BOB_LOCAL_URL ?? cfg.local?.url ?? 'http://localhost:11434/v1/');
   const base = at.replace(/\/*$/, '/');   // without the slash, "…/v1" would lose its v1
   const key = gemini ? env('GEMINI_API_KEY') ?? env('GOOGLE_API_KEY') : other ? env('AI_API_KEY') ?? 'none' : env('LOCAL_API_KEY') ?? 'local';
