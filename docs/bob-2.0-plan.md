@@ -1,6 +1,6 @@
 # Bob 2.0: plan
 
-Written Friday 25 December 2026, 20:00 IST. Updated Sunday 27 December. **Status: scope approved. Safety fixes done. ChatGPT sign-in is built but doesn't work with the real service yet, so the go / no-go hasn't happened. Launch moved to Monday.**
+Written Friday 25 December 2026, 20:00 IST. Updated Sunday 27 December. **Status: scope approved. Safety fixes done. ChatGPT sign-in works on a Plus account. Next: try it in the app, then go / no-go. Launch moved to Monday.**
 
 ## The short version
 
@@ -12,7 +12,7 @@ Written Friday 25 December 2026, 20:00 IST. Updated Sunday 27 December. **Status
 
 **Launch:** Monday 28 December, about 17:00 IST (moved from Sunday).
 **Version:** tag it `v2.0.0`.
-**The one big unknown:** the sign-in. Three tries with the real service have failed so far. It needs a ChatGPT Plus or Pro account to test.
+**The one big unknown was the sign-in.** It failed three times, then worked on Sunday 27 December with a Plus account. A brand-new sign-in from start to finish hasn't been repeated yet.
 
 ## What goes in
 
@@ -65,17 +65,17 @@ For item 3: Claude Code gets only "say" and "ask". Questions are labelled as com
 ### 1. Prove ChatGPT sign-in (before Mon 12:00)
 - [x] **You:** approve the scope
 - [x] Write the bare sign-in: open the browser, catch the reply, check it, save the tokens privately
-- [ ] **Blocked:** make it work with real ChatGPT. Tries 1 and 2: OpenAI refused the last step (`invalid_grant`). Try 3: "access denied". Cause unknown
+- [x] Make it work with real ChatGPT. Worked on the fourth try, on a Plus account, once Bob asked for approval again
 - [x] **You:** say whether you have ChatGPT Plus (yes)
-- [x] Ask for your approval again after an "access denied", as OpenAI's docs say (not tried with the real service yet)
-- [ ] Send one request and get an answer
-- [ ] **You:** sign in with a ChatGPT Plus or Pro account (or someone you trust tests it)
-- [ ] Try a chat, a dictation, and one hands task with a screenshot and an Allow
+- [x] Ask for your approval again after an "access denied", as OpenAI's docs say
+- [x] Send one request and get an answer
+- [x] **You:** sign in with your Plus account
+- [ ] **You:** in the app, try a chat, a dictation, and one hands task with a screenshot and an Allow
 - [ ] **You:** go or no-go. On a no-go, take ChatGPT out of the menu, the first-run choice and the README
 
 ### 2. Finish the ChatGPT brain
-- [ ] Connect it to `complete()`, so chat, dictation, hands and the safety checks all use it (built)
-- [ ] Refresh the sign-in when it expires (built)
+- [ ] Connect it to `complete()`, so chat, dictation, hands and the safety checks all use it (dictation, the safety check, a tool call and a picture work on the real service; hands not tried)
+- [x] Refresh the sign-in when it expires
 - [ ] Add Sign out
 - [ ] Menu (only a plain "ChatGPT" choice so far): "Continue with ChatGPT", "Using ChatGPT plan", manage usage link, note that screenshots go to OpenAI
 - [ ] One clear sentence each for: plan limit reached, no internet, sign-in expired (built)
