@@ -19,7 +19,7 @@ export function setProvider(p: string) {
   return current;
 }
 
-/** fast: chat, dictation, the risk check and his hands' first try. strong: his hands when the fast one stalls. */
+/** fast: chat, dictation and the risk check. strong: his hands. */
 export function models(): { fast: string; strong: string } {
   if (current === 'chatgpt') return { fast: cfg.chatgpt?.fast ?? 'gpt-6.2-sol', strong: cfg.chatgpt?.strong ?? 'gpt-6.2-sol' };
   if (current === 'gemini') return { fast: cfg.gemini?.fast ?? 'gemini-flash-latest', strong: cfg.gemini?.strong ?? 'gemini-pro-latest' };

@@ -11,7 +11,7 @@ import { stayAwake, Work } from './awake.ts';
 import { watchAgents } from './agents.ts';
 import { chat, describeNow, isBusy, rememberCommand, type Activity } from './brain.ts';
 import { macCommand, runMac } from './mac.ts';
-import { act, answer, ask, HandsError, holdCursor, instant, openSetup, runTask, sayAtCursor, stop, taskApp, watchFn } from './hands.ts';
+import { act, answer, ask, HandsError, holdCursor, instant, openSetup, paste, runTask, sayAtCursor, stop, taskApp, watchFn } from './hands.ts';
 import { tidy } from './dictate.ts';
 import { cloneReady, speakClone, startCloneVoice, transcribe, VoiceError } from './voice.ts';
 import { kokoroReady, speakKokoro, startKokoro } from './kokoro.ts';
@@ -137,7 +137,7 @@ function handleDictate(req: http.IncomingMessage, res: http.ServerResponse) {
       holdCursor('dictate', true);
       sayAtCursor('Writing…', 0);
       const text = await tidy(await transcribe(Buffer.concat(chunks)), dictateApp);
-      if (text) await act('paste', { text });
+      if (text) await paste(text);
       sayAtCursor(text ? '' : "I didn't catch that", text ? 1 : 2000);
       holdCursor('dictate', false, text ? 300 : 2000);
       reply(200, { text });

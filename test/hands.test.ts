@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { answer, ask, doing, gate, HandsError, History, instant, perform, pickApp, plan, riskLine, runTask, table, type Ctx } from '../server/hands';
+import { answer, ask, doing, gate, HandsError, History, instant, paste, perform, pickApp, plan, riskLine, runTask, stop, table, type Ctx } from '../server/hands';
 import { decide } from '../server/risk';
 import type { BuddyEvent } from '../server/events';
 
@@ -14,19 +14,20 @@ vi.mock('../server/risk', async (real) => ({
 
 // No test may touch the real Mac: the native helper is a stand-in that answers and records what it is told
 // (`focus` is what its `inspect` reports), and execFile (open, swiftc, screencapture) only records.
-const mac = vi.hoisted(() => ({ focus: {} as Record<string, unknown>, ops: [] as Record<string, unknown>[], ran: [] as string[][], out: '', clip: '' }));
+const mac = vi.hoisted(() => ({ focus: {} as Record<string, unknown>, ops: [] as Record<string, unknown>[], ran: [] as string[][], out: '', clip: '', apps: '', slow: '' }));
 vi.mock('node:child_process', async (real) => {
   const { EventEmitter } = await import('node:events');
   const { PassThrough } = await import('node:stream');
   return {
     ...(await real<typeof import('node:child_process')>()),
-    execFile: (cmd: string, args: string[], done: (e: null, out: { stdout: string }) => void) => { mac.ran.push([cmd, ...args]); done(null, { stdout: cmd === 'mdfind' ? mac.out : cmd === 'pbpaste' ? mac.clip : '' }); },
+    execFile: (cmd: string, args: string[], done: (e: null, out: { stdout: string }) => void) => { mac.ran.push([cmd, ...args]); done(null, { stdout: cmd === 'mdfind' ? mac.out : cmd === 'lsappinfo' ? mac.apps : cmd === 'pbpaste' ? mac.clip : '' }); },
     spawn: () => {
       const stdout = new PassThrough();
       const stdin = { write: (line: string) => {
         const cmd = JSON.parse(line);
         mac.ops.push(cmd);
-        stdout.write(JSON.stringify({ id: cmd.id, ok: true, ...(cmd.op === 'inspect' ? mac.focus : {}) }) + '\n');
+        const reply = () => { stdout.write(JSON.stringify({ id: cmd.id, ok: true, ...(cmd.op === 'inspect' ? mac.focus : cmd.op === 'info' ? { width: 1024, height: 768, accessibility: true, screen: true } : {}) }) + '\n'); };
+        if (cmd.op === mac.slow) setTimeout(() => { mac.ops.push({ op: `${cmd.op} done` }); reply(); }, 20); else reply();
       } };
       return Object.assign(new EventEmitter(), { stdin, stdout, exitCode: null, kill: () => {} });
     },
@@ -313,6 +314,47 @@ describe('risk gate', () => {
     expect(context).toMatch(/type_into #1 \(29 characters\): ok/);
     expect(context).toMatch(/asked the user to allow an action: allowed/);
     expect(context).not.toMatch(/pre-approved|SYSTEM|consequential/);
+  });
+});
+
+describe('stopping and tidying up', () => {
+  it('lifts held keys the moment you stop him', async () => {
+    mac.ops.length = 0;
+    mac.slow = 'key';
+    const task = runTask('press cmd+t', () => {});
+    await vi.waitFor(() => expect(mac.ops.some((o) => o.op === 'key')).toBe(true), { interval: 1 });
+    stop();
+    expect(mac.ops.at(-1)?.op).not.toBe('key done');   // still busy with it
+    await vi.waitFor(() => expect(mac.ops.some((o) => o.op === 'release')).toBe(true), { interval: 1 });
+    expect(mac.ops.some((o) => o.op === 'key done')).toBe(false);
+    await task;
+    mac.slow = '';
+  });
+
+  it('does nothing more when you stop him while an action is being checked', async () => {
+    mac.ops.length = 0;
+    const ac = new AbortController();
+    const c: Ctx = { scale: 1, report: () => {}, signal: ac.signal, task: '', app: 'Notes', history: new History(), elements: [], windows: [], granted: { said: '' }, typed: new Map(), step: 1 };
+    const did = perform([{ id: '1', name: 'hold_key', input: { text: 'shift', duration: 300 } }], c);
+    ac.abort();   // its check is still waiting for the helper
+    expect((await did)[0]).toMatchObject({ failed: true });
+    expect(mac.ops.some((o) => o.op === 'hold')).toBe(false);
+  });
+
+  it('pastes one dictation at a time, so your clipboard is back before the next', async () => {
+    mac.ops.length = 0;
+    mac.slow = 'paste';
+    await Promise.all([paste('one'), paste('two')]);
+    mac.slow = '';
+    expect(mac.ops.map((o) => o.text ?? o.op)).toEqual(['one', 'paste done', 'two', 'paste done']);
+  });
+
+  it('quits an app whose name has a backslash, as that name', async () => {
+    mac.ran.length = 0;
+    mac.apps = 'ASN:0x0-0x1-"Odd\\":';
+    expect(await runTask('quit odd', () => {})).toMatchObject({ state: 'done' });
+    mac.apps = '';
+    expect(mac.ran.at(-1)).toEqual(['osascript', '-e', 'tell application "Odd\\\\" to quit']);
   });
 });
 

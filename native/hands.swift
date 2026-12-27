@@ -93,6 +93,13 @@ func type(_ text: String) {
 struct Fail: Error { let message: String; init(_ m: String) { message = m } }
 
 var held = CGEventFlags()
+var endHold: (() -> Void)?   // lifts the keys a `hold` has down, before its time is up
+var buttonDown = false       // `down` without its `up` yet
+/// Lifts whatever he is still holding: keys and the mouse button.
+func release() {
+  if buttonDown { buttonDown = false; mouse(.leftMouseUp, pointer()) }
+  endHold?()   // last: it answers the server, which may be gone
+}
 func pointer() -> CGPoint { CGEvent(source: nil)?.location ?? .zero }
 
 func mouse(_ type: CGEventType, _ at: CGPoint, _ button: CGMouseButton = .left, clicks: Int = 1, flags: CGEventFlags = []) {
@@ -491,6 +498,7 @@ func handle(_ cmd: [String: Any], reply: @escaping ([String: Any]) -> Void) thro
     glide(at) {
       mouse(.mouseMoved, at)
       mouse(op == "down" ? .leftMouseDown : .leftMouseUp, at, flags: flags)
+      buttonDown = op == "down"
       reply([:])
     }
   case "drag":
@@ -546,13 +554,23 @@ func handle(_ cmd: [String: Any], reply: @escaping ([String: Any]) -> Void) thro
     reply([:])
   case "hold":   // holds modifiers (and a key) down for `seconds`, without blocking other commands
     let (mods, key) = try parse(cmd["text"] as? String ?? "")
+    endHold?()
     held = mods
     if let key { let e = CGEvent(keyboardEventSource: src, virtualKey: key, keyDown: true); e?.flags = mods; post(e) }
-    DispatchQueue.main.asyncAfter(deadline: .now() + min(cmd["seconds"] as? Double ?? 1, 300)) {
+    var ended = false
+    let end = {
+      if ended { return }   // released early: the timer below still fires
+      ended = true
+      endHold = nil
       if let key { let e = CGEvent(keyboardEventSource: src, virtualKey: key, keyDown: false); post(e) }
       held = []
       reply([:])
     }
+    endHold = end
+    DispatchQueue.main.asyncAfter(deadline: .now() + min(cmd["seconds"] as? Double ?? 1, 300), execute: end)
+  case "release":   // he was stopped, or the task is over
+    release()
+    reply([:])
   default:
     throw Fail("unknown op \(op)")
   }
@@ -578,7 +596,7 @@ app.setActivationPolicy(.prohibited)
 var lastEsc = Date.distantPast
 NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { e in
   guard e.keyCode == 53, e.cgEvent?.getIntegerValueField(.eventSourceUserData) != MARK else { return }
-  if Date().timeIntervalSince(lastEsc) < 0.6 { send(["event": "stop"]); lastEsc = .distantPast } else { lastEsc = Date() }
+  if Date().timeIntervalSince(lastEsc) < 0.6 { send(["event": "stop"]); release(); lastEsc = .distantPast } else { lastEsc = Date() }
 }
 
 // Hold Fn (the 🌐 key) to dictate. Fn used with another key (Fn+arrow, Fn+F5...) is a shortcut, not dictation.
@@ -605,6 +623,6 @@ Thread.detachNewThread {
       catch { send(["id": id, "error": (error as? Fail)?.message ?? "\(error)"]) }
     }
   }
-  exit(0)   // the server went away
+  DispatchQueue.main.async { release(); exit(0) }   // the server went away
 }
 app.run()

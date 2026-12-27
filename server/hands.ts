@@ -92,6 +92,14 @@ export async function act<T = Record<string, unknown>>(op: string, args: Record<
   });
 }
 
+/** Lifts any key or mouse button he still holds. Never starts a helper just for that. */
+const release = () => { if (proc && proc.exitCode === null) act('release').catch(() => {}); };
+
+let pasting: Promise<unknown> = Promise.resolve();
+/** Pastes text where your caret is. One at a time: the helper borrows your clipboard and gives it back, and a
+ *  second paste in between would take the first one's text for yours. */
+export const paste = (text: string) => (pasting = pasting.catch(() => {}).then(() => act('paste', { text })));
+
 interface Info { width: number; height: number; accessibility: boolean; screen: boolean }
 
 /** The main display, or a region of it in points, as a JPEG at most SHOT px on its long edge. */
@@ -265,7 +273,7 @@ async function quitApp(name: string): Promise<string> {
   const running = [...String(list).matchAll(/"([^"]+)"/g)].map((m) => m[1].replace(/_/g, ' '));
   const app = running.find((a) => a.toLowerCase() === want) ?? running.find((a) => a.toLowerCase().startsWith(want));
   if (!app) return `${name} isn't open`;
-  await run('osascript', ['-e', `tell application "${app.replace(/"/g, '')}" to quit`]);
+  await run('osascript', ['-e', `tell application "${app.replace(/[\\"]/g, '\\$&')}" to quit`]);   // \ and " are all AppleScript escapes
   return `quit ${app}`;
 }
 
@@ -449,6 +457,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
   const say = (state: BuddyEvent['state'], bubble: string) => report({ session: 'hands', state, bubble });
   const notes: string[] = [], acted: string[] = [];
   onStop = () => ac.abort('esc');
+  ac.signal.addEventListener('abort', release);   // by you or by the clock: a key held for minutes comes up now
   const timer = setTimeout(() => ac.abort('time'), TASK_LIMIT);
   const quick = instant(task);
   stepsTaken = 0;
@@ -575,6 +584,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     current = undefined;
     report({ session: 'hands', work: null });
     onStop = () => {};
+    release();   // a mouse button pressed and never let go
     holdCursor('hands', false);
   }
 }
@@ -597,6 +607,7 @@ export async function perform(calls: { id: string; name: string; input: unknown 
     try {
       const blocked = c.name === 'ask_user' ? undefined : await gate(c.name, input, ctx);
       if (blocked) throw new HandsError(blocked);
+      if (signal.aborted) throw new Error('stopped');   // you stopped him while this was being checked
       switch (c.name) {
         case 'ask_user': {
           const ok = await ask(input.question, report, signal);

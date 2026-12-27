@@ -1,6 +1,6 @@
 # Bob 2.0: plan
 
-Written Friday 25 December 2026, 20:00 IST. Updated Saturday 26 December, 02:15 IST. **Status: scope approved. ChatGPT sign-in is built but doesn't work with the real service yet.**
+Written Friday 25 December 2026, 20:00 IST. Updated Sunday 27 December. **Status: scope approved. Safety fixes done. ChatGPT sign-in is built but doesn't work with the real service yet, so Saturday's go / no-go hasn't happened.**
 
 ## The short version
 
@@ -81,12 +81,12 @@ For item 3: Claude Code gets only "say" and "ask". Questions are labelled as com
 - [x] Offline tests, including that a failed safety check still asks you
 
 ### 3. Safety fixes (never dropped)
-- [ ] Release held keys as soon as Bob is stopped
-- [ ] Stop two quick dictations overwriting each other or the clipboard
-- [ ] Ask before hiding desktop icons or ejecting disks
-- [ ] Handle backslashes in app names when quitting an app
-- [ ] Correct the README on which model hands start with
-- [ ] A test for each code fix
+- [x] Release held keys as soon as Bob is stopped
+- [x] Stop two quick dictations overwriting each other or the clipboard
+- [x] Ask before hiding desktop icons or ejecting disks
+- [x] Handle backslashes in app names when quitting an app
+- [x] Correct the README on which model hands start with
+- [x] A test for each code fix
 
 ### 4. Other features, in this order
 - [ ] First-run choice: ChatGPT, API key or local model

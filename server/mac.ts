@@ -1,5 +1,6 @@
 // Quick Mac commands that need no model: "lock the screen", "dark mode", "what's on port 3000", "kill port 3000",
-// "pause the music". Anything that can't be undone (emptying the trash, killing a process) asks first.
+// "pause the music". Anything that can't be undone or could interrupt you (emptying the trash, ejecting
+// disks, restarting Finder, killing a process) asks first.
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -64,6 +65,16 @@ async function readScreen() {
 }
 const copy = (text: string) => new Promise<void>((resolve) => { const p = spawn('pbcopy'); p.on('close', () => resolve()); p.stdin.end(text); });
 
+/** The disks Finder would eject, by name. A loop, because `name of every disk whose…` is an error when there are none. */
+const ejectable = async () => (await osa(`tell application "Finder"
+set out to {}
+repeat with d in (get disks)
+if ejectable of d then set end of out to name of d
+end repeat
+end tell
+set text item delimiters to ", "
+return out as text`)).stdout.trim();
+
 export interface MacDeps { ask(question: string): Promise<boolean>; music(arg: MusicCmd): Promise<{ name: string; playing: boolean } | null> }
 
 /** Runs it and says what happened, in a line. */
@@ -90,8 +101,12 @@ export async function runMac(c: MacCommand, deps: MacDeps): Promise<string> {
       await osa('tell application "Finder" to empty trash');
       return 'Trash emptied.';
     case 'eject': {
-      const { stdout } = await osa('tell application "Finder" to set d to every disk whose ejectable is true\nset n to count of d\ntell application "Finder" to eject d\nreturn n');
-      return Number(stdout) ? `Ejected ${Number(stdout)} disk${Number(stdout) > 1 ? 's' : ''}.` : 'Nothing to eject.';
+      const disks = await ejectable();
+      if (!disks) return 'Nothing to eject.';
+      if (!(await deps.ask(`Eject ${disks}?`))) return 'Left them connected.';
+      if (await ejectable() !== disks) return 'Your disks changed while I was asking, so I left them alone.';
+      await osa('tell application "Finder" to eject (every disk whose ejectable is true)');
+      return `Ejected ${disks}.`;
     }
     case 'dark': case 'light': case 'toggle_dark': {
       const to = c.cmd === 'toggle_dark' ? 'not dark mode' : String(c.cmd === 'dark');
@@ -99,6 +114,7 @@ export async function runMac(c: MacCommand, deps: MacDeps): Promise<string> {
       return c.cmd === 'light' ? 'Light mode.' : c.cmd === 'dark' ? 'Dark mode.' : 'Switched.';
     }
     case 'hide_icons': case 'show_icons':
+      if (!(await deps.ask(`${c.cmd === 'hide_icons' ? 'Hide' : 'Show'} desktop icons? This restarts Finder, which can interrupt a file copy.`))) return 'Left your desktop as it was.';
       await run('defaults', ['write', 'com.apple.finder', 'CreateDesktop', '-bool', String(c.cmd === 'show_icons')]);
       await run('killall', ['Finder']).catch(() => {});
       return c.cmd === 'hide_icons' ? 'Desktop icons hidden. Say "show desktop icons" to bring them back.' : 'Desktop icons are back.';
