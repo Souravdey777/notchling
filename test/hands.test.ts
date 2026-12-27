@@ -181,6 +181,20 @@ describe('risk gate', () => {
     Object.defineProperty(mac, 'focus', { configurable: true, writable: true, value: {} });
   });
 
+  it('sends no keys when the field changed or the front app is unknown, and still counts the line it never sent', async () => {
+    const term = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea', label: 'shell' };
+    for (const later of [{ ...term, label: 'Search' }, { ...term, subrole: 'AXSecureTextField' }, {}]) {
+      let looks = 0;
+      Object.defineProperty(mac, 'focus', { configurable: true, get: () => (looks++ ? later : term) });
+      const c: Ctx = { ...ctx([]), granted: { said: '' }, report: (e) => { if (e.confirm) queueMicrotask(() => answer(e.confirm!, true)); }, typed: new Map([['com.apple.Terminal', 'rm -rf x']]) };
+      const from = mac.ops.length;
+      expect((await perform([call('key', { text: 'Return' })], c))[0].failed).toBe(true);
+      expect(mac.ops.slice(from).some((o) => o.op === 'key')).toBe(false);
+      expect(c.typed.get('com.apple.Terminal')).toBe('rm -rf x');   // so the next Return still asks
+    }
+    Object.defineProperty(mac, 'focus', { configurable: true, writable: true, value: {} });
+  });
+
   it('gives your app the front back after you click Allow, before any keys', async () => {
     const messages = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };
     mac.focus = messages;
@@ -315,7 +329,9 @@ describe('risk gate', () => {
     const seen: BuddyEvent[] = [];
     const c = { ...ctx(seen), granted: { said: '' }, app: 'iTerm2', elements: [{ id: 1, win: 0, role: 'AXTextArea', x: 0, y: 0, w: 9, h: 9 }],
       windows: [{ app: 'iTerm2', title: '', front: true }] };
-    await perform([call('type_into', { element: 1, text: 'ls' }), call('key', { text: 'Return' })], c);   // no focus info: the step's app stands in
+    mac.focus = { app: 'iTerm2' };   // shares no field, only its name
+    await perform([call('type_into', { element: 1, text: 'ls' }), call('key', { text: 'Return' })], c);
+    mac.focus = {};
     expect(seen.find((e) => e.confirm)?.bubble).toBe('Press Return in iTerm2? I typed "ls".');
   });
 
@@ -375,6 +391,7 @@ describe('stopping and tidying up', () => {
   it('lifts held keys the moment you stop him', async () => {
     mac.ops.length = 0;
     mac.slow = 'key';
+    mac.focus = { app: 'Safari', appId: 'com.apple.Safari' };
     const task = runTask('press cmd+t', () => {});
     await vi.waitFor(() => expect(mac.ops.some((o) => o.op === 'key')).toBe(true), { interval: 1 });
     stop();
@@ -383,6 +400,7 @@ describe('stopping and tidying up', () => {
     expect(mac.ops.some((o) => o.op === 'key done')).toBe(false);
     await task;
     mac.slow = '';
+    mac.focus = {};
   });
 
   it('does nothing more when you stop him while an action is being checked', async () => {

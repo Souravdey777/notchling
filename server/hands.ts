@@ -382,7 +382,7 @@ export interface Ctx {
   scale: number; report: Report; signal: AbortSignal; task: string; app: string; appId?: string; history: History;
   elements: Element[]; windows: Win[]; granted: { said: string }; typed: Map<string, string>; step: number;
   acted?: string[];   // actions that ran so far
-  judged?: { app?: string; appId?: string };   // the app the last checked action goes to
+  judged?: Pick<Target, 'app' | 'appId' | 'role' | 'subrole' | 'label'> & { listed: boolean };   // what the last checked action goes to; listed: picked from the element list
   moved?: boolean;    // something was clicked, pressed or opened earlier in this step
   opening?: { url: string } | { path: string };   // where the `open` being checked will go
   hit?: string;       // what the click being checked lands on, for the record
@@ -636,7 +636,7 @@ export async function perform(calls: { id: string; name: string; input: unknown 
     if (signal.aborted) throw new Error('stopped');
     const input = c.input as Record<string, any>;
     const did: Did = { line: '', risk: '', failed: false, pixels: false, wantShot: false };
-    const label = `${c.name} ${JSON.stringify(input)}`;
+    const label = `${c.name} ${JSON.stringify(input)}`, lines = new Map(ctx.typed);
     report({ session: 'hands', work: { task: ctx.task, step: ctx.step, doing: doing(c.name, input, elements) } });
     try {
       // A click just now may still be opening the field: typed too early, the words are lost and get typed again.
@@ -691,6 +691,10 @@ export async function perform(calls: { id: string; name: string; input: unknown 
       }
     } catch (e) {
       did.failed = true;
+      // The check already noted this as typed. It may not have gone out, or only partly: what was on the line still counts, and so do these words.
+      for (const at of new Set([...lines.keys(), ...ctx.typed.keys()])) if (lines.get(at) !== ctx.typed.get(at)) {
+        ctx.typed.set(at, `${lines.get(at) ?? ''}${/^type/.test(c.name) ? String(input.text ?? '').replace(/\n+$/, '') : ''}`);
+      }
       did.line = `${label}: failed (${e instanceof Error ? e.message : e})`;
     }
     if (!did.failed && !LOOKS.includes(c.name)) ctx.moved = true;
@@ -702,13 +706,19 @@ export async function perform(calls: { id: string; name: string; input: unknown 
   return out;
 }
 
-/** Right before keys go out: you haven't stopped him, and the app they go to is still the one that was checked. */
+/** Right before keys go out: you haven't stopped him, and they still go to the app and field that were checked.
+ *  When he can't tell which app is in front, no keys. */
 async function stillThere(ctx: Ctx) {
   const was = ctx.judged;
-  const same = (f?: Target) => !was || !f?.app || (was.appId && f.appId ? f.appId === was.appId : f.app === was.app);
+  const sameApp = (f?: Target) => !!was && !!f?.app && (was.appId && f.appId ? f.appId === was.appId : f.app === was.app);
+  // A field from the list may hand the caret to a part of itself, and some apps don't name what has focus: only a clear mismatch counts.
+  const same = (f?: Target) => sameApp(f) && (was!.listed
+    ? !f!.role || (f!.role === was!.role ? !f!.label || !was!.label || f!.label === was!.label : TEXT.test(f!.role))
+    : f!.role === was!.role && f!.subrole === was!.subrole && f!.label === was!.label);
   const f = await focusUntil(same, 600);   // an app takes a moment to come forward
   if (ctx.signal.aborted) throw new Error('stopped');
-  if (!same(f)) throw new HandsError(`${f?.app} is in front now, not ${was?.app}; look again first`);
+  if (!sameApp(f)) throw new HandsError(`${f?.app || 'another app'} is in front now, not ${was?.app}; look again first`);
+  if (!same(f)) throw new HandsError('the cursor is in a different place now; look again first');
   if (f?.subrole === 'AXSecureTextField') throw new HandsError('that is a password field; the user has to type it');
   return f;
 }
@@ -774,7 +784,7 @@ export async function gate(name: string, input: Record<string, any>, ctx: Ctx): 
     if (front?.app && (ctx.appId ? front.appId !== ctx.appId : front.app !== ctx.app)) return `${front.app} is in front now, so that element is out of date; look again first`;
   }
 
-  ctx.judged = { app: target.app, appId: target.appId };
+  ctx.judged = { app: target.app, appId: target.appId, role: target.role, subrole: target.subrole, label: el ? el.name : target.label, listed: !!el };
   const at = target.appId || target.app || '';
   const typed = ctx.typed.get(at) ?? '';
   let verdict = name === 'open' && 'path' in ctx.opening! ? checkPath(ctx.opening.path) : check(name, input, target, typed);
