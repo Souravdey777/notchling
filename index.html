@@ -106,6 +106,7 @@
     #hint .stop i { width: 6px; height: 6px; margin-right: 4px; border-radius: 50%; background: currentColor; animation: rec 1.4s ease-in-out infinite; }
     @keyframes rec { 50% { opacity: .35; } }
     body.hands-free #hint .talk { display: none; } body.hands-free #hint .stop { display: flex; }
+    body.no-key:not(.hands-free) #hint :is(.talk, .first) { display: none; }
     body.hint-on #hint { opacity: 1; transform: translate(-50%, 0); }
     body.hint-on #tiles { top: calc(var(--below, var(--bar)) + 48px); }
     #work .text { flex: 1; min-width: 0; -webkit-line-clamp: 2; }
@@ -202,7 +203,7 @@
     <div class="face"><canvas></canvas></div>
     <div class="bar">
       <div class="ear left"></div><div class="notch"></div>
-      <div class="ear right"><div class="live"></div><button class="micdot" title="Listening hands-free · click or ⇧⌘Space to stop" hidden></button></div>
+      <div class="ear right"><div class="live"></div><button class="micdot" title="Listening hands-free · click to stop" hidden></button></div>
     </div>
     <div class="panel">
       <div id="msg" hidden><div class="title"></div><div class="text"></div><div class="checks"></div><div class="actions"></div><div class="timer"><i></i></div></div>
@@ -212,16 +213,16 @@
         <div class="heard"></div><div class="reply"></div>
         <div class="row">
           <input placeholder="Talk to me…" maxlength="4000" />
-          <button class="mic" title="Talk (⇧⌘Space)" aria-label="Talk"><svg viewBox="0 0 24 24"><path d="M12 4.5a2.5 2.5 0 0 0-2.5 2.5v5a2.5 2.5 0 0 0 5 0V7A2.5 2.5 0 0 0 12 4.5zM6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v2.5" /></svg></button>
+          <button class="mic" title="Talk" aria-label="Talk"><svg viewBox="0 0 24 24"><path d="M12 4.5a2.5 2.5 0 0 0-2.5 2.5v5a2.5 2.5 0 0 0 5 0V7A2.5 2.5 0 0 0 12 4.5zM6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v2.5" /></svg></button>
         </div>
       </div>
     </div>
   </div>
   <div id="hint">
     <span><svg viewBox="0 0 16 16"><path d="M8 2a2 2 0 0 1 2 2v4a2 2 0 0 1-4 0V4a2 2 0 0 1 2-2zM4.5 7.5a3.5 3.5 0 0 0 7 0M8 11v3"/></svg>Click to talk</span>
-    <span class="sep"></span>
-    <span class="talk"><kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd> hands-free</span>
-    <span class="stop"><i></i>Listening · <kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd> to stop</span>
+    <span class="sep first"></span>
+    <span class="talk"><span class="keys"><kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd></span> hands-free</span>
+    <span class="stop"><i></i>Listening · <span class="keys"><kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd></span> to stop</span>
     <span class="sep"></span>
     <span>Hold <kbd>fn</kbd> to dictate</span>
   </div>

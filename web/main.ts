@@ -605,13 +605,18 @@ async function cameraCheck() {
 }
 new EventSource('/stream').onmessage = (m) => { if (listen) handle(JSON.parse(m.data)); };
 // Desktop shell (electron/main.mjs) sets window.bobShell from the tray and calls shell().
-type ShellPrefs = { muted: boolean; speak: boolean; sessions: boolean };
+type ShellPrefs = { muted: boolean; speak: boolean; sessions: boolean; talk?: string[] };
 const prefs: ShellPrefs = { muted: true, speak: config.speak === true, sessions: true };
 function shell() {
   const next = (window as unknown as { bobShell?: ShellPrefs }).bobShell;
   if (!next) return;
   Object.assign(prefs, next);
   presence.sessionsOn = prefs.sessions;
+  if (next.talk) {   // the shortcut picked in the menu; none when it's off
+    const keys = next.talk.length ? next.talk : ['●'];   // off: the orange dot stops him
+    document.body.classList.toggle('no-key', !next.talk.length);
+    document.querySelectorAll('#hint .keys').forEach((s) => s.replaceChildren(...keys.map((k) => Object.assign(document.createElement('kbd'), { textContent: k }))));
+  }
   // Spoken replies on: get his voice loading now (~8 s), so the first answer isn't in the fallback voice.
   if (prefs.speak) fetch('/speak', { method: 'POST', body: JSON.stringify({ text: 'Hi.' }) }).catch(() => {});
 }

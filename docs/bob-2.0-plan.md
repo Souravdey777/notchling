@@ -1,6 +1,6 @@
 # Bob 2.0: plan
 
-Written Friday 25 December 2026, 20:00 IST. Updated Sunday 27 December. **Status: scope approved. Safety fixes done. ChatGPT sign-in is built but doesn't work with the real service yet, so Saturday's go / no-go hasn't happened.**
+Written Friday 25 December 2026, 20:00 IST. Updated Sunday 27 December. **Status: scope approved. Safety fixes done. ChatGPT sign-in is built but doesn't work with the real service yet, so the go / no-go hasn't happened. Launch moved to Monday.**
 
 ## The short version
 
@@ -10,7 +10,7 @@ Written Friday 25 December 2026, 20:00 IST. Updated Sunday 27 December. **Status
 - **Why it's possible now:** OpenAI documents this for [open source and locally hosted apps](https://developers.openai.com/siwc/token-sharing-open-source). It's a preview. It supports the two things Bob's hands need, pictures and tool calls.
 - **Why it earns "2.0":** it changes who can use Bob, and it shows well on video: one click, then Bob does a task.
 
-**Launch:** Sunday 27 December, about 17:00 IST. Monday if the test below fails.
+**Launch:** Monday 28 December, about 17:00 IST (moved from Sunday).
 **Version:** tag it `v2.0.0`.
 **The one big unknown:** nobody has tried this sign-in with Bob yet. We test it first, on Saturday morning, with your ChatGPT account.
 
@@ -24,8 +24,8 @@ Sizes and times are guesses from reading the code. S = under 60 lines, M = 60 to
 | **2. First-run choice** | A new user picks ChatGPT, API key or This Mac on the island, not in a hidden file | `web/presence.ts`, `web/main.ts`, `index.html` | M | Low | 2 people got stuck on keys |
 | **3. Claude Code can talk through Bob** (suggested) | Over MCP, Claude can speak a line through Bob, or ask you a question on the island and get your answer | New small MCP file, `server/index.ts`, `scripts/cli.ts`, `web/` | M | Medium: a new way in from outside, so no Mac control | Nobody asked for exactly this. 2.0's answer for Claude plan users |
 | **4. Open Bob at login** | He's back after a restart. Off by default | `electron/menu.mjs`, `main.mjs` | S | Medium: macOS may refuse it for apps that aren't notarized | 1 ([#40](https://github.com/Souravdey777/notchling/issues/40)) |
-| **5. Other AI services** | Set a web address, key and model in `~/.bob/.env`, for example OpenCode Go | `server/llm.ts`, docs | S | Low, but OpenCode Go is untested | 2 for OpenCode Go |
-| **6. Change the shortcuts** | Pick your own talk and mute keys, and Bob says when another app has them | `electron/main.mjs`, `menu.mjs` | M | Low | 1 ([#39](https://github.com/Souravdey777/notchling/issues/39)) |
+| **5. Other AI services** | Set a web address, key and model in `~/.bob/.env`. Not OpenCode Go: its [docs](https://opencode.ai/docs/go/) ask for coding-agent traffic only | `server/llm.ts`, docs | S | Low, but no real service tried yet | 2 for OpenCode Go |
+| **6. Change the shortcuts** | Pick other talk and mute keys from a short list in the menu | `electron/main.mjs`, `menu.mjs` | M | Low | 1 ([#39](https://github.com/Souravdey777/notchling/issues/39)) |
 
 ### Must fix
 
@@ -62,7 +62,7 @@ For item 3: Claude Code gets only "say" and "ask". Questions are labelled as com
 
 **You** marks the steps only you can do. The rest are mine. Ticked means finished. "Built" means the code is written and passes tests against a pretend OpenAI, but hasn't worked with the real one.
 
-### 1. Prove ChatGPT sign-in (before Sat 12:00)
+### 1. Prove ChatGPT sign-in (before Mon 12:00)
 - [x] **You:** approve the scope
 - [x] Write the bare sign-in: open the browser, catch the reply, check it, save the tokens privately
 - [ ] **Blocked:** make it work with real ChatGPT. Tries 1 and 2: OpenAI refused the last step (`invalid_grant`). Try 3: "access denied". Cause unknown
@@ -93,17 +93,18 @@ For item 3: Claude Code gets only "say" and "ask". Questions are labelled as com
 - [ ] Claude Code: "say" tool
 - [ ] Claude Code: "ask" tool, with the answer sent back
 - [ ] Claude Code: one command to set it up, and docs
-- [ ] Open at login, off by default, with a clear message if macOS refuses
-- [ ] Other AI services: model name in `.env`, and docs
-- [ ] Shortcuts: change talk and mute, and warn when a key is taken
+- [x] Open at login, off by default, with a clear message if macOS refuses (needs a try in the installed app)
+- [x] Other AI services: address, key and model in `.env`, and docs (not tried with a real service)
+- [x] Shortcuts: change talk and mute from the menu. No warning when a key is taken: macOS doesn't tell apps
+- [ ] Dictation: holding fn again while the last one is being written loses the second one
 
-### 5. Test the real app (Sat 18:00, after the freeze)
+### 5. Test the real app (Mon 10:00, after the freeze)
 - [ ] All tests and the type check pass
 - [ ] Build and install the app
 - [ ] **You:** run the test checklist below with me, about 30 minutes
 - [ ] Fix what we find and test again
 
-### 6. Release (Sunday)
+### 6. Release (Monday)
 - [ ] **You:** record the demo in one take
 - [ ] Set the version to 2.0.0 everywhere, and write the changelog
 - [ ] Draft the release notes and posts
@@ -121,20 +122,15 @@ I can write the code in a few hours of session time (a guess). Your sign-in, tes
 
 | When | What | Needs you? |
 |---|---|---|
-| **Sat morning** | You approve the scope. I build the bare sign-in and one request | Yes: OK, then sign in to ChatGPT |
-| **Sat 12:00: go / no-go** | It must pass: sign in, chat, dictation, and one hands task with a screenshot and an Allow | Yes, 10 minutes |
-| **Sat 12:00 to 18:00** | Finish item 1, then the fixes, then items 2 to 6 in order | No |
-| **Sat 18:00: freeze** | Only bug fixes after this | |
-| **Sat 18:00 to 21:00** | Install the real app and run the checklist below | Yes, about 30 minutes |
-| **Sat 21:00 or Sun 10:00** | Record the demo on the installed app | Yes |
-| **Sun 11:00** | Merge, set the version, changelog, build the DMG, install it, repeat the short checks | Yes: OK to merge |
-| **Sun 13:00** | Publish the GitHub release, then the site, then Homebrew | Yes: OK to publish |
-| **Sun 14:00 to 17:00** | Finish the video. Check that 0.0.5 offers the update | Yes: approve drafts |
-| **Sun 17:00** | YouTube with the finished thumbnail, then LinkedIn, X and Peerlist | Yes: OK to post |
+| **Sun 27, rest of the day** | Finish the features that are left | No |
+| **Mon 10:00: freeze** | Only bug fixes after this. Install the real app and run the checklist below | Yes, about 30 minutes |
+| **Mon 12:00: go / no-go** | ChatGPT must pass: sign in, chat, dictation, and one hands task with a screenshot and an Allow. If not, ship the rest as 0.0.6 | Yes, with a Plus or Pro account |
+| **Mon 12:30** | Record the demo on the installed app | Yes |
+| **Mon 14:00** | Merge, set the version, changelog, build the DMG, install it, repeat the short checks | Yes: OK to merge |
+| **Mon 15:30** | Publish the GitHub release, then the site, then Homebrew. Check that 0.0.5 offers the update | Yes: OK to publish |
+| **Mon 17:00** | YouTube with the finished thumbnail, then LinkedIn, X and Peerlist | Yes: OK to post |
 
-**If Saturday runs late, drop in this order:** 6 (shortcuts), 5 (other services), 4 (login), 3 (Claude Code), then 2 (first-run choice; the menu item stays). Never drop the fixes or the real-Mac test.
-
-**What moves it to Monday:** sign-in fails at Saturday noon but looks fixable, a safety check fails, or the installed app hasn't passed by Sunday 13:00.
+**If time runs short, drop in this order:** 3 (Claude Code), then 2 (first-run choice; the menu item stays). Never drop the fixes or the real-Mac test.
 
 **If ChatGPT sign-in can't work at all:** ship the rest as 0.0.6 and keep the 2.0 name and thumbnail for later.
 
@@ -163,7 +159,7 @@ The thumbnail says 2.0, so a "0.0.6" download would confuse people. The jump fro
 
 **Release order matters.** For 0.0.4 the site changed before the release was out and had to be reverted (#41 to #43). So: release first, check the download, then the site, then Homebrew.
 
-**In-app news:** `site/news.json` holds one item, and Peerlist has it until Monday 05:30 IST. Announcing 2.0 there on Sunday ends the Peerlist message early.
+**In-app news:** `site/news.json` holds one item, and Peerlist has it until Monday 05:30 IST. By Monday's launch that's over, so 2.0 can take its place.
 
 **Notarization:** not set up. There's no Developer ID certificate or Apple notary login on this Mac, so people still have to right-click and choose Open. It needs a $99 a year Apple account, which only you can buy. Worth doing, but don't hold the launch for it.
 
