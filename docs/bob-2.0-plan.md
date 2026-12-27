@@ -102,6 +102,17 @@ For item 3: Claude Code gets only "say" and "ask". Questions are labelled as com
 - [x] Shortcuts: change talk and mute from the menu. No warning when a key is taken: macOS doesn't tell apps
 - [x] Dictation: hold fn again while the last one is being written, and both are typed, in order (needs a try by voice)
 
+### Found while testing (27 December)
+- [x] Dictation lost 15 s each time, and tasks with several steps gave up: the helper's reply carried the app's id in place of its own. 0.0.5 has the same code
+- [x] Making his voice froze everything else
+- [x] Two dictations in a row had no space between them
+- [x] Correct answers were doubted on a local model
+- [x] Hands-free: he didn't hear "yes", "no" or "stop" while busy (needs a try by voice)
+- [x] A finished task could end without a visible answer
+- [x] A message sent after Allow, on Claude
+- [ ] **You:** the same with Cancel, on Claude: nothing is sent
+- [ ] **You:** Cancel and Allow again on ChatGPT, once the plan's limit resets
+
 ### 5. Test the real app (Mon 10:00, after the freeze)
 - [ ] All tests and the type check pass
 - [ ] Build and install the app
