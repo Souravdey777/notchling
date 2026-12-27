@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { answer, ask, doing, gate, HandsError, History, instant, paste, perform, pickApp, plan, riskLine, runTask, stop, table, type Ctx } from '../server/hands';
+import { answer, ask, doing, gate, HandsError, History, instant, paste, perform, pickApp, plan, riskLine, runTask, settle, stop, table, type Ctx } from '../server/hands';
 import { decide } from '../server/risk';
 import type { BuddyEvent } from '../server/events';
 
@@ -14,7 +14,7 @@ vi.mock('../server/risk', async (real) => ({
 
 // No test may touch the real Mac: the native helper is a stand-in that answers and records what it is told
 // (`focus` is what its `inspect` reports), and execFile (open, swiftc, screencapture) only records.
-const mac = vi.hoisted(() => ({ focus: {} as Record<string, unknown>, ops: [] as Record<string, unknown>[], ran: [] as string[][], out: '', clip: '', apps: '', slow: '' }));
+const mac = vi.hoisted(() => ({ focus: {} as Record<string, unknown>, look: {} as Record<string, unknown>, typed: undefined as (() => void) | undefined, ops: [] as Record<string, unknown>[], ran: [] as string[][], out: '', clip: '', apps: '', slow: '' }));
 vi.mock('node:child_process', async (real) => {
   const { EventEmitter } = await import('node:events');
   const { PassThrough } = await import('node:stream');
@@ -26,7 +26,8 @@ vi.mock('node:child_process', async (real) => {
       const stdin = { write: (line: string) => {
         const cmd = JSON.parse(line);
         mac.ops.push(cmd);
-        const reply = () => { stdout.write(JSON.stringify({ id: cmd.id, ok: true, ...(cmd.op === 'inspect' ? mac.focus : cmd.op === 'info' ? { width: 1024, height: 768, accessibility: true, screen: true } : {}) }) + '\n'); };
+        if (cmd.op === 'type') mac.typed?.();
+        const reply = () => { stdout.write(JSON.stringify({ id: cmd.id, ok: true, ...(cmd.op === 'inspect' ? mac.focus : cmd.op === 'look' ? mac.look : cmd.op === 'info' ? { width: 1024, height: 768, accessibility: true, screen: true } : {}) }) + '\n'); };
         if (cmd.op === mac.slow) setTimeout(() => { mac.ops.push({ op: `${cmd.op} done` }); reply(); }, 20); else reply();
       } };
       return Object.assign(new EventEmitter(), { stdin, stdout, exitCode: null, kill: () => {} });
@@ -152,6 +153,27 @@ describe('risk gate', () => {
   const call = (name: string, input: object) => ({ id: name, name, input });
   const asked = call('ask_user', { question: 'Open this page?' });
   const risky = call('press_element', { element: 3 });
+
+  it('waits only until the screen has changed and holds still', async () => {
+    const took = async (look: object) => { mac.look = look as typeof mac.look; const t = Date.now(); await settle(900); return Date.now() - t; };
+    expect(await took({ key: 'a', changed: true, count: 40 })).toBeLessThan(700);
+    expect(await took({ key: 'a', changed: false, count: 40 })).toBeGreaterThan(850);   // still loading, for all he knows
+    expect(await took({ key: 'a', changed: true, count: 2 })).toBeGreaterThan(850);     // a splash screen, or an app that shares nothing
+    mac.look = {};
+  });
+
+  it('types once the field a click opened is ready, and says whether the words landed', async () => {
+    const c = { ...ctx([]), granted: { said: '' } };
+    mac.focus = { app: 'TextEdit', role: 'AXButton' };
+    setTimeout(() => { mac.focus = { app: 'TextEdit', role: 'AXTextArea', empty: true }; }, 200);
+    mac.typed = () => { expect(mac.focus.role).toBe('AXTextArea'); mac.focus = { ...mac.focus, empty: false }; };
+    await perform([call('left_click', { coordinate: [5, 5] })], c);   // one at a time, as Claude streams them
+    expect((await perform([call('type', { text: 'Hello' })], c))[0].line).toMatch(/in the field\)$/);
+    mac.focus = { ...mac.focus, empty: true };
+    mac.typed = undefined;
+    expect((await perform([call('type', { text: 'Hello' })], c))[0].line).toMatch(/still looks empty\)$/);
+    mac.focus = {};
+  });
 
   it.each([
     ['is harmless', call('screenshot', {}), false],

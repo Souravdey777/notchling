@@ -71,6 +71,13 @@ export function ranLine(name: string, input: unknown, out: Anthropic.ToolResultB
 }
 /** How a task ended, for a model that ran it and then said nothing. */
 const ending = (failed: string, steps: string[]) => (failed ? `I couldn't finish that. ${failed}` : steps.length ? `What I did: ${steps.slice(-5).join(', ')}.` : '');
+/** His hands' own closing sentence, when it can stand as the reply: one task, finished, with actions behind it (none: the chat model checks), and you asked for something done,
+ *  not for an answer (the chat model words those, and remembers them). Saves a whole model call at the end. */
+export function closing(asked: string, calls: { name: string }[], results: Anthropic.ToolResultBlockParam[]): string {
+  if (calls.length !== 1 || calls[0].name !== 'use_computer' || results[0].is_error) return '';
+  if (/\?|\b(tell|say what|let me know|explain|summari[sz]e|read|check|find|look|see|list|compare|what|which|who|when|where|how|why)\b/i.test(asked)) return '';
+  try { const r = JSON.parse(String(results[0].content)); return r.state === 'done' && r.actions?.length && typeof r.ending === 'string' ? r.ending : ''; } catch { return ''; }
+}
 /** Remembers a turn as text, with what ran in it: said on its own, "sent!" would look true next time. */
 function remember(user: string, said: string, lines: string[]) {
   history.push({ role: 'user', content: `${user}\n\n<what_ran>\n${lines.join('\n') || 'nothing'}\n</what_ran>` }, { role: 'assistant', content: said || '(done)' });
@@ -126,6 +133,8 @@ export async function chat(text: string, now: string, onText: (delta: string) =>
         steps.push(...stepsOf(results[i]));
         failed = results[i].is_error && typeof results[i].content === 'string' ? String(results[i].content) : '';
       });
+      const end = closing(text, calls, results);
+      if (end) { onText(`${said ? ' ' : ''}${end}`); break; }   // shown, not remembered: it can quote the screen
       turn.push({ role: 'assistant', content: reply.content }, { role: 'user', content: results });
     }
     // Text only: replaying thinking, tool calls and screenshots would tie the history to this model,

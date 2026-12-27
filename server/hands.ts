@@ -372,7 +372,7 @@ export function riskLine(name: string, input: Record<string, any>, failed: boole
   return `${tool}${el}${chars}: ${failed ? 'failed' : 'ok'}`;
 }
 
-export interface Outcome { state: 'done' | 'stopped' | 'refused'; notes: string[]; did: string[] }   // did: actions that ran, in Bob's words, not the model's
+export interface Outcome { state: 'done' | 'stopped' | 'refused'; notes: string[]; did: string[]; ending?: string }   // did: actions that ran, in Bob's words, not the model's. ending: his closing sentence
 interface Did { line: string; risk: string; failed: boolean; pixels: boolean; wantShot: boolean; zoom?: string }
 /** What one step's actions need to know. `granted`: his own question you just allowed.
  *  It covers the one action right after it, if that is what it asked about, and is gone after that either way.
@@ -382,6 +382,7 @@ export interface Ctx {
   scale: number; report: Report; signal: AbortSignal; task: string; app: string; appId?: string; history: History;
   elements: Element[]; windows: Win[]; granted: { said: string }; typed: Map<string, string>; step: number;
   acted?: string[];   // actions that ran so far
+  moved?: boolean;    // something was clicked, pressed or opened earlier in this step
   opening?: { url: string } | { path: string };   // where the `open` being checked will go
   hit?: string;       // what the click being checked lands on, for the record
 }
@@ -467,7 +468,8 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
   try {
     if (quick?.name === 'quit_app') {   // so does quitting: no model, no reopening to check
       const did = await quitApp(String(quick.input.app));
-      return { state: 'done', notes: [`${did[0].toUpperCase()}${did.slice(1)}.`], did: [did] };
+      const ending = `${did[0].toUpperCase()}${did.slice(1)}.`;
+      return { state: 'done', notes: [ending], did: [did], ending };
     }
     const first: Ctx = { scale: 1, report, signal: ac.signal, task, app: 'the front app', history: new History(), elements: [], windows: [],
       granted: { said: '' }, typed: new Map(), step: 1 };
@@ -475,7 +477,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       if (await gate('open', quick.input, first)) return { state: 'stopped', notes: [`I didn't open ${quick.input.target}.`], did: [] };
       await open(first.opening!);
       taskApp = String(quick.input.target);
-      return { state: 'done', notes: [`Opened ${quick.input.target}.`], did: [`opened ${quick.input.target}`] };
+      return { state: 'done', notes: [`Opened ${quick.input.target}.`], did: [`opened ${quick.input.target}`], ending: `Opened ${quick.input.target}.` };
     }
     let info = await act<Info>('info');
     if (!info.accessibility || (!info.screen && !quick)) info = await setup(info, report, ac.signal);
@@ -551,7 +553,10 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       const u = reply.usage;
       console.log(`[bob] hands step ${step} ${model}: ${u.input_tokens} in (+${u.cache_read_input_tokens ?? 0} cached), ${u.output_tokens} out, ${needShot ? 'screenshot' : 'no screenshot'}, ${elements.length} elements`);
       if (reply.stop_reason === 'refusal') return { state: 'refused', notes: [...notes, 'I declined that one.'], did: acted };
-      if (!reply.content.some((b) => b.type === 'tool_use')) return await finish(task, notes, acted);
+      if (!reply.content.some((b) => b.type === 'tool_use')) {
+        const spoke = reply.content.some((b) => b.type === 'text' && b.text.trim());
+        return { ...await finish(task, notes, acted), ending: spoke ? notes.at(-1)?.replace(/^Step \d+:\s*/i, '') : undefined };
+      }
       }
 
       for (const d of did) history.did(step, d.line, d.risk);
@@ -590,6 +595,33 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
   }
 }
 
+/** Waits for the screen to change and then hold still, at most `ms`: the fixed pause is only the limit. The full time when
+ *  nothing changes or the app shares too little to tell. */
+export async function settle(ms: number): Promise<void> {
+  const end = Date.now() + ms;
+  for (let last = '', since = 0; ;) {
+    const l = await act<{ key: string; changed: boolean; count: number }>('look').catch(() => undefined);
+    if (!l?.changed || l.count < 5) last = '';
+    else if (l.key !== last) { last = l.key; since = Date.now(); }
+    else if (Date.now() - since >= 300) return;
+    const left = end - Date.now();
+    if (left <= 0) return;
+    await sleep(Math.min(100, left));
+  }
+}
+
+const TEXT = /^AX(TextField|TextArea|ComboBox)$/;
+const focus = () => act<{ role?: string; empty?: boolean }>('inspect').catch(() => undefined);
+/** Up to `ms` for what has focus to look right; what it was at the end either way. */
+async function focusUntil(ok: (f?: { role?: string; empty?: boolean }) => boolean, ms: number) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const f = await focus();
+    if (ok(f) || Date.now() >= end) return f;
+    await sleep(50);
+  }
+}
+
 /** Runs one step's actions in order and stops at the first failure. Each returns a line for the history. */
 export async function perform(calls: { id: string; name: string; input: unknown }[], ctx: Ctx): Promise<Did[]> {
   const { scale, report, signal, elements } = ctx;
@@ -606,6 +638,9 @@ export async function perform(calls: { id: string; name: string; input: unknown 
     const label = `${c.name} ${JSON.stringify(input)}`;
     report({ session: 'hands', work: { task: ctx.task, step: ctx.step, doing: doing(c.name, input, elements) } });
     try {
+      // A click just now may still be opening the field: typed too early, the words are lost and get typed again.
+      // Before the check, so what is checked is what gets the keys.
+      if (c.name === 'type' && ctx.moved) await focusUntil((f) => TEXT.test(f?.role ?? ''), 1000);
       const blocked = c.name === 'ask_user' ? undefined : await gate(c.name, input, ctx);
       if (blocked) throw new HandsError(blocked);
       if (signal.aborted) throw new Error('stopped');   // you stopped him while this was being checked
@@ -623,7 +658,7 @@ export async function perform(calls: { id: string; name: string; input: unknown 
           break;
         case 'open':
           await open(ctx.opening!);   // set by gate()
-          await sleep(800);   // give the app a moment to come forward
+          await settle(800);   // give the app a moment to come forward
           did.line = `opened ${input.target}`;
           break;
         case 'press_element':
@@ -634,17 +669,17 @@ export async function perform(calls: { id: string; name: string; input: unknown 
         case 'type_into':
           await show(input.element);
           await act('focus', { element: input.element });
-          await act('type', { text: input.text });
-          did.line = `typed ${JSON.stringify(input.text)} into #${input.element}`;
+          did.line = `typed ${JSON.stringify(input.text)} into #${input.element}${await typeText(input.text)}`;
           break;
         default: {
           const step = plan(c.name, input, scale);
-          if ('helper' in step) {
+          if (c.name === 'type') did.line = `${label}: ok${await typeText(input.text)}`;
+          else if ('helper' in step) {
             await act(step.helper, step.args);
             did.pixels = 'at' in step.args && step.args.at !== undefined;
           } else if (step.local === 'screenshot') did.wantShot = true;
           else if (step.local === 'zoom') did.zoom = await screenshot(step.region);
-          else if (step.local === 'wait') await sleep(step.ms);
+          else if (step.local === 'wait') await (step.ms <= 3000 ? settle(step.ms) : sleep(step.ms));   // longer is on purpose
           else {
             const p = await act<{ x: number; y: number }>('cursor');
             did.line = `pointer is at ${Math.round(p.x / scale)},${Math.round(p.y / scale)}`;
@@ -656,12 +691,22 @@ export async function perform(calls: { id: string; name: string; input: unknown 
       did.failed = true;
       did.line = `${label}: failed (${e instanceof Error ? e.message : e})`;
     }
+    if (!did.failed && !LOOKS.includes(c.name)) ctx.moved = true;
     if (!did.failed && !LOOKS.includes(c.name)) ctx.acted?.push(doing(c.name, input, elements) + (ctx.hit ? ` “${ctx.hit.slice(0, 40)}”` : ''));
     did.risk ||= riskLine(c.name, input, did.failed);
     out.push(did);
     if (did.failed) break;
   }
   return out;
+}
+
+/** Types, then says whether the words landed when the field can tell: not knowing, he types them again. */
+async function typeText(text: string): Promise<string> {
+  const before = await focus();
+  await act('type', { text });
+  if (!before?.empty || !text.trim() || text.endsWith('\n')) return '';   // only a field that was empty can tell; Return may have sent it
+  const after = await focusUntil((f) => f?.empty === false, 400);
+  return after?.empty === false ? ' (the text is in the field)' : after?.empty ? ' (the field still looks empty)' : '';
 }
 
 const LOOKS = ['ask_user', 'screenshot', 'zoom', 'wait', 'cursor_position', 'mouse_move'];   // these change nothing
@@ -788,7 +833,7 @@ export async function useTool(block: Anthropic.ToolUseBlock, report: Report): Pr
       const out = await runTask((block.input as { task: string }).task, report);
       report({ session: 'hands', state: out.state === 'done' ? 'done' : 'failed', ended: true, bubble: out.notes.at(-1) ?? out.state, project: taskApp || undefined,
         meta: stepsTaken ? `${stepsTaken} step${stepsTaken > 1 ? 's' : ''}` : undefined });
-      return result(JSON.stringify({ state: out.state, actions: out.did.slice(-10), notes: out.notes.slice(-6) }));
+      return result(JSON.stringify({ state: out.state, actions: out.did.slice(-10), notes: out.notes.slice(-6), ending: out.ending }));
     }
     return result(`Unknown tool ${block.name}`, true);
   } catch (e) {

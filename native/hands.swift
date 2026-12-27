@@ -262,14 +262,23 @@ func value(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
   var v: CFTypeRef?
   return AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success ? v : nil
 }
-func text(_ e: AXUIElement, _ name: String) -> String? {
-  guard let s = value(e, name) as? String else { return nil }
+func text(_ e: AXUIElement, _ name: String) -> String? { short(value(e, name)) }
+func short(_ v: Any?) -> String? {
+  guard let s = v as? String else { return nil }
   let t = s.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
   return t.isEmpty ? nil : String(t.prefix(60))
 }
-func frame(_ e: AXUIElement) -> CGRect? {
-  guard let p = value(e, kAXPositionAttribute), let s = value(e, kAXSizeAttribute),
-        CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID() else { return nil }
+func frame(_ e: AXUIElement) -> CGRect? { rect(value(e, kAXPositionAttribute), value(e, kAXSizeAttribute)) }
+/// Several attributes in one question to the app: a big window has thousands of parts, and asking one by one took seconds.
+func values(_ e: AXUIElement, _ names: [String]) -> [String: CFTypeRef] {
+  var out: CFArray?
+  guard AXUIElementCopyMultipleAttributeValues(e, names as CFArray, AXCopyMultipleAttributeOptions(), &out) == .success,
+        let list = out as? [CFTypeRef], list.count == names.count else { return [:] }
+  // What an element doesn't have comes back as an error value in its place.
+  return Dictionary(uniqueKeysWithValues: zip(names, list).filter { CFGetTypeID($1) != AXValueGetTypeID() || AXValueGetType($1 as! AXValue) != .axError })
+}
+func rect(_ p: CFTypeRef?, _ s: CFTypeRef?) -> CGRect? {
+  guard let p, let s, CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID() else { return nil }
   var pt = CGPoint.zero, sz = CGSize.zero
   AXValueGetValue(p as! AXValue, .cgPoint, &pt)
   AXValueGetValue(s as! AXValue, .cgSize, &sz)
@@ -363,9 +372,11 @@ func secretApp(_ app: NSRunningApplication?) -> Bool {
   return ["password", "keychain", "bitwarden", "lastpass", "dashlane", "keeper", "enpass", "keepass"].contains { id.contains($0) }
 }
 
+let PARTS = [kAXRoleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+             kAXPlaceholderValueAttribute, kAXValueAttribute, kAXChildrenAttribute]
 /// Visible controls and labels of the task app's front window, then of its other windows (side by side,
 /// behind), each tagged with its window. The front window gets most of the room. Secure fields are left out.
-func readElements(limit: Int) -> [String: Any] {
+func readElements(limit: Int, until: Date = .distantFuture) -> [String: Any]? {
   elements = []
   guard targetPid != 0 else { return ["elements": [], "windows": []] }
   let screen = NSScreen.screens.first?.frame ?? .zero
@@ -401,11 +412,12 @@ func readElements(limit: Int) -> [String: Any] {
     var stack: [AXUIElement] = [root]
     while let e = stack.popLast(), count < cap, visited < 4000 {
       visited += 1
-      let role = text(e, kAXRoleAttribute) ?? ""
-      if text(e, kAXSubroleAttribute) == "AXSecureTextField" { continue }   // password fields: not listed, not walked
-      if let f = frame(e), f.width >= 4, f.height >= 4, f.intersects(screen) {
-        let name = text(e, kAXTitleAttribute) ?? text(e, kAXDescriptionAttribute) ?? text(e, kAXPlaceholderValueAttribute)
-        let val = text(e, kAXValueAttribute)
+      if Date() > until { return nil }
+      let has = values(e, PARTS), role = short(has[kAXRoleAttribute]) ?? "", sub = short(has[kAXSubroleAttribute])
+      if sub == "AXSecureTextField" { continue }   // password fields: not listed, not walked
+      if let f = rect(has[kAXPositionAttribute], has[kAXSizeAttribute]), f.width >= 4, f.height >= 4, f.intersects(screen) {
+        let name = short(has[kAXTitleAttribute]) ?? short(has[kAXDescriptionAttribute]) ?? short(has[kAXPlaceholderValueAttribute])
+        let val = short(has[kAXValueAttribute])
         // A label that only repeats the control just before it (a link's own text) adds nothing.
         let echo = (out.last?["name"] as? String) == val
         let keep = ACTIONABLE.contains(role) || (role == "AXStaticText" && val != nil && !echo && labels < labelCap)
@@ -415,15 +427,39 @@ func readElements(limit: Int) -> [String: Any] {
           elements.append(e)
           var item: [String: Any] = ["id": elements.count, "win": i, "role": role, "x": f.minX, "y": f.minY, "w": f.width, "h": f.height]
           if let name { item["name"] = name }
-          if let sub = text(e, kAXSubroleAttribute) { item["subrole"] = sub }   // AXSecureTextField: a password field
+          if let sub { item["subrole"] = sub }   // AXSecureTextField: a password field
           if let val, val != name { item["value"] = val }
           out.append(item)
         }
       }
-      if let kids = value(e, kAXChildrenAttribute) as? [AXUIElement] { stack.append(contentsOf: kids.reversed()) }
+      if let kids = has[kAXChildrenAttribute] as? [AXUIElement] { stack.append(contentsOf: kids.reversed()) }
     }
   }
   return ["elements": out, "windows": windows]
+}
+
+/// Whether the app in front looks different from the last list he read, for waiting only as long as it takes to load.
+/// The numbered list stays as he read it: "#5" must keep meaning the same button. Only a fingerprint leaves here.
+var listed = ""
+func fingerprint(_ r: [String: Any]) -> String {
+  let d = (try? JSONSerialization.data(withJSONObject: r, options: .sortedKeys)) ?? Data()
+  return String(String(decoding: d, as: UTF8.self).hashValue)
+}
+func look() -> [String: Any] {
+  let keep = (elements, targetPid)
+  defer { (elements, targetPid) = keep }
+  if let front = NSWorkspace.shared.frontmostApplication?.processIdentifier { targetPid = front }
+  // An app that is still opening answers nothing, and each question would wait a second or more: ask one short one first.
+  let all = AXUIElementCreateSystemWide(), app = AXUIElementCreateApplication(targetPid)
+  AXUIElementSetMessagingTimeout(all, 0.1)   // for every element
+  defer { AXUIElementSetMessagingTimeout(all, 0) }   // 0: back to the usual
+  AXUIElementSetMessagingTimeout(app, 0.1)
+  var v: CFTypeRef?
+  guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &v) == .success else { return ["key": "", "changed": false, "count": 0] }
+  // A big window read in full would take longer than the pause it saves.
+  guard let r = readElements(limit: 150, until: Date().addingTimeInterval(0.3)) else { return ["key": "", "changed": false, "count": 0] }
+  let key = fingerprint(r)
+  return ["key": key, "changed": key != listed, "count": elements.count]
 }
 
 /// What a click at `at` would hit, or (without `at`) what has keyboard focus: for the risk check.
@@ -450,6 +486,7 @@ func inspect(_ at: CGPoint?) -> [String: Any] {
     out["app"] = owner.localizedName ?? ""
     out["appId"] = owner.bundleIdentifier ?? ""
   }
+  if at == nil, !secretive, let v = value(e, kAXValueAttribute) as? String { out["empty"] = v.isEmpty }   // never what it holds
   // A click often lands on a label inside a button: walk up a little to the control that owns it.
   var node: AXUIElement? = e
   for _ in 0..<3 {
@@ -540,7 +577,11 @@ func handle(_ cmd: [String: Any], reply: @escaping ([String: Any]) -> Void) thro
   case "inspect":
     reply(inspect(point(cmd)))
   case "elements":
-    reply(readElements(limit: cmd["limit"] as? Int ?? 150))
+    let r = readElements(limit: cmd["limit"] as? Int ?? 150) ?? [:]
+    listed = fingerprint(r)
+    reply(r)
+  case "look":
+    reply(look())
   case "point":   // only the drop moves: shows where an element action lands, the real pointer stays put
     glide(at) { reply([:]) }
   case "press":
