@@ -113,6 +113,23 @@ it('does not swap in another account', async () => {
   expect(saved().access_token).toBe('at');
 });
 
+it('signs out here even when OpenAI is unreachable, then lets another account in on the second try', async () => {
+  signedIn({ email: 'me@example.com' });
+  const f = vi.fn(async (_url: string, _init?: RequestInit): Promise<Response> => { throw new Error('offline'); });
+  vi.stubGlobal('fetch', f);
+  await gpt.signOut();
+  expect(saved()).toEqual({ host: 'urn:uuid:h', client_id: 'oaiapp_1', subject: 'me' });
+  expect(Object.fromEntries(f.mock.calls[0][1]!.body as URLSearchParams)).toEqual({ token: 'rt', token_type_hint: 'refresh_token', client_id: 'oaiapp_1' });
+  expect(gpt.signedIn()).toBe(false);
+  const other = await pretend({ claims: { sub: 'someone else' } });
+  await expect(other.done).rejects.toThrow(/once more/);
+  expect(other.asked.searchParams.get('prompt')).toBe('consent');
+  const again = await pretend({ claims: { sub: 'someone else' } });
+  await again.done;
+  expect(again.asked.searchParams.get('client_id')).toBe('dynamic_agent_client');
+  expect(saved().subject).toBe('someone else');
+});
+
 it('refuses a forged or stale ID token', () => {
   const check = (t: string) => () => gpt.verifyIdToken(t, { clientId: 'oaiapp_1', nonce: 'n' }, keys);
   expect(check(jwt())().sub).toBe('me');

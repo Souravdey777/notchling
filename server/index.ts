@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { checkLocal, LLMError, provider, ready, setProvider } from './llm.ts';
-import { signedIn, signIn } from './chatgpt.ts';
+import { signedIn, signIn, signOut } from './chatgpt.ts';
 import { keyName, saveKey } from './env.ts';
 import { answerQuestion, mcp, openQuestion } from './mcp.ts';
 import fs from 'node:fs';
@@ -119,30 +119,32 @@ function handleEvent(req: http.IncomingMessage, res: http.ServerResponse) {
 
 // Hold Fn: the page records while the key is down; on release it sends the audio to /dictate.
 // The app in front when you pressed it is where the text goes. A quick tap (under 0.3 s) is nothing.
-let dictateTo: Place = { app: '' }, fnAt = 0;
+let dictateTo: Promise<Place> = Promise.resolve({ app: '' }), fnAt = 0, typing = Promise.resolve();   // typing: one dictation at a time, in the order you said them
 watchFn(async (what) => {
   if (what === 'down') {
     fnAt = Date.now();
     broadcast({ dictate: 'start' });
-    dictateTo = await act<Place>('place').catch(() => ({ app: '' }));
+    dictateTo = act<Place>('place').catch(() => ({ app: '' }));
   } else broadcast({ dictate: what === 'up' && Date.now() - fnAt > 300 ? 'stop' : 'cancel' });
 });
 
 /** POST /dictate (body: 16 kHz mono WAV): transcribe, tidy for the front app, paste. -> {"text": "..."}. */
 function handleDictate(req: http.IncomingMessage, res: http.ServerResponse) {
+  const pressed = dictateTo;   // the next press changes it
   const chunks: Buffer[] = [];
   let size = 0;
   req.on('data', (c: Buffer) => { size += c.length; if (size <= MAX_AUDIO) chunks.push(c); });
-  req.on('end', async () => {
+  req.on('end', () => { typing = typing.then(async () => {
     const reply = (status: number, body: object) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
-    if (size > MAX_AUDIO) return reply(413, { error: 'That was too long for me.' });
+    if (size > MAX_AUDIO) return void reply(413, { error: 'That was too long for me.' });
     try {
       holdCursor('dictate', true);
       sayAtCursor('Writing…', 0);
       const heard = await transcribe(Buffer.concat(chunks));
       // An app asked for the first time takes a second or two to say where the caret is: look again now.
-      if (dictateTo.line === undefined) dictateTo = await act<Place>('place').catch(() => dictateTo);
-      const text = await tidy(heard, dictateTo);
+      let to = await pressed;
+      if (to.line === undefined) to = await act<Place>('place').catch(() => to);
+      const text = await tidy(heard, to);
       if (text) await paste(text);
       sayAtCursor(text ? '' : "I didn't catch that", text ? 1 : 2000);
       holdCursor('dictate', false, text ? 300 : 2000);
@@ -154,7 +156,7 @@ function handleDictate(req: http.IncomingMessage, res: http.ServerResponse) {
       holdCursor('dictate', false, 4000);
       reply(500, { error: msg });
     }
-  });
+  }); });
 }
 
 /** POST /listen (body: 16 kHz mono WAV) -> {"text": "..."} or {"error": "..."}. Transcribed locally. */
@@ -368,7 +370,7 @@ function refreshPerms() {
   permsAt = Date.now();
   act<{ accessibility: boolean; screen: boolean }>('info').then((i) => { perms = { accessibility: i.accessibility, screen: i.screen }; }, () => {});
 }
-const handleNow = (res: http.ServerResponse) => { refreshPerms(); sendJson(res, { ...ambient.now(), perms }); };
+const handleNow = (res: http.ServerResponse) => { refreshPerms(); sendJson(res, { ...ambient.now(), perms, chatgpt: signedIn() }); };
 
 /** POST /settings (tray): {awake, meetings, music, water, bed, health}, any subset. */
 async function handleSettings(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -441,6 +443,10 @@ server.on('request', (req, res) => {
     return;
   }
   if (req.method === 'POST' && path === '/brain') return void handleBrain(req, res);
+  if (req.method === 'POST' && path === '/signout') {   // tray: Sign out of ChatGPT
+    signOut().then(() => { if (!ready()) broadcast({ pick: 'now' }); res.writeHead(204).end(); });
+    return;
+  }
   if (path === '/mcp') return req.method === 'POST' ? void handleMcp(req, res) : void res.writeHead(405, { Allow: 'POST' }).end();
   if (req.method === 'POST' && path === '/answer') {   // the island: what you picked for Claude Code's question
     readJson(req, 512).then(({ id, choice }) => res.writeHead(answerQuestion(id, choice) ? 204 : 410).end());

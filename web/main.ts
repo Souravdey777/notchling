@@ -447,17 +447,19 @@ function dictate(what: 'start' | 'stop' | 'cancel') {
     rec.done.then(async (wav) => {
       if (wav && !rec.cancelled) await fetch('/dictate', { method: 'POST', body: wav }).catch(() => {});
     }, () => fetch('/say', { method: 'POST', body: JSON.stringify({ text: 'Allow the microphone for Bob the Notchling to dictate', ms: 4000 }) }).catch(() => {}))
-      .finally(() => {
-        if (dictation === rec) dictation = undefined;
-        dictatedAt = performance.now();
-        micDot.hidden = !handsFree;
-        micDot.style.setProperty('--level', '0');
-      });
+      .finally(() => { dictatedAt = performance.now(); if (dictation === rec) endDictation(); });   // it can end itself: the 60 s cap, no mic
     return;
   }
   if (!dictation) return;
   if (what === 'cancel') dictation.cancelled = true;
   dictation.stop();
+  endDictation();   // now, not once it's typed: you may hold fn again right away
+}
+function endDictation() {
+  dictation = undefined;
+  dictatedAt = performance.now();
+  micDot.hidden = !handsFree;
+  micDot.style.setProperty('--level', '0');
 }
 // Whisper's usual guesses at silence or room noise: not worth a turn.
 const NOISE = /^\W*$|^\W*(\[.*\]|\(.*\)|thank you\.?|thanks for watching!?|you|bye\.?)\W*$/i;

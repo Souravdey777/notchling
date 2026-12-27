@@ -201,6 +201,7 @@ const ACTIONS = {
   shortcut: (key, k) => { prefs[key] = k; save(); bindShortcuts(); applyPrefs(); },
   focus: (on) => post('pomodoro', { on }).catch(() => {}),
   toggle,
+  signOut: () => post('signout', {}).catch(() => {}),
   brain: (id) => { prefs.provider = id; save(); sendProvider(true); },
   keys: () => { const env = path.join(BOB_HOME, '.env'); fs.mkdirSync(BOB_HOME, { recursive: true, mode: 0o700 }); if (!fs.existsSync(env)) fs.writeFileSync(env, '# Paste your key after the = of the brain you use. Bob reads it on your next message.\nANTHROPIC_API_KEY=\nGEMINI_API_KEY=\n\n# Another AI service, if it speaks the OpenAI chat format:\nAI_URL=\nAI_API_KEY=\nAI_MODEL=\n', { mode: 0o600 }); fs.chmodSync(env, 0o600); shell.openPath(env); },
   allow,
@@ -225,7 +226,7 @@ async function openMenu(show) {
   ]);
   show(Menu.buildFromTemplate(menuItems({
     version: app.getVersion(), update, listening, micMuted: mic === 0, micFixed: Number.isNaN(mic), visible: win.isVisible(),
-    track: now.track ?? null, focusEnds: now.focusEnds ?? 0, prefs, login: app.isPackaged ? app.getLoginItemSettings() : undefined, perms: permissions(now.perms),
+    track: now.track ?? null, focusEnds: now.focusEnds ?? 0, prefs, chatgpt: now.chatgpt === true, login: app.isPackaged ? app.getLoginItemSettings() : undefined, perms: permissions(now.perms),
   }, ACTIONS)));
 }
 const trayMenu = () => openMenu((m) => tray.popUpContextMenu(m));

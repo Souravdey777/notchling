@@ -70,15 +70,16 @@ For item 3: Claude Code gets only "say" and "ask". Questions are labelled as com
 - [x] Ask for your approval again after an "access denied", as OpenAI's docs say
 - [x] Send one request and get an answer
 - [x] **You:** sign in with your Plus account
-- [ ] **You:** in the app, try a chat, a dictation, and one hands task with a screenshot and an Allow
+- [x] **You:** in the app, try a chat and a dictation
+- [ ] **You:** one hands task with ChatGPT where he takes several steps and asks before sending. The log of the first test shows only a web search
 - [ ] **You:** go or no-go. On a no-go, take ChatGPT out of the menu, the first-run choice and the README
 
 ### 2. Finish the ChatGPT brain
-- [ ] Connect it to `complete()`, so chat, dictation, hands and the safety checks all use it (dictation, the safety check, a tool call and a picture work on the real service; hands not tried)
+- [x] Connect it to `complete()`, so chat, dictation, hands and the safety checks all use it
 - [x] Refresh the sign-in when it expires
-- [ ] Add Sign out
-- [ ] Menu (only a plain "ChatGPT" choice so far): "Continue with ChatGPT", "Using ChatGPT plan", manage usage link, note that screenshots go to OpenAI
-- [ ] One clear sentence each for: plan limit reached, no internet, sign-in expired (built)
+- [x] Add Sign out
+- [x] Menu: "Continue with ChatGPT", "Using your plan", usage link, sign out, and a note that screenshots go to OpenAI
+- [x] One clear sentence each for: plan limit reached, no internet, sign-in expired (tested offline)
 - [x] Offline tests, including that a failed safety check still asks you
 
 ### 3. Safety fixes (never dropped)
@@ -99,7 +100,7 @@ For item 3: Claude Code gets only "say" and "ask". Questions are labelled as com
 - [x] Open at login, off by default, with a clear message if macOS refuses (needs a try in the installed app)
 - [x] Other AI services: address, key and model in `.env`, and docs (not tried with a real service)
 - [x] Shortcuts: change talk and mute from the menu. No warning when a key is taken: macOS doesn't tell apps
-- [ ] Dictation: holding fn again while the last one is being written loses the second one
+- [x] Dictation: hold fn again while the last one is being written, and both are typed, in order (needs a try by voice)
 
 ### 5. Test the real app (Mon 10:00, after the freeze)
 - [ ] All tests and the type check pass

@@ -53,7 +53,7 @@ export function encodeWav(samples: Float32Array, rate = RATE): ArrayBuffer {
  * only stop() (or the 60 s cap) does: hold-Fn dictation, where you stop by letting go.
  */
 export function record(onLevel?: (level: number) => void, held = false) {
-  let stop = () => {};
+  let stopped = false, stop = () => { stopped = true; };   // let go before the mic opened: it closes again at once
   const done = (async (): Promise<Blob | null> => {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
     const ctx = new AudioContext({ sampleRate: RATE });
@@ -67,6 +67,7 @@ export function record(onLevel?: (level: number) => void, held = false) {
     let spoke = false;
     await new Promise<void>((resolve) => {
       stop = resolve;
+      if (stopped) return resolve();
       proc.onaudioprocess = (e) => {
         const data = new Float32Array(e.inputBuffer.getChannelData(0));
         chunks.push(data);

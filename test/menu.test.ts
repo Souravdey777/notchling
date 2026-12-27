@@ -26,6 +26,14 @@ describe('menu', () => {
     expect(find(items, "Bob's brain: Gemini")).toBeDefined();
     expect(find(items, 'Sound effects')?.checked).toBe(false);   // muted
   });
+  it('offers Sign out only while signed in to ChatGPT', () => {
+    expect(find(menuItems(base, a), 'Sign out')).toBeUndefined();
+    expect(find(menuItems(base, a), 'ChatGPT')?.sublabel).toMatch(/^Continue with ChatGPT/);
+    const items = menuItems({ ...base, chatgpt: true }, a);
+    expect(find(items, 'ChatGPT')?.sublabel).toMatch(/screenshots he takes go to OpenAI/);
+    find(items, 'Sign out')!.click!();
+    expect(calls.at(-1)![0]).toBe('signOut');
+  });
   it("disables mic mute when this mic's level can't be set", () => {
     const row = find(menuItems({ ...base, micFixed: true }, a), 'Mute my mic') as Item & { enabled?: boolean };
     expect(row.enabled).toBe(false);

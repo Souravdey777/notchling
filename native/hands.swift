@@ -640,7 +640,8 @@ NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { e in
 var fnDown = false
 NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { e in
   if e.type == .keyDown {
-    if fnDown { fnDown = false; send(["event": "fn", "cancel": true]) }
+    // Not his own ⌘V: he may still be typing the last thing you said.
+    if fnDown, e.cgEvent?.getIntegerValueField(.eventSourceUserData) != MARK { fnDown = false; send(["event": "fn", "cancel": true]) }
     return
   }
   guard e.keyCode == 63 else { return }

@@ -87,8 +87,8 @@ export async function signIn(open: (url: string) => void = openBrowser, timeout 
   url.search = new URLSearchParams({
     client_id: saved.client_id ?? NEW_CLIENT,
     ...(saved.client_id ? {} : { agent_name_hint: 'Bob the Notchling' }),
-    // Registered but never approved: OpenAI only asks you again if told to.
-    ...(saved.client_id && !saved.subject ? { prompt: 'consent' } : {}),
+    // Known here but not signed in: OpenAI only asks for your approval again if told to.
+    ...(saved.client_id && !saved.refresh_token ? { prompt: 'consent' } : {}),
     ext_agent_host_id: saved.host,
     response_type: 'code', redirect_uri: redirect, resource: API,
     scope: `openid profile email offline_access resource.invoke ${PLAN}`,
@@ -124,7 +124,11 @@ export async function signIn(open: (url: string) => void = openBrowser, timeout 
     });
     const { keys } = await (await fetch(`${ISSUER}/.well-known/jwks.json`, { signal: AbortSignal.timeout(30_000) })).json() as { keys: Jwk[] };
     const who = verifyIdToken(t.id_token ?? '', { clientId, nonce }, keys);
-    if (saved.subject && saved.subject !== who.sub) throw new LLMError('That was a different ChatGPT account from last time.');
+    if (saved.subject && saved.subject !== who.sub) {
+      if (saved.refresh_token) throw new LLMError('That was a different ChatGPT account from last time.');
+      save({ host: saved.host });   // signed out: a new account needs its own registration
+      throw new LLMError('That was a different ChatGPT account from last time. Try once more to use it.');
+    }
     if (!(t.scope ?? '').split(' ').includes(PLAN)) throw new LLMError("ChatGPT didn't give me permission to use your plan.");
     if (!t.refresh_token) throw new LLMError("ChatGPT's sign-in reply was incomplete. Try again.");
     save({ host: saved.host, client_id: clientId, subject: who.sub, email: who.email, ...fresh(t) });
@@ -160,6 +164,18 @@ export async function accessToken(force = false): Promise<string> {
     }
   })().finally(() => { renewing = undefined; });
   return renewing;
+}
+
+/** Forgets the tokens here, and asks OpenAI to cancel them. The app's id stays, for signing in again. */
+export async function signOut() {
+  await renewing?.catch(() => {});   // it would save a new pair after us
+  const s = load();
+  if (!s) return;
+  save({ host: s.host, client_id: s.client_id, subject: s.subject });
+  if (!s.refresh_token || !s.client_id) return;
+  const ok = await fetch(`${ISSUER}/api/accounts/oauth/revoke`, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
+    body: new URLSearchParams({ token: s.refresh_token, token_type_hint: 'refresh_token', client_id: s.client_id }) }).then((r) => r.ok, () => false);
+  if (!ok) console.error("[bob] signed out here, but ChatGPT couldn't be told");
 }
 
 /** What went wrong, in one sentence. */
