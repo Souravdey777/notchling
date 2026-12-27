@@ -195,6 +195,21 @@ describe('risk gate', () => {
     Object.defineProperty(mac, 'focus', { configurable: true, writable: true, value: {} });
   });
 
+  it('never types into a terminal instead of the box he picked, and keeps note of a key that may have gone out', async () => {
+    const code = { app: 'Code', appId: 'com.microsoft.VSCode' };
+    const box = { ...ctx([]), granted: { said: '' }, app: 'Code', appId: code.appId, windows: [{ app: 'Code', title: '', front: true }],
+      elements: [{ id: 1, win: 0, role: 'AXTextField', name: 'Search', x: 0, y: 0, w: 9, h: 9 }] };
+    mac.focus = { ...code, role: 'AXTextArea', label: 'Terminal 1' };
+    expect((await perform([call('type_into', { element: 1, text: 'ls' })], box))[0].failed).toBe(true);
+    // Stopped while the key was on its way: it may have changed the line.
+    const c: Ctx = { ...ctx([]), granted: { said: '' }, typed: new Map([[code.appId, 'rm x']]) };
+    let looks = 0;
+    Object.defineProperty(mac, 'focus', { configurable: true, get: () => (looks++ ? {} : { ...code, role: 'AXTextArea' }) });
+    expect((await perform([call('key', { text: 'Tab' })], c))[0].failed).toBe(true);
+    expect(c.typed.get(code.appId)).toBe('rm x[tab]');
+    Object.defineProperty(mac, 'focus', { configurable: true, writable: true, value: {} });
+  });
+
   it('gives your app the front back after you click Allow, before any keys', async () => {
     const messages = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };
     mac.focus = messages;

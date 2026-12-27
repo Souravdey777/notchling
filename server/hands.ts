@@ -16,7 +16,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { promisify } from 'node:util';
 import type { BuddyEvent } from './events.ts';
-import { check, checkPaste, checkPath, coveredBy, decide, openTarget, pastes, POINTER, pressed, typable, typedAfter, type Target } from './risk.ts';
+import { check, checkPaste, checkPath, coveredBy, decide, openTarget, pastes, POINTER, pressed, shell, typable, typedAfter, type Target } from './risk.ts';
 import { doubt, unsupported } from './claims.ts';
 
 const TASK_LIMIT = 5 * 60_000;
@@ -691,9 +691,11 @@ export async function perform(calls: { id: string; name: string; input: unknown 
       }
     } catch (e) {
       did.failed = true;
-      // The check already noted this as typed. It may not have gone out, or only partly: what was on the line still counts, and so do these words.
+      // The check already noted this as typed. It may not have gone out, or only partly: what was on the line still counts, and so does this:
+      // the words, or what the check wrote down for a paste, a key or a click. Only a Return leaves nothing, so the old line stays.
       for (const at of new Set([...lines.keys(), ...ctx.typed.keys()])) if (lines.get(at) !== ctx.typed.get(at)) {
-        ctx.typed.set(at, `${lines.get(at) ?? ''}${/^type/.test(c.name) ? String(input.text ?? '').replace(/\n+$/, '') : ''}`);
+        const old = lines.get(at) ?? '';
+        ctx.typed.set(at, /^type/.test(c.name) ? old + String(input.text ?? '').replace(/\n+$/, '') : ctx.typed.get(at) || old);
       }
       did.line = `${label}: failed (${e instanceof Error ? e.message : e})`;
     }
@@ -711,9 +713,10 @@ export async function perform(calls: { id: string; name: string; input: unknown 
 async function stillThere(ctx: Ctx) {
   const was = ctx.judged;
   const sameApp = (f?: Target) => !!was && !!f?.app && (was.appId && f.appId ? f.appId === was.appId : f.app === was.app);
-  // A field from the list may hand the caret to a part of itself, and some apps don't name what has focus: only a clear mismatch counts.
+  // A field from the list may hand the caret to a part of itself, and some apps don't name what has focus: only a clear mismatch counts,
+  // and never a box swapped for a terminal, where the same words run.
   const same = (f?: Target) => sameApp(f) && (was!.listed
-    ? !f!.role || (f!.role === was!.role ? !f!.label || !was!.label || f!.label === was!.label : TEXT.test(f!.role))
+    ? shell(f) === shell(was) && (!f!.role || (f!.role === was!.role ? !f!.label || !was!.label || f!.label === was!.label : TEXT.test(f!.role)))
     : f!.role === was!.role && f!.subrole === was!.subrole && f!.label === was!.label);
   const f = await focusUntil(same, 600);   // an app takes a moment to come forward
   if (ctx.signal.aborted) throw new Error('stopped');

@@ -56,7 +56,7 @@ const search = (t?: Target) => t?.subrole === 'AXSearchField' || /^(search|find|
 // bundle id, since names get translated. An app missing here keeps the quick check.
 const SHELL_APP = /terminal|termius|iterm|ghostty|\bwarp\b|kitty|alacritty|wezterm|\bhyper\b|\btabby\b|\brio\b|^code\b|visual studio code|vscod|cursor|windsurf|antigravity|\bkiro\b|\bzed\b|jetbrains|android.studio|\bnova\b|emacs|macvim/i;
 // Not their one-line boxes (find, go to file). No role at all counts: some terminals share no accessibility info.
-const shell = (t?: Target) => [t?.app, t?.appId].some((a) => a && SHELL_APP.test(a)) && !/^AX(TextField|ComboBox)$/.test(t?.role ?? '');
+export const shell = (t?: Target) => [t?.app, t?.appId].some((a) => a && SHELL_APP.test(a)) && !/^AX(TextField|ComboBox)$/.test(t?.role ?? '');
 const RUN_KEY = /(^|\+)return$|(^|\+)ctrl\+(\w+\+)*[jmo]$/;   // a shell takes ctrl+j, ctrl+m and ctrl+o as Return
 // All of it, never cut: whatever is left out is where a second command hides. The island scrolls a long one,
 // and takes no Allow until its end has been on screen.
