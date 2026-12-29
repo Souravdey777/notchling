@@ -207,4 +207,3 @@ By eye, on one still per second of the changed shots:
 - **Faster, on ChatGPT.** The times above are on Claude. Time the same task on ChatGPT before a film that shows ChatGPT says "faster".
 - **Shot 15, hearing you over music,** and **shot 17, the spoken yes,** need a try by voice on the installed app first.
 - **Shot 01 needs a moving Bob.** The free way slides the thumbnail art up. A short generated clip looks better but costs Higgsfield credits.
-- **Notion and Obsidian.** Bob sometimes leaves out the first line of a note there ("Notes for the demo"). Fix that before filming shots 07 and 08.
