@@ -137,7 +137,7 @@ Three things tie it together:
 
 | | 0.0.1 | Now | What the film can say |
 |---|---|---|---|
-| Open TextEdit and type two words, on Claude | 20.6, 21.1 and 66.1 s | 9.3, 9.9 and 8.3 s | "He's faster now" |
+| Open TextEdit and type two words, on Claude | 20.6, 21.1, 29.9 and 66.1 s | 8.3, 8.6, 9.3 and 9.9 s | "He's faster now" |
 | "Um", "uh", "hmm" removed | 12 of 12 | 12 of 12 | Show it, but never call it new |
 | Dictated text | One plain sentence | A list in Notes, usually a list and code marks on GitHub | This is the new part |
 | Dictation clean-up time | About 0.6 to 1.0 s | About 0.6 to 1.1 s | Nothing: it isn't faster |
