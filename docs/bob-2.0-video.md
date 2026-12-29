@@ -1,8 +1,8 @@
 # Bob 2.0 film: features, script, storyboard and build loop
 
-Updated 29 December 2026. **Status: script and storyboard waiting for approval. Nothing is animated yet.**
+Updated 29 December 2026. **Status: the sound is laid over the storyboard and waiting for approval. Nothing is animated yet.**
 
-21 shots, 76 seconds, 1920 x 1080, one continuous take, cut to fast music. The stills are in `videos/bob-2.0/` (kept out of git, like the first film).
+21 shots, 78 seconds, 1920 x 1080, one continuous take, cut to fast music. The stills are in `videos/bob-2.0/` (kept out of git, like the first film).
 
 ## 1. Everything that changed, 0.0.1 to 2.0
 
@@ -78,7 +78,7 @@ Three things tie it together:
 
 - **Maya's question** opens the day in shot 04 and is answered in shot 18.
 - **The light** goes from morning, to afternoon, to evening, to Bob's spotlight.
-- **The music** drives from the first second. It drops at full power when you say "Play the music", and cuts out for one beat when you lock the Mac.
+- **The music** drives from the first second. It goes quiet with "Dark mode", comes back in full when the song starts, and cuts out for one beat when you lock the Mac.
 
 ## 3. The script
 
@@ -126,45 +126,36 @@ Three things tie it together:
 | # | Seconds | Shot | What you see | How it leads on | From |
 |---|---|---|---|---|---|
 | 01 | 0 to 3.7 | **Bob 2.0 is here** | The first frame matches your thumbnail. Bob pulls himself up and looks at the notch. | The camera follows his eyes into the notch. | 2.0 |
-| 02 | 3.7 to 9.3 | **Your ChatGPT plan** | The cursor clicks “Continue with ChatGPT”. No API key: he runs on the Plus or Pro plan you already pay for. | The card folds on the beat. | 2.0 |
-| 03 | 9.3 to 11.2 | **Or bring your own** | Claude, Gemini, Ollama and LM Studio pop in, one on each beat. | The names fly up into the notch. | 0.0.1, 2.0 |
-| 04 | 11.2 to 16.7 | **Maya asks. Work first** | Maya’s message slides in. Then a tile drops for each coding agent: Claude Code, Codex, and a PR that’s ready. | The tiles fold into a question. | 0.0.1, 0.0.3 |
-| 05 | 16.7 to 20.5 | **Claude Code asks** | A question from Claude Code drops in. One click on Postgres, and it carries on. | The terminal drops away, and Notes is behind it. | 2.0 |
-| 06 | 20.5 to 26 | **Apple Notes** | You hold fn and talk. The “um” and “hmm” fade out, and a list is left. | On the bar, the page becomes Notion. | 0.0.1, 0.0.5 |
-| 07 | 26 to 27.9 | **Notion** | The same note, as a Notion page with real bullets. | On the bar, the page becomes Obsidian. | 0.0.5, 2.0 |
-| 08 | 27.9 to 29.8 | **Obsidian, and the rest** | The same note in Obsidian. The caption names the others: Bear, Craft and Word. | The page becomes an email. | 0.0.5, 2.0 |
-| 09 | 29.8 to 35.3 | **Gmail** | In Gmail, he lays it out as an email: greeting, message, sign-off. | The page becomes a GitHub comment. | 0.0.1, 2.0 |
-| 10 | 35.3 to 39.1 | **GitHub** | On GitHub, the file name gets its code marks. | The browser drops away. | 2.0 |
-| 11 | 39.1 to 40.9 | **Copy the text on screen** | One sentence, and the words in the picture are on your clipboard. | A clock appears in the notch. | 0.0.3 |
-| 12 | 40.9 to 42.8 | **The meeting** | The meeting is in the notch, two minutes early. One click joins it. | The light on the desk fades. | 0.0.3 |
-| 13 | 42.8 to 44.7 | **Dark mode** | The whole picture goes from white to evening, on the beat. | It stays dark until the end card. | 0.0.3 |
-| 14 | 44.7 to 48.4 | **Play the music** | The song lands in the notch, and the film’s music drops at full power. Bob bops. | The beat carries on under your voice. | 0.0.3 |
-| 15 | 48.4 to 52.1 | **Now, dinner** | Your words land as you say them, over the music. | The camera pulls back as Notes opens. | 0.0.1, 2.0 |
-| 16 | 52.1 to 57.7 | **He’s faster now** | Notes, address, Messages, typed: one step on each beat. | The camera glides up to the question. | 2.0 |
-| 17 | 57.7 to 63.3 | **Just say yes** | He never sends without asking. You answer out loud, and Allow lights up. | The blue of Allow becomes the sent bubble. | 0.0.1, 0.0.5, 2.0 |
-| 18 | 63.3 to 65.1 | **Maya has her answer** | The address lands, and Maya writes back. | The windows close. | 0.0.5, 2.0 |
-| 19 | 65.1 to 67 | **Lock my Mac** | The screen locks, and the music cuts out for one beat. | The light that’s left is Bob’s spotlight. | 0.0.3 |
-| 20 | 67 to 70.7 | **You helped me grow** | Bob waves on the stage where the first film ended. | The light grows to white on the last drop. | All |
-| 21 | 70.7 to 76.3 | **End card** | Icon, name, button and address, one on each beat. Then it holds. | The music ends with the card. | 2.0 |
+| 02 | 3.7 to 9.2 | **Your ChatGPT plan** | The cursor clicks “Continue with ChatGPT”. No API key: he runs on the Plus or Pro plan you already pay for. | The card folds on the beat. | 2.0 |
+| 03 | 9.2 to 11.1 | **Or bring your own** | Claude, Gemini, Ollama and LM Studio pop in, one on each beat. | The names fly up into the notch. | 0.0.1, 2.0 |
+| 04 | 11.1 to 16.6 | **Maya asks. Work first** | Maya’s message slides in. Then a tile drops for each coding agent: Claude Code, Codex, and a PR that’s ready. | The tiles fold into a question. | 0.0.1, 0.0.3 |
+| 05 | 16.6 to 20.3 | **Claude Code asks** | A question from Claude Code drops in. One click on Postgres, and it carries on. | The terminal drops away, and Notes is behind it. | 2.0 |
+| 06 | 20.3 to 25.9 | **Apple Notes** | You hold fn and talk. The “um” and “hmm” fade out, and a list is left. | On the bar, the page becomes Notion. | 0.0.1, 0.0.5 |
+| 07 | 25.9 to 27.7 | **Notion** | The same note, as a Notion page with real bullets. | On the bar, the page becomes Obsidian. | 0.0.5, 2.0 |
+| 08 | 27.7 to 29.5 | **Obsidian, and the rest** | The same note in Obsidian. The caption names the others: Bear, Craft and Word. | The page becomes an email. | 0.0.5, 2.0 |
+| 09 | 29.5 to 35.1 | **Gmail** | In Gmail, he lays it out as an email: greeting, message, sign-off. | The page becomes a GitHub comment. | 0.0.1, 2.0 |
+| 10 | 35.1 to 38.8 | **GitHub** | On GitHub, the file name gets its code marks. | The browser drops away. | 2.0 |
+| 11 | 38.8 to 42.5 | **Copy the text on screen** | One sentence, and the words in the picture are on your clipboard. | A clock appears in the notch. | 0.0.3 |
+| 12 | 42.5 to 44.3 | **The meeting** | The meeting is in the notch, two minutes early. One click joins it. | The light on the desk fades. | 0.0.3 |
+| 13 | 44.3 to 46.2 | **Dark mode** | The whole picture goes from white to evening, as the music goes quiet. | It stays dark until the end card. | 0.0.3 |
+| 14 | 46.2 to 49.9 | **Play the music** | You say it in the quiet part. The song lands in the notch exactly on the drop, and Bob bops. | The beat carries on under your voice. | 0.0.3 |
+| 15 | 49.9 to 53.5 | **Now, dinner** | Your words land as you say them, over the music. | The camera pulls back as Notes opens. | 0.0.1, 2.0 |
+| 16 | 53.5 to 59.1 | **He’s faster now** | Notes, address, Messages, typed: one step on each beat. | The camera glides up to the question. | 2.0 |
+| 17 | 59.1 to 64.6 | **Just say yes** | He never sends without asking. You answer out loud, and Allow lights up. | The blue of Allow becomes the sent bubble. | 0.0.1, 0.0.5, 2.0 |
+| 18 | 64.6 to 66.5 | **Maya has her answer** | The address lands, and Maya writes back. | The windows close. | 0.0.5, 2.0 |
+| 19 | 66.5 to 68.3 | **Lock my Mac** | The screen locks, and the music cuts out for one beat. | The light that’s left is Bob’s spotlight. | 0.0.3 |
+| 20 | 68.3 to 72 | **You helped me grow** | Bob waves on the stage where the first film ended. | The light grows to white on the last drop. | All |
+| 21 | 72 to 77.6 | **End card** | Icon, name, button and address, one on each beat. Then it holds. | The music ends with the card. | 2.0 |
 
 ## 5. Music and voices
 
 **Last time:** two Mixkit tracks, "Future Heartbreak City" (124 BPM) and "Digital Clouds" (129 BPM, slowed to 124). The music was already quick, but the shots were long, so the film felt slower than the song.
 
-**This time:** faster cuts on one driving track. Shots last 1 to 3 bars, and each one changes on the first beat of a bar. The times above assume 129 BPM and move to fit the final track.
+**This time:** "Beating Break" by Alejandro Magaña (Mixkit), chosen on 29 December. It runs at 130 BPM and starts at full energy. Shots last 1 to 3 bars, and each one changes on the first beat of a bar. The track's quiet part falls on "Dark mode", and its drop falls exactly where the song starts in shot 14. Before the thank-you, the music jumps to the track's own calm part and then to its real ending. `videos/bob-2.0/sound.py` holds the timing and the mix.
 
-| Track (Mixkit) | Length | Tags |
-|---|---|---|
-| Digital Clouds, already on disk | 0:30, would be looped | 129 BPM, used last time |
-| Techno Fest Vibes | 1:41 | powerful, propulsive |
-| Infected Vibes | 1:33 | propulsive, restless |
-| Beating Break | 1:31 | breakbeat, motivational |
-| House Fest | 2:14 | powerful, propulsive |
-| Let's Move | 2:15 | driving, glamorous |
+Mixkit's licence allows YouTube, social posts and online ads for free, with no TV or radio.
 
-Mixkit's licence allows YouTube, social posts and online ads for free, with no TV or radio. The tempo of the last five isn't measured yet: that needs the files.
-
-**Voices stay the same:** Bob's voice and the "You" voice from the first film. "On it." can be reused as recorded. The other lines are new, in the same two voices. Maya only writes messages, so nobody speaks for Maya.
+**Voices stay the same:** Bob's voice and the "You" voice from the first film. All 20 lines are newly recorded in those two voices. Maya only writes messages, so nobody speaks for Maya.
 
 ## 6. Compared with 0.0.1
 
@@ -217,4 +208,3 @@ By eye, on one still per second of the changed shots:
 - **Shot 15, hearing you over music,** and **shot 17, the spoken yes,** need a try by voice on the installed app first.
 - **Shot 01 needs a moving Bob.** The free way slides the thumbnail art up. A short generated clip looks better but costs Higgsfield credits.
 - **Notion and Obsidian.** Bob sometimes leaves out the first line of a note there ("Notes for the demo"). Fix that before filming shots 07 and 08.
-- **The song.** The tile in shot 14 must name the track the film really plays.
