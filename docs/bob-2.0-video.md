@@ -12,17 +12,17 @@ Updated 29 December 2026. **Status: the sound is laid over the storyboard and wa
 
 | Feature | Release | Shot |
 |---|---|---|
-| Claude Code sessions as tiles in the notch | 0.0.1 | 04 |
-| Codex, Cursor, OpenCode and Copilot CLI too | 0.0.3 | 04 |
-| "PR ready" tile, which clears itself after the merge | 0.0.3 | 04 |
-| Claude Code can say a line or ask you a question through Bob | 2.0 | 05 |
-| Hold fn to dictate anywhere, with "um" and "hmm" left out | 0.0.1 | 06 |
-| Dictation makes real notes with lists, in Apple Notes, Notion, Obsidian, Bear, Craft, Pages and Word | 0.0.5 | 06, 07, 08 |
-| Dictation fits the place: email, chat, notes, prompt, GitHub comment, one-line box, in websites too | 2.0 | 09, 10 |
+| Claude Code sessions as tiles in the notch | 0.0.1 | 02 |
+| Codex, Cursor, OpenCode and Copilot CLI too | 0.0.3 | 02 |
+| "PR ready" tile, which clears itself after the merge | 0.0.3 | 02 |
+| Claude Code can say a line or ask you a question through Bob | 2.0 | 03 |
+| Hold fn to dictate anywhere, with "um" and "hmm" left out | 0.0.1 | 04 |
+| Dictation makes real notes with lists, in Apple Notes, Notion, Obsidian, Bear, Craft, Pages and Word | 0.0.5 | 04, 05, 06 |
+| Dictation fits the place: email, chat, notes, prompt, GitHub comment, one-line box, in websites too | 2.0 | 07, 08 |
 | Two dictations in a row both land, with a space between them | 2.0 | - |
-| Meeting tile, and a clock in the notch when one is close | 0.0.3 | 12 |
+| Meeting tile, and a clock in the notch when one is close | 0.0.3 | 10 |
 | Camera check about 2 minutes before a meeting | 0.0.3 | - (needs a real face on camera) |
-| Copy the text on screen | 0.0.3 | 11 |
+| Copy the text on screen | 0.0.3 | 09 |
 | Read a QR code, free a port | 0.0.3 | - |
 | Keeps the Mac awake while an agent works | 0.0.3 | - |
 
@@ -30,39 +30,39 @@ Updated 29 December 2026. **Status: the sound is laid over the storyboard and wa
 
 | Feature | Release | Shot |
 |---|---|---|
-| The song playing gets its own tile and a place in the notch | 0.0.3 | 14 |
-| "Play", "pause" and "next song" by voice | 0.0.3 | 14 |
-| Instant commands with no AI: dark mode, lock, empty the trash, eject | 0.0.3 | 13, 19 |
+| The song playing gets its own tile and a place in the notch | 0.0.3 | 12 |
+| "Play", "pause" and "next song" by voice | 0.0.3 | 12 |
+| Instant commands with no AI: dark mode, lock, empty the trash, eject | 0.0.3 | 11, 19 |
 | Mute the mic everywhere with a shortcut | 0.0.3 | - |
 
 ### Doing things for you
 
 | Feature | Release | Shot |
 |---|---|---|
-| Uses your Mac while you watch | 0.0.1 | 15, 16 |
-| **Faster:** a short task takes about half the time | 2.0 | 01, 16 |
-| Hears you while he works, while he talks, and over music | 2.0 | 15, 17 |
-| You can answer his question by saying "yes" | 2.0 | 17 |
-| Always tells you how a task ended | 2.0 | 18 |
+| Uses your Mac while you watch | 0.0.1 | 13, 14 |
+| **Faster:** a short task takes about half the time | 2.0 | 14 |
+| Hears you while he works, while he talks, and over music | 2.0 | 13, 15 |
+| You can answer his question by saying "yes" | 2.0 | 15 |
+| Always tells you how a task ended | 2.0 | 16 |
 | Opens any app by whatever name you call it | 0.0.3 | - |
 
 ### Trust
 
 | Feature | Release | Shot |
 |---|---|---|
-| Asks before anything that matters | 0.0.1 | 17 |
+| Asks before anything that matters | 0.0.1 | 15 |
 | Asks before touching a window that isn't in front, and never reads password fields | 0.0.2 | - |
-| Keypad Enter gets the same check as Return | 0.0.4 | 17 (part of asking first) |
-| Asks before anything runs in a terminal, and before risky files | 0.0.5 | 17 (part of asking first) |
-| Says only what he really did | 0.0.5 | 18 |
+| Keypad Enter gets the same check as Return | 0.0.4 | 15 (part of asking first) |
+| Asks before anything runs in a terminal, and before risky files | 0.0.5 | 15 (part of asking first) |
+| Says only what he really did | 0.0.5 | 16 |
 | Lets go of held keys the moment you stop him, and asks before ejecting disks or restarting Finder | 2.0 | - |
 
 ### Getting started
 
 | Feature | Release | Shot |
 |---|---|---|
-| **Use the ChatGPT plan you already have, no API key** | 2.0 | 02 |
-| Choose ChatGPT, an API key or this Mac on the notch | 2.0 | 02, 03 |
+| **Use the ChatGPT plan you already have, no API key** | 2.0 | 01, 17 |
+| Choose ChatGPT, an API key or this Mac on the notch | 2.0 | 17, 18 |
 | Smaller download (209 MB, was 347 MB) and Homebrew | 0.0.2 | - |
 | API keys work without a restart | 0.0.4 | - |
 | Bob tells you about new versions | 0.0.3 | - |
@@ -76,17 +76,15 @@ In the morning Maya asks, "Where are we eating tonight?" There's work first, so 
 
 Three things tie it together:
 
-- **Maya's question** opens the day in shot 04 and is answered in shot 18.
+- **Maya's question** opens the day in shot 02, three seconds in, and is answered in shot 16.
 - **The light** goes from morning, to afternoon, to evening, to Bob's spotlight.
 - **The music** drives from the first second. It goes quiet with "Dark mode", comes back in full when the song starts, and cuts out for one beat when you lock the Mac.
 
 ## 3. The script
 
-**Part 1 · He’s back**
+**Part 1 · He’s Bob**
 
-- *Bob 2.0 is here.* **Bob:** "I’m back! And I’m faster now."
-- *Your ChatGPT plan.* **Bob:** "What should I think with?"
-- *Or bring your own.* (music only)
+- *Bob 2.0 is here.* **Bob:** "I’m Bob. I live in your notch, and I run on your ChatGPT plan."
 
 **Part 2 · Work**
 
@@ -98,7 +96,7 @@ Three things tie it together:
 - *Apple Notes.* **You:** "Um, notes for the demo, uh, fix the login, hmm, test the checkout, and, um, call Sam."
 - *Notion.* (music only)
 - *Obsidian, and the rest.* (music only)
-- *Gmail.* **You:** "Um, hi Sam, the login fix is ready. Can you test the checkout today? Thanks, Alex."
+- *Gmail.* **You:** "Hi Sam, the fix is ready. Can you test it? Thanks, Alex."
 - *GitHub.* **You:** "Looks good, just add a test for login dot ts."
 - *Copy the text on screen.* **You:** "Copy the text on screen."
 - *The meeting.* **Bob:** "Design review in two."
@@ -113,10 +111,15 @@ Three things tie it together:
 - *Now, dinner.* **You:** "Find the dinner place in my notes, and text the address to Maya."
 - *He’s faster now.* **Bob:** "On it."
 - *Just say yes.* **Bob:** "Okay to send it to Maya?" **You:** "Yes."
-- *Maya has her answer.* **Bob:** "Done!"
+- *Maya has her answer.* **Bob:** "Done! Maya has the address."
+
+**Part 6 · Bring your plan**
+
+- *Your ChatGPT plan.* **Bob:** "I can think with the ChatGPT plan you already have."
+- *Or bring your own.* (music only)
 - *Lock my Mac.* **You:** "Lock my Mac."
 
-**Part 6 · Thank you**
+**Part 7 · Thank you**
 
 - *You helped me grow.* **Bob:** "You helped me grow. Thank you!"
 - *End card.* **Bob:** "Enjoy your dinner!"
@@ -125,24 +128,24 @@ Three things tie it together:
 
 | # | Seconds | Shot | What you see | How it leads on | From |
 |---|---|---|---|---|---|
-| 01 | 0 to 3.7 | **Bob 2.0 is here** | The first frame matches your thumbnail. Bob pulls himself up and looks at the notch. | The camera follows his eyes into the notch. | 2.0 |
-| 02 | 3.7 to 9.2 | **Your ChatGPT plan** | The cursor clicks “Continue with ChatGPT”. No API key: he runs on the Plus or Pro plan you already pay for. | The card folds on the beat. | 2.0 |
-| 03 | 9.2 to 11.1 | **Or bring your own** | Claude, Gemini, Ollama and LM Studio pop in, one on each beat. | The names fly up into the notch. | 0.0.1, 2.0 |
-| 04 | 11.1 to 16.6 | **Maya asks. Work first** | Maya’s message slides in. Then a tile drops for each coding agent: Claude Code, Codex, and a PR that’s ready. | The tiles fold into a question. | 0.0.1, 0.0.3 |
-| 05 | 16.6 to 20.3 | **Claude Code asks** | A question from Claude Code drops in. One click on Postgres, and it carries on. | The terminal drops away, and Notes is behind it. | 2.0 |
-| 06 | 20.3 to 25.9 | **Apple Notes** | You hold fn and talk. The “um” and “hmm” fade out, and a list is left. | On the bar, the page becomes Notion. | 0.0.1, 0.0.5 |
-| 07 | 25.9 to 27.7 | **Notion** | The same note, as a Notion page with real bullets. | On the bar, the page becomes Obsidian. | 0.0.5, 2.0 |
-| 08 | 27.7 to 29.5 | **Obsidian, and the rest** | The same note in Obsidian. The caption names the others: Bear, Craft and Word. | The page becomes an email. | 0.0.5, 2.0 |
-| 09 | 29.5 to 35.1 | **Gmail** | In Gmail, he lays it out as an email: greeting, message, sign-off. | The page becomes a GitHub comment. | 0.0.1, 2.0 |
-| 10 | 35.1 to 38.8 | **GitHub** | On GitHub, the file name gets its code marks. | The browser drops away. | 2.0 |
-| 11 | 38.8 to 42.5 | **Copy the text on screen** | One sentence, and the words in the picture are on your clipboard. | A clock appears in the notch. | 0.0.3 |
-| 12 | 42.5 to 44.3 | **The meeting** | The meeting is in the notch, two minutes early. One click joins it. | The light on the desk fades. | 0.0.3 |
-| 13 | 44.3 to 46.2 | **Dark mode** | The whole picture goes from white to evening, as the music goes quiet. | It stays dark until the end card. | 0.0.3 |
-| 14 | 46.2 to 49.9 | **Play the music** | You say it in the quiet part. The song lands in the notch exactly on the drop, and Bob bops. | The beat carries on under your voice. | 0.0.3 |
-| 15 | 49.9 to 53.5 | **Now, dinner** | Your words land as you say them, over the music. | The camera pulls back as Notes opens. | 0.0.1, 2.0 |
-| 16 | 53.5 to 59.1 | **He’s faster now** | Notes, address, Messages, typed: one step on each beat. | The camera glides up to the question. | 2.0 |
-| 17 | 59.1 to 64.6 | **Just say yes** | He never sends without asking. You answer out loud, and Allow lights up. | The blue of Allow becomes the sent bubble. | 0.0.1, 0.0.5, 2.0 |
-| 18 | 64.6 to 66.5 | **Maya has her answer** | The address lands, and Maya writes back. | The windows close. | 0.0.5, 2.0 |
+| 01 | 0 to 3.7 | **Bob 2.0 is here** | The first frame matches your thumbnail. Bob says who he is, where he lives and what’s new, and looks up at the notch. | The camera follows his eyes into the notch. | 2.0 |
+| 02 | 3.7 to 9.2 | **Maya asks. Work first** | Maya’s question slides in, and it stays open until dinner. Then a tile drops for each coding agent: Claude Code, Codex, and a PR that’s ready. | The tiles fold into a question. | 0.0.1, 0.0.3 |
+| 03 | 9.2 to 12.9 | **Claude Code asks** | A question from Claude Code drops in. One click on Postgres, and it carries on. | The terminal drops away, and Notes is behind it. | 2.0 |
+| 04 | 12.9 to 18.5 | **Apple Notes** | You hold fn and talk. The “um” and “hmm” fade out, and a list is left. | On the bar, the page becomes Notion. | 0.0.1, 0.0.5 |
+| 05 | 18.5 to 20.3 | **Notion** | The same note, as a Notion page with real bullets. | On the bar, the page becomes Obsidian. | 0.0.5, 2.0 |
+| 06 | 20.3 to 22.2 | **Obsidian, and the rest** | The same note in Obsidian. The caption names the others: Bear, Craft and Word. | The page becomes an email. | 0.0.5, 2.0 |
+| 07 | 22.2 to 25.9 | **Gmail** | In Gmail, he lays it out as an email: greeting, message, sign-off. | The page becomes a GitHub comment. | 0.0.1, 2.0 |
+| 08 | 25.9 to 29.5 | **GitHub** | On GitHub, the file name gets its code marks. | The browser drops away. | 2.0 |
+| 09 | 29.5 to 33.2 | **Copy the text on screen** | One sentence, and the words in the picture are on your clipboard. | A clock appears in the notch. | 0.0.3 |
+| 10 | 33.2 to 36.9 | **The meeting** | The meeting is in the notch, two minutes early. One click joins it. | The light on the desk fades. | 0.0.3 |
+| 11 | 36.9 to 38.8 | **Dark mode** | The whole picture goes from white to evening, as the music goes quiet. | It stays dark until the end card. | 0.0.3 |
+| 12 | 38.8 to 42.5 | **Play the music** | You say it in the quiet part. The song lands in the notch exactly on the drop, and Bob bops. | The beat carries on under your voice. | 0.0.3 |
+| 13 | 42.5 to 46.2 | **Now, dinner** | Your words land as you say them, over the music. | The camera pulls back as Notes opens. | 0.0.1, 2.0 |
+| 14 | 46.2 to 49.9 | **He’s faster now** | Notes, address, Messages, typed: one step on each beat. | The camera glides up to the question. | 2.0 |
+| 15 | 49.9 to 55.4 | **Just say yes** | He never sends without asking. You answer out loud, and Allow lights up. | The blue of Allow becomes the sent bubble. | 0.0.1, 0.0.5, 2.0 |
+| 16 | 55.4 to 59.1 | **Maya has her answer** | The address lands, and Maya writes back. | The windows close, and Bob’s own card opens. | 0.0.5, 2.0 |
+| 17 | 59.1 to 64.6 | **Your ChatGPT plan** | The cursor clicks “Continue with ChatGPT”. No API key: he runs on the Plus or Pro plan you already pay for. | The other choices fly out of the card. | 2.0 |
+| 18 | 64.6 to 66.5 | **Or bring your own** | Claude, Gemini, Ollama and LM Studio pop in, one on each beat. | The names fly back into the notch. | 0.0.1, 2.0 |
 | 19 | 66.5 to 68.3 | **Lock my Mac** | The screen locks, and the music cuts out for one beat. | The light that’s left is Bob’s spotlight. | 0.0.3 |
 | 20 | 68.3 to 72 | **You helped me grow** | Bob waves on the stage where the first film ended. | The light grows to white on the last drop. | All |
 | 21 | 72 to 77.6 | **End card** | Icon, name, button and address, one on each beat. Then it holds. | The music ends with the card. | 2.0 |
@@ -151,11 +154,21 @@ Three things tie it together:
 
 **Last time:** two Mixkit tracks, "Future Heartbreak City" (124 BPM) and "Digital Clouds" (129 BPM, slowed to 124). The music was already quick, but the shots were long, so the film felt slower than the song.
 
-**This time:** "Beating Break" by Alejandro Magaña (Mixkit), chosen on 29 December. It runs at 130 BPM and starts at full energy. Shots last 1 to 3 bars, and each one changes on the first beat of a bar. The track's quiet part falls on "Dark mode", and its drop falls exactly where the song starts in shot 14. Before the thank-you, the music jumps to the track's own calm part and then to its real ending. `videos/bob-2.0/sound.py` holds the timing and the mix.
+**This time:** "Beating Break" by Alejandro Magaña (Mixkit), chosen on 29 December. It runs at 130 BPM and starts at full energy. Shots last 1 to 3 bars, and each one changes on the first beat of a bar. The track's quiet part falls on "Dark mode", and its drop falls exactly where the song starts in shot 12. Before the thank-you, the music jumps to the track's own calm part and then to its real ending. `videos/bob-2.0/sound.py` holds the timing and the mix.
 
 Mixkit's licence allows YouTube, social posts and online ads for free, with no TV or radio.
 
 **Voices stay the same:** Bob's voice and the "You" voice from the first film. All 20 lines are newly recorded in those two voices. Maya only writes messages, so nobody speaks for Maya.
+
+### What the YouTube review changed
+
+The hook and title tools only score wording. Their own notes say a low score is a reason to look again, not proof.
+
+- **Opening.** "I'm back! And I'm faster now." scored 31 out of 100 and tells a new viewer nothing. The new line says who he is, where he lives and what's new. It scores 44; the missing half is an open question, and Maya asks it three seconds in.
+- **Set-up moved.** Choosing a brain took seconds 4 to 11, before Bob had done anything. It now comes after Maya's answer.
+- **Shorter Gmail line,** so dictation doesn't drag. The meeting gets that time.
+- **The ending of the story is said out loud:** "Done! Maya has the address."
+- **Title and thumbnail.** The thumbnail already says "Bob 2.0 is here", so the title should say something else. Best options: "Bob 2.0 runs your Mac on your ChatGPT plan", "The Mac notch finally does something (Bob 2.0)".
 
 ## 6. Compared with 0.0.1
 
@@ -166,7 +179,7 @@ Mixkit's licence allows YouTube, social posts and online ads for free, with no T
 | Dictated text | One plain sentence | A list in notes apps, an email in Gmail, code marks on GitHub | This is the new part |
 | Dictation clean-up time | About 0.6 to 1.0 s | About 0.6 to 1.1 s | Nothing: it isn't faster |
 
-The typed text in shots 06 to 10 is Bob's real output for those spoken words.
+The typed text in shots 04 to 08 is Bob's real output for those spoken words.
 
 ## 7. The build loop
 
@@ -177,8 +190,8 @@ Work through the steps in order. Inside a step, repeat: **build, check, look, fi
 | 0. Storyboard | The 21 stills | You say go | **You** |
 | 1. Sound first | New voice lines, music, rough timing over the stills | It plays end to end, no two voices overlap, and it still fits about 76 s | **You** |
 | 2. Real screens | Capture every state of the island, word by word where you speak | Every card comes from Bob's own page, with today's wording | |
-| 3. Shots 02 to 12 | Set-up, work and dictation | The checks below pass | |
-| 4. Shots 13 to 19 | Evening and dinner | The checks below pass | |
+| 3. Shots 02 to 10 | Set-up, work and dictation | The checks below pass | |
+| 4. Shots 11 to 19 | Evening and dinner | The checks below pass | |
 | 5. Shots 01, 20 and 21 | Opening and ending | The checks below pass | |
 | 6. Whole film | Join it into one take and mix the sound | The checks pass on the full film, start to finish | **You**, on a draft |
 | 7. Final | Full-quality video, plus a LinkedIn cut | It plays correctly from the file | **You**, before any upload |
@@ -203,7 +216,7 @@ By eye, on one still per second of the changed shots:
 
 ## 8. Before the final render
 
-- **ChatGPT go or no-go.** On a no-go, shot 02 loses its ChatGPT row and caption, and the 2.0 name in 01 and 21 is decided again.
+- **ChatGPT go or no-go.** On a no-go, shot 01 loses the end of its line ("I run on your ChatGPT plan"), shot 17 loses its ChatGPT row, line and caption, and the 2.0 name in 01 and 21 is decided again.
 - **Faster, on ChatGPT.** The times above are on Claude. Time the same task on ChatGPT before a film that shows ChatGPT says "faster".
-- **Shot 15, hearing you over music,** and **shot 17, the spoken yes,** need a try by voice on the installed app first.
+- **Shot 13, hearing you over music,** and **shot 15, the spoken yes,** need a try by voice on the installed app first.
 - **Shot 01 needs a moving Bob.** The free way slides the thumbnail art up. A short generated clip looks better but costs Higgsfield credits.
