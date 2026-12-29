@@ -58,6 +58,23 @@ For item 3: Claude Code gets only "say" and "ask". Questions are labelled as com
 | **Azure** ([#55](https://github.com/Souravdey777/notchling/pull/55)) | 1 person, conflicts in 6 files. Its code for OpenAI's newer API is a useful start for item 1, with credit to the author. |
 | **Phone app, Android, "always allow", new voices, Vorssaint, Droppy** | 1 or 2 people each. "Always allow" would undo what 0.0.5 was for. |
 
+## Planned for 2.1: meeting notes
+
+Agreed on 29 December 2026. Not in 2.0, and not in the launch film.
+
+**Test first:** can Bob clearly hear both sides of a real call for 30 minutes without slowing the Mac down? Today he hears only the microphone, and stops after 60 seconds. If this fails, stop here.
+
+**First version:**
+
+- [ ] The meeting tile shows "Take notes". Nothing records until you click it.
+- [ ] A red dot stays in the notch the whole time, and one click stops it. A reminder says to ask the others first.
+- [ ] Bob writes a short summary, the decisions and the to-dos, and puts them in Apple Notes or Notion.
+- [ ] Audio is turned into text on this Mac, then deleted, also after a crash or a stop. Only the text goes to the AI you picked, or nowhere with a model on this Mac.
+
+**Left out at first:** speaker names, live captions, joining calls by itself.
+
+**Demand:** nobody has asked for it on GitHub yet. Mention it as "coming next" at launch and see who wants it.
+
 ## To-do
 
 **You** marks the steps only you can do. The rest are mine. Ticked means finished. "Built" means the code is written and passes tests against a pretend OpenAI, but hasn't worked with the real one.
