@@ -2,7 +2,7 @@
 
 Updated 29 December 2026. **Status: the sound is laid over the storyboard and waiting for approval. Nothing is animated yet.**
 
-21 shots, 78 seconds, 1920 x 1080, one continuous take, cut to fast music. The stills are in `videos/bob-2.0/` (kept out of git, like the first film).
+21 shots, 79 seconds, 1920 x 1080, one continuous take, cut to fast music. The stills are in `videos/bob-2.0/` (kept out of git, like the first film).
 
 ## 1. Everything that changed, 0.0.1 to 2.0
 
@@ -76,7 +76,7 @@ In the morning Maya asks, "Where are we eating tonight?" There's work first, so 
 
 Three things tie it together:
 
-- **Maya's question** opens the day in shot 02, three seconds in, and is answered in shot 16.
+- **Maya's question** opens the day in shot 02, six seconds in, and is answered in shot 16.
 - **The light** goes from morning, to afternoon, to evening, to Bob's spotlight.
 - **The music** drives from the first second. It goes quiet with "Dark mode", comes back in full when the song starts, and cuts out for one beat when you lock the Mac.
 
@@ -128,27 +128,27 @@ Three things tie it together:
 
 | # | Seconds | Shot | What you see | How it leads on | From |
 |---|---|---|---|---|---|
-| 01 | 0 to 3.7 | **Bob 2.0 is here** | The first frame matches your thumbnail. Bob says who he is, where he lives and what’s new, and looks up at the notch. | The camera follows his eyes into the notch. | 2.0 |
-| 02 | 3.7 to 9.2 | **Maya asks. Work first** | Maya’s question slides in, and it stays open until dinner. Then a tile drops for each coding agent: Claude Code, Codex, and a PR that’s ready. | The tiles fold into a question. | 0.0.1, 0.0.3 |
-| 03 | 9.2 to 12.9 | **Claude Code asks** | A question from Claude Code drops in. One click on Postgres, and it carries on. | The terminal drops away, and Notes is behind it. | 2.0 |
-| 04 | 12.9 to 18.5 | **Apple Notes** | You hold fn and talk. The “um” and “hmm” fade out, and a list is left. | On the bar, the page becomes Notion. | 0.0.1, 0.0.5 |
-| 05 | 18.5 to 20.3 | **Notion** | The same note, as a Notion page with real bullets. | On the bar, the page becomes Obsidian. | 0.0.5, 2.0 |
-| 06 | 20.3 to 22.2 | **Obsidian, and the rest** | The same note in Obsidian. The caption names the others: Bear, Craft and Word. | The page becomes an email. | 0.0.5, 2.0 |
-| 07 | 22.2 to 25.9 | **Gmail** | In Gmail, he lays it out as an email: greeting, message, sign-off. | The page becomes a GitHub comment. | 0.0.1, 2.0 |
-| 08 | 25.9 to 29.5 | **GitHub** | On GitHub, the file name gets its code marks. | The browser drops away. | 2.0 |
-| 09 | 29.5 to 33.2 | **Copy the text on screen** | One sentence, and the words in the picture are on your clipboard. | A clock appears in the notch. | 0.0.3 |
-| 10 | 33.2 to 36.9 | **The meeting** | The meeting is in the notch, two minutes early. One click joins it. | The light on the desk fades. | 0.0.3 |
-| 11 | 36.9 to 38.8 | **Dark mode** | The whole picture goes from white to evening, as the music goes quiet. | It stays dark until the end card. | 0.0.3 |
-| 12 | 38.8 to 42.5 | **Play the music** | You say it in the quiet part. The song lands in the notch exactly on the drop, and Bob bops. | The beat carries on under your voice. | 0.0.3 |
-| 13 | 42.5 to 46.2 | **Now, dinner** | Your words land as you say them, over the music. | The camera pulls back as Notes opens. | 0.0.1, 2.0 |
-| 14 | 46.2 to 49.9 | **He’s faster now** | Notes, address, Messages, typed: one step on each beat. | The camera glides up to the question. | 2.0 |
-| 15 | 49.9 to 55.4 | **Just say yes** | He never sends without asking. You answer out loud, and Allow lights up. | The blue of Allow becomes the sent bubble. | 0.0.1, 0.0.5, 2.0 |
-| 16 | 55.4 to 59.1 | **Maya has her answer** | The address lands, and Maya writes back. | The windows close, and Bob’s own card opens. | 0.0.5, 2.0 |
-| 17 | 59.1 to 64.6 | **Your ChatGPT plan** | The cursor clicks “Continue with ChatGPT”. No API key: he runs on the Plus or Pro plan you already pay for. | The other choices fly out of the card. | 2.0 |
-| 18 | 64.6 to 66.5 | **Or bring your own** | Claude, Gemini, Ollama and LM Studio pop in, one on each beat. | The names fly back into the notch. | 0.0.1, 2.0 |
-| 19 | 66.5 to 68.3 | **Lock my Mac** | The screen locks, and the music cuts out for one beat. | The light that’s left is Bob’s spotlight. | 0.0.3 |
-| 20 | 68.3 to 72 | **You helped me grow** | Bob waves on the stage where the first film ended. | The light grows to white on the last drop. | All |
-| 21 | 72 to 77.6 | **End card** | Icon, name, button and address, one on each beat. Then it holds. | The music ends with the card. | 2.0 |
+| 01 | 0 to 5.5 | **Bob 2.0 is here** | The first frame is your thumbnail. The four badges float, dip and shoot up. Bob starts moving from that same spot and says who he is, where he lives and what’s new. | The picture drops away and the notch stays: it’s the notch on the desktop. | 2.0 |
+| 02 | 5.5 to 11.1 | **Maya asks. Work first** | Maya’s question slides in, and it stays open until dinner. Then a tile drops for each coding agent: Claude Code, Codex, and a PR that’s ready. | The tiles fold into a question. | 0.0.1, 0.0.3 |
+| 03 | 11.1 to 14.8 | **Claude Code asks** | A question from Claude Code drops in. One click on Postgres, and it carries on. | The terminal drops away, and Notes is behind it. | 2.0 |
+| 04 | 14.8 to 20.3 | **Apple Notes** | You hold fn and talk. The “um” and “hmm” fade out, and a list is left. | On the bar, the page becomes Notion. | 0.0.1, 0.0.5 |
+| 05 | 20.3 to 22.2 | **Notion** | The same note, as a Notion page with real bullets. | On the bar, the page becomes Obsidian. | 0.0.5, 2.0 |
+| 06 | 22.2 to 24 | **Obsidian, and the rest** | The same note in Obsidian. The caption names the others: Bear, Craft and Word. | The page becomes an email. | 0.0.5, 2.0 |
+| 07 | 24 to 27.7 | **Gmail** | In Gmail, he lays it out as an email: greeting, message, sign-off. | The page becomes a GitHub comment. | 0.0.1, 2.0 |
+| 08 | 27.7 to 31.4 | **GitHub** | On GitHub, the file name gets its code marks. | The browser drops away. | 2.0 |
+| 09 | 31.4 to 35.1 | **Copy the text on screen** | One sentence, and the words in the picture are on your clipboard. | A clock appears in the notch. | 0.0.3 |
+| 10 | 35.1 to 38.8 | **The meeting** | The meeting is in the notch, two minutes early. One click joins it. | The light on the desk fades. | 0.0.3 |
+| 11 | 38.8 to 40.6 | **Dark mode** | The whole picture goes from white to evening, as the music goes quiet. | It stays dark until the end card. | 0.0.3 |
+| 12 | 40.6 to 44.3 | **Play the music** | You say it in the quiet part. The song lands in the notch exactly on the drop, and Bob bops. | The beat carries on under your voice. | 0.0.3 |
+| 13 | 44.3 to 48 | **Now, dinner** | Your words land as you say them, over the music. | The camera pulls back as Notes opens. | 0.0.1, 2.0 |
+| 14 | 48 to 51.7 | **He’s faster now** | Notes, address, Messages, typed: one step on each beat. | The camera glides up to the question. | 2.0 |
+| 15 | 51.7 to 57.2 | **Just say yes** | He never sends without asking. You answer out loud, and Allow lights up. | The blue of Allow becomes the sent bubble. | 0.0.1, 0.0.5, 2.0 |
+| 16 | 57.2 to 60.9 | **Maya has her answer** | The address lands, and Maya writes back. | The windows close, and Bob’s own card opens. | 0.0.5, 2.0 |
+| 17 | 60.9 to 66.5 | **Your ChatGPT plan** | The cursor clicks “Continue with ChatGPT”. No API key: he runs on the Plus or Pro plan you already pay for. | The other choices fly out of the card. | 2.0 |
+| 18 | 66.5 to 68.3 | **Or bring your own** | Claude, Gemini, Ollama and LM Studio pop in, one on each beat. | The names fly back into the notch. | 0.0.1, 2.0 |
+| 19 | 68.3 to 70.2 | **Lock my Mac** | The screen locks, and the music cuts out for one beat. | The light that’s left is Bob’s spotlight. | 0.0.3 |
+| 20 | 70.2 to 73.9 | **You helped me grow** | Bob waves on the stage where the first film ended. | The light grows to white on the last drop. | All |
+| 21 | 73.9 to 79.4 | **End card** | Icon, name, button and address, one on each beat. Then it holds. | The music ends with the card. | 2.0 |
 
 ## 5. Music and voices
 
@@ -164,7 +164,7 @@ Mixkit's licence allows YouTube, social posts and online ads for free, with no T
 
 The hook and title tools only score wording. Their own notes say a low score is a reason to look again, not proof.
 
-- **Opening.** "I'm back! And I'm faster now." scored 31 out of 100 and tells a new viewer nothing. The new line says who he is, where he lives and what's new. It scores 44; the missing half is an open question, and Maya asks it three seconds in.
+- **Opening.** "I'm back! And I'm faster now." scored 31 out of 100 and tells a new viewer nothing. The new line says who he is, where he lives and what's new. It scores 44; the missing half is an open question, and Maya asks it right after.
 - **Set-up moved.** Choosing a brain took seconds 4 to 11, before Bob had done anything. It now comes after Maya's answer.
 - **Shorter Gmail line,** so dictation doesn't drag. The meeting gets that time.
 - **The ending of the story is said out loud:** "Done! Maya has the address."
@@ -219,4 +219,4 @@ By eye, on one still per second of the changed shots:
 - **ChatGPT go or no-go.** On a no-go, shot 01 loses the end of its line ("I run on your ChatGPT plan"), shot 17 loses its ChatGPT row, line and caption, and the 2.0 name in 01 and 21 is decided again.
 - **Faster, on ChatGPT.** The times above are on Claude. Time the same task on ChatGPT before a film that shows ChatGPT says "faster".
 - **Shot 13, hearing you over music,** and **shot 15, the spoken yes,** need a try by voice on the installed app first.
-- **Shot 01 needs a moving Bob.** The free way slides the thumbnail art up. A short generated clip looks better but costs Higgsfield credits.
+- **Shot 01 needs a moving Bob.** You are making this clip in Higgsfield or Gemini from `videos/bob-2.0/bob-start-frame.png`, with the prompt beside it. Save it as `videos/bob-2.0/film/assets/opening.mp4` and run `node videos/bob-2.0/film.mjs`: it takes over from the still when the badges have gone.
