@@ -8,19 +8,30 @@ Written 29 December 2026. **Status: storyboard waiting for approval. Nothing is 
 
 | # | Seconds | Shot | What you see | Voices |
 |---|---|---|---|---|
-| 01 | 0 to 5 | **Bob 2.0 is here** | The first frame matches your thumbnail. Bob pulls himself up over the bottom edge, then looks up at the notch. | Bob: "I’m back! And I learned a few things." |
+| 01 | 0 to 5 | **Bob 2.0 is here** | The first frame matches your thumbnail. Bob pulls himself up over the bottom edge, then looks up at the notch. | Bob: "I’m back! And I’m faster now." |
 | 02 | 5 to 11 | **Pick what he thinks with** | The real setup card drops open. The cursor travels to “Continue with ChatGPT” and clicks. | Bob: "What should I think with?" |
 | 03 | 11 to 15 | **Your ChatGPT plan** | The card asks you to approve him in your browser. You do, off screen, and the card folds away. | Bob: "All set." |
 | 04 | 15 to 20 | **You ask** | Your words land in the island as you say them. | Bob: "On it."<br>You: "Find the dinner place in my notes, and text the address to Maya." |
-| 05 | 20 to 27 | **He does it** | His blue cursor opens Notes, finds the address, opens Messages and types it. Every step shows in the island. |  |
+| 05 | 20 to 27 | **He does it** | His blue cursor opens Notes, finds the address, opens Messages and types it. Every step shows in the island, at its real speed. |  |
 | 06 | 27 to 33 | **Say yes** | He asks before sending. No click: you answer out loud, and Allow lights up. | Bob: "Okay to send it to Maya?"<br>You: "Yes." |
 | 07 | 33 to 36.5 | **He tells you it’s done** | The message lands, and the island shows the result. | Bob: "Done. Maya has the address." |
-| 08 | 36.5 to 42.5 | **Notes that look like notes** | Your rough words appear in grey as you speak, then settle into a list. | You: "Groceries for tonight: tomatoes, basil, and good olive oil." |
-| 09 | 42.5 to 48.5 | **Websites too** | The same gesture on GitHub gives a tidy comment, with code marks around the names. | You: "Looks good, two small things. Rename get user to load user, and add a test." |
+| 08 | 36.5 to 42.5 | **Um, hmm? Gone** | You hold fn and talk. Your words appear in grey, the “um” and “hmm” fade out, and the rest settles into a list. | You: "Um, hmm, groceries for tonight, uh, tomatoes, basil and, um, good olive oil." |
+| 09 | 42.5 to 48.5 | **Websites too** | The same gesture on GitHub gives a tidy comment, with a list and code marks around the file name. | You: "Uh, looks good, um, just two things. Hmm, rename the button to save, and add a test for login dot ts." |
 | 10 | 48.5 to 56 | **Claude Code asks through him** | A question from Claude Code drops into the notch. The cursor picks Postgres, and the terminal carries on. |  |
 | 11 | 56 to 60.5 | **Your choice of brain** | The word rolls on the beat through ChatGPT, Claude, Gemini, Ollama and LM Studio. |  |
 | 12 | 60.5 to 65 | **Thank you** | Bob waves on the same stage as the first film, where he said “I’m still growing”. | Bob: "You helped me grow. Thank you!" |
 | 13 | 65 to 70 | **End card** | The icon drops in, then the name, the button and the address, one per beat. It holds for 3 seconds. | Bob: "See you up there." |
+
+## What changed since 0.0.1
+
+| Claim | 0.0.1 | Now | Can the film say it? |
+|---|---|---|---|
+| Faster at tasks | Not timed yet | About 9 s for a short task on Claude (16 s before the speed work on 27 December) | "He's faster now", with no number until 0.0.1 is timed |
+| Leaves out "um", "uh" and "hmm" | Already did: 12 of 12 tries clean | 12 of 12 tries clean | Yes, but never as "new" |
+| Shapes the text for the place | Notes got one plain sentence | Notes gets a list, GitHub gets a list and code marks | Yes, this is the new part |
+| Dictation clean-up time | About 0.6 to 1.0 s | About 0.6 to 1.1 s | No: it isn't faster |
+
+The typed text in shots 08 and 09 is Bob's real output for those spoken words.
 
 ## The build loop
 
