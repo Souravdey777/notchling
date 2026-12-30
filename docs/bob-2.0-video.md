@@ -2,7 +2,7 @@
 
 Updated 30 December 2026. **Status: the second animated draft is waiting for approval. It still needs your Bob clip in shot 01.**
 
-22 shots, 87 seconds, 1920 x 1080, one continuous take, cut to fast music. The stills are in `videos/bob-2.0/` (kept out of git, like the first film).
+22 shots, 90 seconds, 1920 x 1080, one continuous take, cut to fast music. The stills are in `videos/bob-2.0/` (kept out of git, like the first film).
 
 ## 1. Everything that changed, 0.0.1 to 2.0
 
@@ -149,8 +149,8 @@ Three things tie it together:
 | 18 | 66.5 to 68.3 | **Or bring your own** | Claude, Gemini, Ollama and LM Studio pop in, one on each beat. | The names fly back into the notch. | 0.0.1, 2.0 |
 | 19 | 68.3 to 70.2 | **Lock my Mac** | The screen locks, and the music cuts out for one beat. | The light that’s left is Bob’s spotlight. | 0.0.3 |
 | 20 | 70.2 to 73.9 | **You helped me grow** | Bob waves on the stage where the first film ended. | The light grows to white on the last drop. | All |
-| 21 | 73.9 to 81.2 | **Everything at once** | One board with everything he does: 26 tiles, the big ones made from Bob's real cards. It opens outwards from Bob, on the beat. Eleven tiles then act out their feature (16 s counts down to 9, the cursor picks ChatGPT and Postgres, “Yes.” presses Allow) and the other fifteen hold still. | The tiles leave, and the one in the middle grows into the end card. | All |
-| 22 | 81.2 to 86.8 | **End card** | Button, address and "Works with your ChatGPT plan. Free and open source.", one on each beat. Then it holds. | The music ends with the card. | 2.0 |
+| 21 | 73.9 to 84.9 | **Everything at once** | One board with everything he does: 26 tiles, the big ones made from Bob's real cards. It opens outwards from Bob, on the beat. Eleven tiles then act out their feature (16 s counts down to 9, the cursor picks ChatGPT and Postgres, “Yes.” presses Allow) and the other fifteen hold still. | The tiles leave, and the one in the middle grows into the end card. | All |
+| 22 | 84.9 to 90.5 | **End card** | Button, address and "Works with your ChatGPT plan. Free and open source.", one on each beat. Then it holds. | The music ends with the card. | 2.0 |
 
 ### The board (shot 21)
 
