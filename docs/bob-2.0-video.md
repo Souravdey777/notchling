@@ -1,12 +1,12 @@
 # Bob 2.0 film: features, script, storyboard and build loop
 
-Updated 29 December 2026. **Status: the sound is laid over the storyboard and waiting for approval. Nothing is animated yet.**
+Updated 30 December 2026. **Status: the second animated draft is waiting for approval. It still needs your Bob clip in shot 01.**
 
-21 shots, 79 seconds, 1920 x 1080, one continuous take, cut to fast music. The stills are in `videos/bob-2.0/` (kept out of git, like the first film).
+22 shots, 87 seconds, 1920 x 1080, one continuous take, cut to fast music. The stills are in `videos/bob-2.0/` (kept out of git, like the first film).
 
 ## 1. Everything that changed, 0.0.1 to 2.0
 
-"Shot" says where the film shows it. A dash means it's left out.
+"Shot" says where the film shows it. A dash means it has no shot of its own. Most of those are on the board in shot 21.
 
 ### Work
 
@@ -122,6 +122,7 @@ Three things tie it together:
 **Part 7 · Thank you**
 
 - *You helped me grow.* **Bob:** "You helped me grow. Thank you!"
+- *Everything at once.* (music only)
 - *End card.* **Bob:** "Enjoy your dinner!"
 
 ## 4. Storyboard
@@ -148,7 +149,16 @@ Three things tie it together:
 | 18 | 66.5 to 68.3 | **Or bring your own** | Claude, Gemini, Ollama and LM Studio pop in, one on each beat. | The names fly back into the notch. | 0.0.1, 2.0 |
 | 19 | 68.3 to 70.2 | **Lock my Mac** | The screen locks, and the music cuts out for one beat. | The light that’s left is Bob’s spotlight. | 0.0.3 |
 | 20 | 70.2 to 73.9 | **You helped me grow** | Bob waves on the stage where the first film ended. | The light grows to white on the last drop. | All |
-| 21 | 73.9 to 79.4 | **End card** | Icon, name, button and address, one on each beat. Then it holds. | The music ends with the card. | 2.0 |
+| 21 | 73.9 to 81.2 | **Everything at once** | One board with everything he does: 26 tiles, the big ones made from Bob's real cards. It opens outwards from Bob, on the beat, then holds still for about 4 seconds. | The tiles leave, and the one in the middle grows into the end card. | All |
+| 22 | 81.2 to 86.8 | **End card** | Button and address, one on each beat. Then it holds. | The music ends with the card. | 2.0 |
+
+### The board (shot 21)
+
+`videos/bob-2.0/bento.mjs` holds the tiles. The same board is saved as a picture for posts: `videos/bob-2.0/bob-2.0-bento.png`, 3840 x 2160.
+
+- It covers everything since 0.0.1, not only what's new in 2.0, so it never says "new".
+- "9 s, it was 16 s" is a short task on Claude, and the tile says so.
+- Left out: the smaller download and Homebrew, API keys without a restart, keypad Enter, and asking before disks are ejected or Finder restarts.
 
 ## 5. Music and voices
 
@@ -187,12 +197,12 @@ Work through the steps in order. Inside a step, repeat: **build, check, look, fi
 
 | Step | Build | Done when | Approval |
 |---|---|---|---|
-| 0. Storyboard | The 21 stills | You say go | **You** |
-| 1. Sound first | New voice lines, music, rough timing over the stills | It plays end to end, no two voices overlap, and it still fits about 76 s | **You** |
+| 0. Storyboard | The 22 stills | You say go | **You** |
+| 1. Sound first | New voice lines, music, rough timing over the stills | It plays end to end, no two voices overlap, and it still fits its length | **You** |
 | 2. Real screens | Capture every state of the island, word by word where you speak | Every card comes from Bob's own page, with today's wording | |
 | 3. Shots 02 to 10 | Set-up, work and dictation | The checks below pass | |
 | 4. Shots 11 to 19 | Evening and dinner | The checks below pass | |
-| 5. Shots 01, 20 and 21 | Opening and ending | The checks below pass | |
+| 5. Shots 01 and 20 to 22 | Opening and ending | The checks below pass | |
 | 6. Whole film | Join it into one take and mix the sound | The checks pass on the full film, start to finish | **You**, on a draft |
 | 7. Final | Full-quality video, plus a LinkedIn cut | It plays correctly from the file | **You**, before any upload |
 
@@ -216,7 +226,7 @@ By eye, on one still per second of the changed shots:
 
 ## 8. Before the final render
 
-- **ChatGPT go or no-go.** On a no-go, shot 01 loses the end of its line ("I run on your ChatGPT plan"), shot 17 loses its ChatGPT row, line and caption, and the 2.0 name in 01 and 21 is decided again.
+- **ChatGPT go or no-go.** On a no-go, shot 01 loses the end of its line ("I run on your ChatGPT plan"), shot 17 loses its ChatGPT row, line and caption, and the board in 21 loses its ChatGPT tile, and the 2.0 name in 01, 21 and 22 is decided again.
 - **Faster, on ChatGPT.** The times above are on Claude. Time the same task on ChatGPT before a film that shows ChatGPT says "faster".
 - **Shot 13, hearing you over music,** and **shot 15, the spoken yes,** need a try by voice on the installed app first.
 - **Shot 01 needs a moving Bob.** You are making this clip in Higgsfield or Gemini from `videos/bob-2.0/bob-start-frame.png`, with the prompt beside it. Save it as `videos/bob-2.0/film/assets/opening.mp4` and run `node videos/bob-2.0/film.mjs`: it takes over from the still when the badges have gone.
