@@ -150,7 +150,7 @@ Three things tie it together:
 | 19 | 68.3 to 70.2 | **Lock my Mac** | The screen locks, and the music cuts out for one beat. | The light that’s left is Bob’s spotlight. | 0.0.3 |
 | 20 | 70.2 to 73.9 | **You helped me grow** | Bob waves on the stage where the first film ended. | The light grows to white on the last drop. | All |
 | 21 | 73.9 to 81.2 | **Everything at once** | One board with everything he does: 26 tiles, the big ones made from Bob's real cards. It opens outwards from Bob, on the beat, then holds still for about 4 seconds. | The tiles leave, and the one in the middle grows into the end card. | All |
-| 22 | 81.2 to 86.8 | **End card** | Button and address, one on each beat. Then it holds. | The music ends with the card. | 2.0 |
+| 22 | 81.2 to 86.8 | **End card** | Button, address and "Works with your ChatGPT plan. Free and open source.", one on each beat. Then it holds. | The music ends with the card. | 2.0 |
 
 ### The board (shot 21)
 
@@ -226,7 +226,7 @@ By eye, on one still per second of the changed shots:
 
 ## 8. Before the final render
 
-- **ChatGPT go or no-go.** On a no-go, shot 01 loses the end of its line ("I run on your ChatGPT plan"), shot 17 loses its ChatGPT row, line and caption, and the board in 21 loses its ChatGPT tile, and the 2.0 name in 01, 21 and 22 is decided again.
+- **ChatGPT go or no-go.** On a no-go, shot 01 loses the end of its line ("I run on your ChatGPT plan"), shot 17 loses its ChatGPT row, line and caption, and the board in 21 loses its ChatGPT tile, shot 22 loses its ChatGPT line, and the 2.0 name in 01, 21 and 22 is decided again.
 - **Faster, on ChatGPT.** The times above are on Claude. Time the same task on ChatGPT before a film that shows ChatGPT says "faster".
 - **Shot 13, hearing you over music,** and **shot 15, the spoken yes,** need a try by voice on the installed app first.
 - **Shot 01 needs a moving Bob.** You are making this clip in Higgsfield or Gemini from `videos/bob-2.0/bob-start-frame.png`, with the prompt beside it. Save it as `videos/bob-2.0/film/assets/opening.mp4` and run `node videos/bob-2.0/film.mjs`: it takes over from the still when the badges have gone.
