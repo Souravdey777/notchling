@@ -164,7 +164,7 @@ Three things tie it together:
 
 **Last time:** two Mixkit tracks, "Future Heartbreak City" (124 BPM) and "Digital Clouds" (129 BPM, slowed to 124). The music was already quick, but the shots were long, so the film felt slower than the song.
 
-**This time:** "Beating Break" by Alejandro Magaña (Mixkit), chosen on 29 December. It runs at 130 BPM and starts at full energy. Shots last 1 to 3 bars, and each one changes on the first beat of a bar. The track's quiet part falls on "Dark mode", and its drop falls exactly where the song starts in shot 12. Before the thank-you, the music jumps to the track's own calm part and then to its real ending. `videos/bob-2.0/sound.py` holds the timing and the mix.
+**This time:** "Beating Break" by Alejandro Magaña (Mixkit), chosen on 29 December. It runs at 130 BPM and starts at full energy. Shots last 1 to 3 bars, and each one changes on the first beat of a bar. The track's quiet part falls on "Dark mode", and its drop falls exactly where the song starts in shot 12. The thank-you plays over the track's own calm part, the board brings the big drop back, and the end card uses the track's real ending. Only the part of the music that competes with speech dips under a voice, so the drums keep going. `videos/bob-2.0/sound.py` holds the timing and the mix.
 
 Mixkit's licence allows YouTube, social posts and online ads for free, with no TV or radio.
 
