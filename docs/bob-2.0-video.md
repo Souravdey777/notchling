@@ -2,7 +2,7 @@
 
 Updated 30 December 2026. **Status: the second animated draft is waiting for approval. It still needs your Bob clip in shot 01.**
 
-22 shots, 90 seconds, 1920 x 1080, one continuous take, cut to fast music. The stills are in `videos/bob-2.0/` (kept out of git, like the first film).
+22 shots, 94 seconds, 1920 x 1080, one continuous take, cut to fast music. The stills are in `videos/bob-2.0/` (kept out of git, like the first film).
 
 ## 1. Everything that changed, 0.0.1 to 2.0
 
@@ -84,22 +84,22 @@ Three things tie it together:
 
 **Part 1 · He’s Bob**
 
-- *Bob 2.0 is here.* **Bob:** "I’m Bob. I live in your notch, and I run on your ChatGPT plan."
+- *Bob 2.0 is here.* **Bob:** "Hey, I’m Bob! I live in your notch, and I run on your ChatGPT plan."
 
 **Part 2 · Work**
 
-- *Maya asks. Work first.* **You:** "First, work." **Bob:** "Your agents are up here."
-- *Claude Code asks.* **Bob:** "Claude Code has a question."
+- *Maya asks. Work first.* **You:** "Ooh, dinner! Okay, work first." **Bob:** "Your agents are up here. One’s already done."
+- *Claude Code asks.* **Bob:** "Hey, Claude Code has a question."
 
 **Part 3 · Say it once**
 
-- *Apple Notes.* **You:** "Um, notes for the demo, uh, fix the login, hmm, test the checkout, and, um, call Sam."
+- *Apple Notes.* **You:** "Um, notes for the demo. Fix the login, uh, test the checkout. Oh, and call Sam."
 - *Notion.* (music only)
 - *Obsidian, and the rest.* (music only)
-- *Gmail.* **You:** "Hi Sam, the fix is ready. Can you test it? Thanks, Alex."
-- *GitHub.* **You:** "Looks good, just add a test for login dot ts."
+- *Gmail.* **You:** "Hi Sam, the fix is ready. Can you test it when you get a minute? Thanks, Alex."
+- *GitHub.* **You:** "Nice, this looks good. Just add a test for login dot ts."
 - *Copy the text on screen.* **You:** "Copy the text on screen."
-- *The meeting.* **Bob:** "Design review in two."
+- *The meeting.* **Bob:** "Heads up! Design review in two minutes."
 
 **Part 4 · Unwind**
 
@@ -109,48 +109,48 @@ Three things tie it together:
 **Part 5 · Dinner**
 
 - *Now, dinner.* **You:** "Find the dinner place in my notes, and text the address to Maya."
-- *He’s faster now.* **Bob:** "On it."
-- *Just say yes.* **Bob:** "Okay to send it to Maya?" **You:** "Yes."
-- *Maya has her answer.* **Bob:** "Done! Maya has the address."
+- *He’s faster now.* **Bob:** "Yep, on it!"
+- *Just say yes.* **Bob:** "Found it! Okay to send it to Maya?" **You:** "Yes!"
+- *Maya has her answer.* **Bob:** "Done! Maya’s got the address."
 
 **Part 6 · Bring your plan**
 
-- *Your ChatGPT plan.* **Bob:** "I can think with the ChatGPT plan you already have."
+- *Your ChatGPT plan.* **Bob:** "You already pay for ChatGPT, right? I can just use that."
 - *Or bring your own.* (music only)
 - *Lock my Mac.* **You:** "Lock my Mac."
 
 **Part 7 · Thank you**
 
-- *You helped me grow.* **Bob:** "You helped me grow. Thank you!"
+- *You helped me grow.* **Bob:** "You helped me grow. Thank you. Really."
 - *Everything at once.* (music only)
-- *End card.* **Bob:** "Enjoy your dinner!"
+- *End card.* **Bob:** "Okay, go! Enjoy your dinner."
 
 ## 4. Storyboard
 
 | # | Seconds | Shot | What you see | How it leads on | From |
 |---|---|---|---|---|---|
-| 01 | 0 to 5.5 | **Bob 2.0 is here** | The first frame is your thumbnail. The four badges float, dip and shoot up. Bob starts moving from that same spot and says who he is, where he lives and what’s new. | The picture drops away and the notch stays: it’s the notch on the desktop. | 2.0 |
-| 02 | 5.5 to 11.1 | **Maya asks. Work first** | Maya’s question slides in, and it stays open until dinner. Then a tile drops for each coding agent: Claude Code, Codex, and a PR that’s ready. | The tiles fold into a question. | 0.0.1, 0.0.3 |
-| 03 | 11.1 to 14.8 | **Claude Code asks** | A question from Claude Code drops in. One click on Postgres, and it carries on. | The terminal drops away, and Notes is behind it. | 2.0 |
-| 04 | 14.8 to 20.3 | **Apple Notes** | You hold fn and talk. The “um” and “hmm” fade out, and a list is left. | On the bar, the page becomes Notion. | 0.0.1, 0.0.5 |
-| 05 | 20.3 to 22.2 | **Notion** | The same note, as a Notion page with real bullets. | On the bar, the page becomes Obsidian. | 0.0.5, 2.0 |
-| 06 | 22.2 to 24 | **Obsidian, and the rest** | The same note in Obsidian. The caption names the others: Bear, Craft and Word. | The page becomes an email. | 0.0.5, 2.0 |
-| 07 | 24 to 27.7 | **Gmail** | In Gmail, he lays it out as an email: greeting, message, sign-off. | The page becomes a GitHub comment. | 0.0.1, 2.0 |
-| 08 | 27.7 to 31.4 | **GitHub** | On GitHub, the file name gets its code marks. | The browser drops away. | 2.0 |
-| 09 | 31.4 to 35.1 | **Copy the text on screen** | One sentence, and the words in the picture are on your clipboard. | A clock appears in the notch. | 0.0.3 |
-| 10 | 35.1 to 38.8 | **The meeting** | The meeting is in the notch, two minutes early. One click joins it. | The light on the desk fades. | 0.0.3 |
-| 11 | 38.8 to 40.6 | **Dark mode** | The whole picture goes from white to evening, as the music goes quiet. | It stays dark until the end card. | 0.0.3 |
-| 12 | 40.6 to 44.3 | **Play the music** | You say it in the quiet part. The song lands in the notch exactly on the drop, and Bob bops. | The beat carries on under your voice. | 0.0.3 |
-| 13 | 44.3 to 48 | **Now, dinner** | Your words land as you say them, over the music. | The camera pulls back as Notes opens. | 0.0.1, 2.0 |
-| 14 | 48 to 51.7 | **He’s faster now** | Notes, address, Messages, typed: one step on each beat. | The camera glides up to the question. | 2.0 |
-| 15 | 51.7 to 57.2 | **Just say yes** | He never sends without asking. You answer out loud, and Allow lights up. | The blue of Allow becomes the sent bubble. | 0.0.1, 0.0.5, 2.0 |
-| 16 | 57.2 to 60.9 | **Maya has her answer** | The address lands, and Maya writes back. | The windows close, and Bob’s own card opens. | 0.0.5, 2.0 |
-| 17 | 60.9 to 66.5 | **Your ChatGPT plan** | The cursor clicks “Continue with ChatGPT”. No API key: he runs on the Plus or Pro plan you already pay for. | The other choices fly out of the card. | 2.0 |
-| 18 | 66.5 to 68.3 | **Or bring your own** | Claude, Gemini, Ollama and LM Studio pop in, one on each beat. | The names fly back into the notch. | 0.0.1, 2.0 |
-| 19 | 68.3 to 70.2 | **Lock my Mac** | The screen locks, and the music cuts out for one beat. | The light that’s left is Bob’s spotlight. | 0.0.3 |
-| 20 | 70.2 to 73.9 | **You helped me grow** | Bob waves on the stage where the first film ended. | The light grows to white on the last drop. | All |
-| 21 | 73.9 to 84.9 | **Everything at once** | One board with everything he does: 26 tiles, the big ones made from Bob's real cards. It opens outwards from Bob, on the beat. Eleven tiles then act out their feature (16 s counts down to 9, the cursor picks ChatGPT and Postgres, “Yes.” presses Allow) and the other fifteen hold still. | The tiles leave, and the one in the middle grows into the end card. | All |
-| 22 | 84.9 to 90.5 | **End card** | Button, address and "Works with your ChatGPT plan. Free and open source.", one on each beat. Then it holds. | The music ends with the card. | 2.0 |
+| 1 | 0 to 5.5 | **Bob 2.0 is here** | The first frame is your thumbnail. The four badges float, dip and shoot up. Bob starts moving from that same spot and says who he is, where he lives and what’s new. | The picture drops away and the notch stays: it’s the notch on the desktop. | 2.0 |
+| 2 | 5.5 to 11.1 | **Maya asks. Work first** | Maya’s question slides in, and it stays open until dinner. Then a tile drops for each coding agent: Claude Code, Codex, and a PR that’s ready. | The tiles fold into a question. | 0.0.1, 0.0.3 |
+| 3 | 11.1 to 14.8 | **Claude Code asks** | A question from Claude Code drops in. One click on Postgres, and it carries on. | The terminal drops away, and Notes is behind it. | 2.0 |
+| 4 | 14.8 to 20.3 | **Apple Notes** | You hold fn and talk. The “um” and “hmm” fade out, and a list is left. | On the bar, the page becomes Notion. | 0.0.1, 0.0.5 |
+| 5 | 20.3 to 22.2 | **Notion** | The same note, as a Notion page with real bullets. | On the bar, the page becomes Obsidian. | 0.0.5, 2.0 |
+| 6 | 22.2 to 24 | **Obsidian, and the rest** | The same note in Obsidian. The caption names the others: Bear, Craft and Word. | The page becomes an email. | 0.0.5, 2.0 |
+| 7 | 24 to 29.5 | **Gmail** | In Gmail, he lays it out as an email: greeting, message, sign-off. | The page becomes a GitHub comment. | 0.0.1, 2.0 |
+| 8 | 29.5 to 35.1 | **GitHub** | On GitHub, the file name gets its code marks. | The browser drops away. | 2.0 |
+| 9 | 35.1 to 38.8 | **Copy the text on screen** | One sentence, and the words in the picture are on your clipboard. | A clock appears in the notch. | 0.0.3 |
+| 10 | 38.8 to 42.5 | **The meeting** | The meeting is in the notch, two minutes early. One click joins it. | The light on the desk fades. | 0.0.3 |
+| 11 | 42.5 to 44.3 | **Dark mode** | The whole picture goes from white to evening, as the music goes quiet. | It stays dark until the end card. | 0.0.3 |
+| 12 | 44.3 to 48 | **Play the music** | You say it in the quiet part. The song lands in the notch exactly on the drop, and Bob bops. | The beat carries on under your voice. | 0.0.3 |
+| 13 | 48 to 51.7 | **Now, dinner** | Your words land as you say them, over the music. | The camera pulls back as Notes opens. | 0.0.1, 2.0 |
+| 14 | 51.7 to 55.4 | **He’s faster now** | Notes, address, Messages, typed: one step on each beat. | The camera glides up to the question. | 2.0 |
+| 15 | 55.4 to 60.9 | **Just say yes** | He never sends without asking. You answer out loud, and Allow lights up. | The blue of Allow becomes the sent bubble. | 0.0.1, 0.0.5, 2.0 |
+| 16 | 60.9 to 64.6 | **Maya has her answer** | The address lands, and Maya writes back. | The windows close, and Bob’s own card opens. | 0.0.5, 2.0 |
+| 17 | 64.6 to 70.2 | **Your ChatGPT plan** | The cursor clicks “Continue with ChatGPT”. No API key: he runs on the Plus or Pro plan you already pay for. | The other choices fly out of the card. | 2.0 |
+| 18 | 70.2 to 72 | **Or bring your own** | Claude, Gemini, Ollama and LM Studio pop in, one on each beat. | The names fly back into the notch. | 0.0.1, 2.0 |
+| 19 | 72 to 73.9 | **Lock my Mac** | The screen locks, and the music cuts out for one beat. | The light that’s left is Bob’s spotlight. | 0.0.3 |
+| 20 | 73.9 to 77.6 | **You helped me grow** | Bob waves on the stage where the first film ended. | The light grows to white on the last drop. | All |
+| 21 | 77.6 to 88.6 | **Everything at once** | One board with everything he does: 26 tiles, the big ones made from Bob's real cards. It opens outwards from Bob, on the beat. Eleven tiles then act out their feature (16 s counts down to 9, the cursor picks ChatGPT and Postgres, “Yes.” presses Allow) and the other fifteen hold still. | The tiles leave, and the one in the middle grows into the end card. | All |
+| 22 | 88.6 to 94.2 | **End card** | Button, address and "Works with your ChatGPT plan. Free and open source.", one on each beat. Then it holds. | The music ends with the card. | 2.0 |
 
 ### The board (shot 21)
 
@@ -168,7 +168,7 @@ Three things tie it together:
 
 Mixkit's licence allows YouTube, social posts and online ads for free, with no TV or radio.
 
-**Voices stay the same:** Bob's voice and the "You" voice from the first film. All 20 lines are newly recorded in those two voices. Maya only writes messages, so nobody speaks for Maya.
+**Voices stay the same:** Bob's voice and the "You" voice from the first film. All 20 lines are spoken by Chatterbox on this Mac, copying those two voices, so they pause and react like people. `videos/bob-2.0/voice.py` holds the lines. Maya only writes messages, so nobody speaks for Maya.
 
 ### What the YouTube review changed
 
