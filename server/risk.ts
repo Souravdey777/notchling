@@ -8,6 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { complete, models, provider } from './llm.ts';
+import { winOpenRisk, winTarget } from './risk-win.ts';
+
+const WIN = process.platform === 'win32';
 
 /** What an action lands on: from the element list, a hit test at a click, or the focused element, and whose it is. */
 export interface Target { role?: string; subrole?: string; name?: string; value?: string; app?: string; appId?: string; label?: string }   // label: the control's own title, never its contents
@@ -30,6 +33,7 @@ export const coveredBy = (about: string) => (said: string) => {
 const DANGER_KEYS: Record<string, [does: string, said: RegExp]> = {
   'cmd+q': ['quits the app', /\b(quit|close)\b/i], 'cmd+delete': ['moves it to the Trash', /\b(delete|trash|remove)\b/i],
   'cmd+shift+delete': ['empties the Trash', /\bempty\b/i], 'cmd+alt+delete': ['deletes it right away', /\b(delete|erase)\b/i],
+  ...(WIN && { 'alt+f4': ['closes the window', /\b(quit|close)\b/i], 'shift+delete': ['deletes it right away, without the Recycle Bin', /\b(delete|erase)\b/i] }),
 };
 
 /** "super+BackSpace" → "cmd+delete": one spelling per key, modifiers in a fixed order. Reads a combo as parse() in
@@ -54,10 +58,14 @@ const search = (t?: Target) => t?.subrole === 'AXSearchField' || /^(search|find|
 
 // Terminals, and code editors with one inside: there Return can run a command. Matched on the app's name and
 // bundle id, since names get translated. An app missing here keeps the quick check.
-const SHELL_APP = /terminal|termius|iterm|ghostty|\bwarp\b|kitty|alacritty|wezterm|\bhyper\b|\btabby\b|\brio\b|^code\b|visual studio code|vscod|cursor|windsurf|antigravity|\bkiro\b|\bzed\b|jetbrains|android.studio|\bnova\b|emacs|macvim/i;
+const SHELL_APP = /terminal|powershell|\bpwsh\b|command prompt|command processor|git bash|mintty|cmder|conemu|termius|iterm|ghostty|\bwarp\b|kitty|alacritty|wezterm|\bhyper\b|\btabby\b|\brio\b|^code\b|visual studio code|vscod|cursor|windsurf|antigravity|\bkiro\b|\bzed\b|jetbrains|android.studio|\bnova\b|emacs|macvim/i;
 // Not their one-line boxes (find, go to file). No role at all counts: some terminals share no accessibility info.
-const shell = (t?: Target) => [t?.app, t?.appId].some((a) => a && SHELL_APP.test(a)) && !/^AX(TextField|ComboBox)$/.test(t?.role ?? '');
-const RUN_KEY = /(^|\+)return$|(^|\+)ctrl\+(\w+\+)*[jmo]$/;   // a shell takes ctrl+j, ctrl+m and ctrl+o as Return
+const shell = (t?: Target) => runBox(t) || ([t?.app, t?.appId].some((a) => a && SHELL_APP.test(a)) && !/^AX(TextField|ComboBox)$/.test(t?.role ?? ''));
+// Windows: the Run box and File Explorer's address bar run what is typed there, like a terminal. Both belong to Explorer.
+const explorer = (t?: Target) => WIN && /^explorer\.exe$/i.test(t?.appId ?? '');
+const runBox = (t?: Target) => explorer(t) && /^AX(TextField|ComboBox)$/.test(t?.role ?? '') && t?.subrole !== 'AXSearchField' && !/search/i.test(t?.name ?? '');
+// A shell takes ctrl+j, ctrl+m and ctrl+o as Return. On Windows his hands press Ctrl for cmd.
+const RUN_KEY = WIN ? /(^|\+)return$|(^|\+)(ctrl|cmd)\+(\w+\+)*[jmo]$/ : /(^|\+)return$|(^|\+)ctrl\+(\w+\+)*[jmo]$/;
 // All of it, never cut: whatever is left out is where a second command hides. The island scrolls a long one,
 // and takes no Allow until its end has been on screen.
 const askRun = (t: Target | undefined, typed: string): Verdict =>
@@ -73,6 +81,7 @@ export const typable = (s: string) => s.replace(/\r\n?/g, '\n').replace(/[\x00-\
 export function pastes(name: string, input: Record<string, any>, t?: Target): 'clip' | 'unknown' | 'maybe' | undefined {
   if (!shell(t)) return;
   if (/^(middle_click|left_click_drag|left_mouse_up)$/.test(name)) return 'unknown';
+  if (WIN && (name === 'right_click' || (/key$/.test(name) && normKey(String(input.text ?? '')) === 'shift+insert'))) return 'clip';   // both paste in a Windows terminal
   if (/key$/.test(name)) return /^(cmd|ctrl)\+(\w+\+)*v$/.test(normKey(String(input.text ?? ''))) ? 'clip' : undefined;
   if (name !== 'press_element' && !POINTER.test(name)) return;
   return /^paste\b/i.test(t?.label ?? t?.name ?? '') ? 'clip' : t?.role === 'AXMenuItem' ? 'maybe' : undefined;
@@ -107,6 +116,7 @@ const real = (p: string) => { try { return fs.realpathSync.native(p); } catch { 
 /** What `open` was asked for: a web or mail link, a path, or an app by name. The check and hands.ts both
  *  read it here, so they can't disagree about what a target means. */
 export function openTarget(target: string): { url: string } | { path: string } | { app: string } {
+  if (WIN) return winTarget(target, os.homedir());
   const t = target.trim().replace(/^["']|["']$/g, '');
   if (/^(https?|mailto):/i.test(t)) return { url: t };
   if (/^www\./i.test(t)) return { url: `https://${t}` };
@@ -161,10 +171,10 @@ function openRisk(p: string): string | undefined {
 
 /** The check for a path already resolved by openTarget(): the very one that gets opened. */
 export function checkPath(p: string): Verdict {
-  const why = openRisk(p);
+  const why = WIN ? winOpenRisk(p, os.homedir()) : openRisk(p);
   if (!why) return { allow: true };
-  const home = `${real(os.homedir())}/`;
-  return { ask: `Open ${p.startsWith(home) ? `~/${p.slice(home.length)}` : p}? ${why}` };
+  const home = `${real(os.homedir())}${path.sep}`;
+  return { ask: `Open ${p.startsWith(home) ? `~${path.sep}${p.slice(home.length)}` : p}? ${why}` };
 }
 
 /** The instant part: allow, ask you, refuse, or hand a description to decide(). `typed`: see typedAfter(). */
@@ -201,6 +211,9 @@ export function check(name: string, input: Record<string, any>, target?: Target,
     case 'press_element':
       if (target?.name && RISKY.test(target.name)) {
         return { ask: `Click ${what(target)}?`, covers: coveredBy(target.name) };
+      }
+      if (explorer(target) && typed.trim() && target?.role === 'AXButton' && /^ok$/i.test(target.name ?? '')) {   // the Run box's own button
+        return { ask: `Click "OK"? I typed ${JSON.stringify(typed.trim())}.` };
       }
       return { allow: true };
     case 'open': {

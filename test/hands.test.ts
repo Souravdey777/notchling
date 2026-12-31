@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { answer, ask, doing, gate, HandsError, History, instant, perform, pickApp, plan, riskLine, runTask, table, type Ctx } from '../server/hands';
+import { answer, ask, doing, gate, HandsError, History, instant, openSure, perform, pickApp, plan, riskLine, runTask, table, type Ctx } from '../server/hands';
 import { decide } from '../server/risk';
 import type { BuddyEvent } from '../server/events';
 
@@ -20,20 +21,20 @@ vi.mock('node:child_process', async (real) => {
   const { PassThrough } = await import('node:stream');
   return {
     ...(await real<typeof import('node:child_process')>()),
-    execFile: (cmd: string, args: string[], done: (e: null, out: { stdout: string }) => void) => { mac.ran.push([cmd, ...args]); done(null, { stdout: cmd === 'mdfind' ? mac.out : cmd === 'pbpaste' ? mac.clip : '' }); },
+    execFile: (cmd: string, args: string[], ...rest: unknown[]) => { mac.ran.push([cmd, ...args]); (rest.at(-1) as (e: null, out: { stdout: string }) => void)(null, { stdout: cmd === 'mdfind' ? mac.out : cmd === 'pbpaste' ? mac.clip : '' }); },
     spawn: () => {
       const stdout = new PassThrough();
       const stdin = { write: (line: string) => {
         const cmd = JSON.parse(line);
         mac.ops.push(cmd);
-        stdout.write(JSON.stringify({ id: cmd.id, ok: true, ...(cmd.op === 'inspect' ? mac.focus : {}) }) + '\n');
+        stdout.write(JSON.stringify({ id: cmd.id, ok: true, ...(cmd.op === 'inspect' ? mac.focus : cmd.op === 'clip' ? { text: mac.clip } : {}) }) + '\n');
       } };
       return Object.assign(new EventEmitter(), { stdin, stdout, exitCode: null, kill: () => {} });
     },
   };
 });
 
-const BIN = path.join(import.meta.dirname, '../native/.build/bob-hands');
+const BIN = path.join(import.meta.dirname, '../native/.build', process.platform === 'win32' ? 'bob-hands.exe' : 'bob-hands');
 
 describe('hands', () => {
   it('scales screenshot pixels to screen points', () => {
@@ -283,7 +284,7 @@ describe('risk gate', () => {
     expect(await allowed('Delete the draft?', 'key', { text: 'Return' })).toBe('Send the message to Ana?');
     quick('Go ahead and press Return?');
     expect(await allowed('Delete the draft?', 'key', { text: 'Return' })).toBe('Go ahead and press Return?');
-    expect(await allowed('Install it?', 'open', { target: '/nowhere/x.pkg' })).toBe('Open /nowhere/x.pkg? It can run or install something.');
+    expect(await allowed('Install it?', 'open', { target: '/nowhere/x.pkg' })).toBe(`Open ${path.resolve('/nowhere/x.pkg')}? It can run or install something.`);
     mac.focus = {};
   });
 
@@ -318,20 +319,23 @@ describe('risk gate', () => {
 
 describe('open', () => {
   const answering = (seen: BuddyEvent[], ok: boolean) => (e: BuddyEvent) => { seen.push(e); if (e.confirm) queueMicrotask(() => answer(e.confirm!, ok)); };
-  const opened = () => mac.ran.filter(([cmd]) => cmd === 'open');
+  const WIN = process.platform === 'win32';
+  const opened = () => WIN ? mac.ops.filter((o) => o.op === 'open').map((o) => ['open', o.target]) : mac.ran.filter(([cmd]) => cmd === 'open');
+  beforeEach(() => { mac.ran.length = mac.ops.length = 0; });
 
   // "open X" skips the steps, and both you and his chat model can send it here.
   it('asks on the no-model path too, and opens nothing on a no', async () => {
     mac.ran.length = 0;
     const seen: BuddyEvent[] = [];
     expect(await runTask('open /nowhere/x.command', answering(seen, false))).toMatchObject({ state: 'stopped' });
-    expect(seen.find((e) => e.confirm)?.bubble).toBe('Open /nowhere/x.command? It can run or install something.');
+    expect(seen.find((e) => e.confirm)?.bubble).toBe(`Open ${path.resolve('/nowhere/x.command')}? It can run or install something.`);
     expect(opened()).toEqual([]);
     expect(await runTask('open /nowhere/x.command', answering([], true))).toMatchObject({ state: 'done' });
-    expect(opened()).toEqual([['open', '/nowhere/x.command']]);
+    expect(opened()).toEqual([['open', path.resolve('/nowhere/x.command')]]);
   });
 
-  it('opens web pages and usual folders without a question', async () => {
+  // Finder's path is a Mac one, which Windows reads as a folder on C:.
+  it.skipIf(process.platform === 'win32')('opens web pages and usual folders without a question', async () => {
     mac.ran.length = 0;
     mac.out = '/System/Library/CoreServices/Finder.app\n';   // for Linux, which has no Finder of its own
     const seen: BuddyEvent[] = [];
@@ -341,7 +345,27 @@ describe('open', () => {
     expect(opened()).toEqual([['open', 'https://example.com'], ['open', expect.stringMatching(/\/Downloads$/)], ['open', '/System/Library/CoreServices/Finder.app']]);
   });
 
-  it('asks about an app by name when it sits outside the usual places', async () => {
+  it.runIf(WIN)('opens web pages, folders and Windows\' own apps without a question', async () => {
+    fs.mkdirSync(path.join(os.homedir(), 'Downloads'), { recursive: true });
+    const seen: BuddyEvent[] = [];
+    for (const what of ['https://example.com', 'Downloads', 'Settings']) await runTask(`open ${what}`, answering(seen, false));
+    expect(seen.some((e) => e.confirm)).toBe(false);
+    expect(opened()).toEqual([['open', 'https://example.com'], ['open', expect.stringMatching(/\\Downloads$/)], ['open', 'ms-settings:']]);
+  });
+
+  it.runIf(WIN)('asks before a program found by name on Windows', async () => {
+    await expect(runTask('open Xyzzy', answering([], true))).rejects.toThrow("couldn't find an app called Xyzzy");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-path-')), PATH = process.env.PATH;
+    fs.writeFileSync(path.join(dir, 'xyzzy.exe'), '');
+    process.env.PATH = dir;
+    const seen: BuddyEvent[] = [];
+    try { expect(await runTask('open Xyzzy', answering(seen, false))).toMatchObject({ state: 'stopped', did: [] }); }
+    finally { process.env.PATH = PATH; fs.rmSync(dir, { recursive: true }); }
+    expect(seen.find((e) => e.confirm)?.bubble).toMatch(/xyzzy\.exe\? It can run or install something\.$/i);
+    expect(opened()).toEqual([]);
+  });
+
+  it.skipIf(WIN)('asks about an app by name when it sits outside the usual places', async () => {
     mac.ran.length = 0;
     await expect(runTask('open Xyzzy', answering([], true))).rejects.toThrow("couldn't find an app called Xyzzy");
     mac.out = '/nowhere/Xyzzy.app\n';
@@ -363,5 +387,14 @@ describe('pickApp', () => {
   it('leaves unknown names alone', () => {
     expect(pickApp('xyzzy', apps)).toBeUndefined();
     expect(pickApp('code', apps)).toBe('/Applications/Visual Studio Code.app');   // a whole word, not "Xcode"
+  });
+});
+
+describe.skipIf(process.platform === 'darwin')('opening by name only when sure', () => {
+  it('trusts links, folders and paths, not a name no app has', () => {
+    expect(openSure('https://youtube.com')).toBe(true);
+    expect(openSure('www.github.com')).toBe(true);
+    expect(openSure('Downloads')).toBe(true);
+    expect(openSure('zzqx no such app')).toBe(false);
   });
 });
