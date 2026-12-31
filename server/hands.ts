@@ -720,7 +720,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     if (!claude) warmUp({ model, system: SYSTEM, tools: PLAIN_TOOLS, effort: 'low' });   // starts while it looks at the screen
     for (let step = 1; step <= MAX_STEPS; step++) {
       stepsTaken = step;
-      const front = await act<{ app: string; id?: string; elevated?: boolean }>('target');
+      const front = await act<{ app: string; id?: string; appId?: string; elevated?: boolean }>('target');
       taskApp = front.app;
       if (front.elevated && !handsElevated()) {   // Windows: it ignores a normal process's input (UIPI)
         if (!await ask(`${front.app} runs as administrator. Let my hands run as administrator too? Windows will ask you.`, report, ac.signal)) {
@@ -759,7 +759,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
         plan = m[1].trim();
         return (m[2] ?? '').trim();
       }
-      const ctx: Ctx = { scale, report, signal: ac.signal, task, app: front.app, appId: front.id, history, elements, windows, granted, typed, step, acted };
+      const ctx: Ctx = { scale, report, signal: ac.signal, task, app: front.app, appId: front.appId ?? front.id, history, elements, windows, granted, typed, step, acted };
       const did: Did[] = [];
       if (!claude) {   // Gemini or the local model: one reply, then its actions in order
         // Low effort answers each step in ~1–2 s; once it has stalled and switched, it thinks harder.
@@ -992,7 +992,7 @@ export async function gate(name: string, input: Record<string, any>, ctx: Ctx): 
   const typed = ctx.typed.get(at) ?? '';
   let verdict = name === 'open' && 'path' in ctx.opening! ? checkPath(ctx.opening.path) : check(name, input, target, typed);
   const paste = pastes(name, input, target);
-  const clipboard = () => run('pbpaste', []).then((r) => r.stdout, () => undefined);
+  const clipboard = () => WIN ? act<{ text: string }>('clip').then((r) => r.text, () => undefined) : run('pbpaste', []).then((r) => r.stdout, () => undefined);
   const clip = paste && paste !== 'unknown' ? await clipboard() : undefined;
   if (paste) {   // on top of what the click itself asks; a menu item's paste question already names it
     const v = checkPaste(paste, target, clip);

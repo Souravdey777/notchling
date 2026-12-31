@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import { complete, models, provider } from './llm.ts';
 import { winOpenRisk, winTarget } from './risk-win.ts';
 
-
 const WIN = process.platform === 'win32';
 
 /** What an action lands on: from the element list, a hit test at a click, or the focused element, and whose it is. */
@@ -61,8 +60,12 @@ const search = (t?: Target) => t?.subrole === 'AXSearchField' || /^(search|find|
 // bundle id, since names get translated. An app missing here keeps the quick check.
 const SHELL_APP = /terminal|powershell|\bpwsh\b|command prompt|command processor|git bash|mintty|cmder|conemu|termius|iterm|ghostty|\bwarp\b|kitty|alacritty|wezterm|\bhyper\b|\btabby\b|\brio\b|^code\b|visual studio code|vscod|cursor|windsurf|antigravity|\bkiro\b|\bzed\b|jetbrains|android.studio|\bnova\b|emacs|macvim/i;
 // Not their one-line boxes (find, go to file). No role at all counts: some terminals share no accessibility info.
-const shell = (t?: Target) => [t?.app, t?.appId].some((a) => a && SHELL_APP.test(a)) && !/^AX(TextField|ComboBox)$/.test(t?.role ?? '');
-const RUN_KEY = /(^|\+)return$|(^|\+)ctrl\+(\w+\+)*[jmo]$/;   // a shell takes ctrl+j, ctrl+m and ctrl+o as Return
+const shell = (t?: Target) => runBox(t) || ([t?.app, t?.appId].some((a) => a && SHELL_APP.test(a)) && !/^AX(TextField|ComboBox)$/.test(t?.role ?? ''));
+// Windows: the Run box and File Explorer's address bar run what is typed there, like a terminal. Both belong to Explorer.
+const explorer = (t?: Target) => WIN && /^explorer\.exe$/i.test(t?.appId ?? '');
+const runBox = (t?: Target) => explorer(t) && /^AX(TextField|ComboBox)$/.test(t?.role ?? '') && t?.subrole !== 'AXSearchField' && !/search/i.test(t?.name ?? '');
+// A shell takes ctrl+j, ctrl+m and ctrl+o as Return. On Windows his hands press Ctrl for cmd.
+const RUN_KEY = WIN ? /(^|\+)return$|(^|\+)(ctrl|cmd)\+(\w+\+)*[jmo]$/ : /(^|\+)return$|(^|\+)ctrl\+(\w+\+)*[jmo]$/;
 // All of it, never cut: whatever is left out is where a second command hides. The island scrolls a long one,
 // and takes no Allow until its end has been on screen.
 const askRun = (t: Target | undefined, typed: string): Verdict =>
@@ -78,6 +81,7 @@ export const typable = (s: string) => s.replace(/\r\n?/g, '\n').replace(/[\x00-\
 export function pastes(name: string, input: Record<string, any>, t?: Target): 'clip' | 'unknown' | 'maybe' | undefined {
   if (!shell(t)) return;
   if (/^(middle_click|left_click_drag|left_mouse_up)$/.test(name)) return 'unknown';
+  if (WIN && (name === 'right_click' || (/key$/.test(name) && normKey(String(input.text ?? '')) === 'shift+insert'))) return 'clip';   // both paste in a Windows terminal
   if (/key$/.test(name)) return /^(cmd|ctrl)\+(\w+\+)*v$/.test(normKey(String(input.text ?? ''))) ? 'clip' : undefined;
   if (name !== 'press_element' && !POINTER.test(name)) return;
   return /^paste\b/i.test(t?.label ?? t?.name ?? '') ? 'clip' : t?.role === 'AXMenuItem' ? 'maybe' : undefined;
@@ -207,6 +211,9 @@ export function check(name: string, input: Record<string, any>, target?: Target,
     case 'press_element':
       if (target?.name && RISKY.test(target.name)) {
         return { ask: `Click ${what(target)}?`, covers: coveredBy(target.name) };
+      }
+      if (explorer(target) && typed.trim() && target?.role === 'AXButton' && /^ok$/i.test(target.name ?? '')) {   // the Run box's own button
+        return { ask: `Click "OK"? I typed ${JSON.stringify(typed.trim())}.` };
       }
       return { allow: true };
     case 'open': {

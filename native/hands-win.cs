@@ -49,6 +49,8 @@ static class Native {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool LockWorkStation();
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int v, int size);
@@ -201,8 +203,9 @@ static class Hands {
     var m = new List<ushort>();
     key = 0;
     foreach (var raw in combo.Split('+')) {
-      var p = raw.Trim();
+      var p = raw;   // not trimmed: the risk check reads it exactly as written, so " Return" must not become Return here
       if (p.Length == 0) continue;
+      if (p.Any(char.IsControl)) throw new Fail("I don't know that key");   // "\r" is Return too
       ushort v;
       if (MODS.TryGetValue(p, out v)) { if (!m.Contains(v)) m.Add(v); continue; }
       if (key != 0) throw new Fail("one key at a time: " + combo);
@@ -266,6 +269,17 @@ static class Hands {
     } catch { return "?"; }
   }
 
+  // Which app it is, whatever language its name is in ("Code.exe"). A console window belongs to the program running in
+  // it (python.exe), so the window's class says that it is a terminal: the risk check looks for that word.
+  static string AppId(IntPtr h) {
+    uint pid; Native.GetWindowThreadProcessId(h, out pid);
+    string id = "";
+    try { id = Process.GetProcessById((int)pid).ProcessName + ".exe"; } catch { }
+    var c = new StringBuilder(256); Native.GetClassName(h, c, 256);
+    var cls = c.ToString();
+    return cls == "ConsoleWindowClass" || cls == "CASCADIA_HOSTING_WINDOW_CLASS" || cls == "mintty" ? id + " (terminal)" : id;
+  }
+
   static List<IntPtr> OrdinaryWindows() {
     var list = new List<IntPtr>();
     for (var h = Native.GetTopWindow(IntPtr.Zero); h != IntPtr.Zero; h = Native.GetWindow(h, 2 /* GW_HWNDNEXT */))
@@ -288,7 +302,7 @@ static class Hands {
     targetWindow = h;
     Activate(h);
     uint pid; Native.GetWindowThreadProcessId(h, out pid);
-    return new Dictionary<string, object> { { "app", AppName(h) }, { "pid", (int)pid }, { "title", Title(h) }, { "elevated", Elevated(pid) && !selfElevated } };
+    return new Dictionary<string, object> { { "app", AppName(h) }, { "appId", AppId(h) }, { "pid", (int)pid }, { "title", Title(h) }, { "elevated", Elevated(pid) && !selfElevated } };
   }
 
   // An app running as administrator ignores our input (Windows' UIPI) unless we're elevated too. When its token
@@ -315,6 +329,7 @@ static class Hands {
   }
 
   static readonly string[] SECRET = { "password", "credential", "bitwarden", "lastpass", "dashlane", "keeper", "enpass", "keepass", "1password" };
+  static bool SecretApp(string app) { return SECRET.Any(s => app.ToLowerInvariant().Contains(s)); }
 
   // ---- the accessibility list (UI Automation) ----
 
@@ -364,7 +379,7 @@ static class Hands {
     if (h == IntPtr.Zero) return Result(outList, windows);   // no desktop (locked screen): screenshot only
     var app = AppName(h);
     windows.Add(new Dictionary<string, object> { { "app", app }, { "title", Title(h) }, { "front", true } });
-    if (SECRET.Any(s => app.ToLowerInvariant().Contains(s))) return Result(outList, windows);   // password managers: never read
+    if (SecretApp(app)) return Result(outList, windows);   // password managers: never read
 
     var cache = new CacheRequest();
     cache.Add(AutomationElement.NameProperty);
@@ -428,10 +443,20 @@ static class Hands {
     return new Dictionary<string, object> { { "elements", els }, { "windows", wins } };
   }
 
+  // What a click at `at` would hit, or (without it) what has the keyboard, and whose window that is: for the risk check.
   static Dictionary<string, object> Inspect(Point? at) {
     AutomationElement e = null;
     try { e = at.HasValue ? AutomationElement.FromPoint(new System.Windows.Point(at.Value.X, at.Value.Y)) : AutomationElement.FocusedElement; } catch { }
     var o = new Dictionary<string, object>();
+    // Named even when the app shares nothing about its controls (some terminals).
+    var h = at.HasValue ? Native.WindowFromPoint(new Native.POINT { X = at.Value.X, Y = at.Value.Y }) : Native.GetForegroundWindow();
+    h = h == IntPtr.Zero ? h : Native.GetAncestor(h, 2 /* GA_ROOT */);
+    bool secret = true;
+    if (h != IntPtr.Zero) {
+      string app = AppName(h), id = AppId(h);
+      o["app"] = app; o["appId"] = id;
+      secret = SecretApp(app + " " + id);
+    }
     var walker = TreeWalker.ControlViewWalker;
     for (int i = 0; i < 3 && e != null; i++) {
       try {
@@ -441,10 +466,13 @@ static class Hands {
         bool actionable = ROLES.ContainsKey(c.ControlType.Id) && c.ControlType != ControlType.Text;
         if (!o.ContainsKey("role") || actionable) {
           o["role"] = role;
-          o.Remove("subrole");
+          o.Remove("subrole"); o.Remove("label");   // a text inside an unnamed button still names it
           if (c.IsPassword) o["subrole"] = "AXSecureTextField";
           else if (role == "AXTextField" && (c.Name ?? "").ToLowerInvariant().Contains("search")) o["subrole"] = "AXSearchField";
-          if (!string.IsNullOrEmpty(c.Name)) o["name"] = c.Name;
+          if (!string.IsNullOrEmpty(c.Name)) {
+            o["name"] = c.Name;
+            if (!secret) o["label"] = c.Name;   // safe to remember: a control's title, and nothing in a password manager is
+          }
           if (actionable) break;
         }
         e = walker.GetParent(e);
@@ -688,6 +716,11 @@ static class Hands {
     Thread.Sleep(500);   // after the app has read it
     RunSta(() => { try { if (saved != null) Clipboard.SetText(saved); else Clipboard.Clear(); } catch { } });
   }
+  static string Clip() {   // what a paste would put in, "" for a picture or nothing
+    string text = "";
+    RunSta(() => { if (Clipboard.ContainsText()) text = Clipboard.GetText(); });
+    return text;
+  }
   static void RunSta(Action a) {
     Exception err = null;
     var t = new Thread(() => { try { a(); } catch (Exception e) { err = e; } });
@@ -902,6 +935,7 @@ static class Hands {
         return null;   // answered by the timer
       }
       case "paste": Paste(Str(cmd, "text", "")); return OK;
+      case "clip": return new Dictionary<string, object> { { "text", Clip() } };
       case "copy": { string t = Str(cmd, "text", ""); RunSta(() => Clipboard.SetText(t == "" ? " " : t)); return OK; }
       case "display_off": Native.PostMessage((IntPtr)0xFFFF, 0x0112 /* WM_SYSCOMMAND */, (IntPtr)0xF170 /* SC_MONITORPOWER */, (IntPtr)2); return OK;
       case "lock": Native.LockWorkStation(); return OK;
@@ -955,7 +989,9 @@ static class Hands {
       if (!(m.Contains((ushort)0x5B) && k == 'R')) return 1;
       Parse("Page_Down", out m, out k);
       if (k != 0x22) return 1;
-      try { Parse("hyper+q", out m, out k); return 1; } catch (Fail) { }
+      foreach (var bad in new[] { "hyper+q", " Return", "\r", "ctrl+\n" }) {   // only spellings the risk check knows too
+        try { Parse(bad, out m, out k); return 1; } catch (Fail) { }
+      }
       Console.WriteLine("ok");
       return 0;
     }

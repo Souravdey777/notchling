@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
-import { check } from '../server/risk';
+import os from 'node:os';
+import path from 'node:path';
+import { check, pastes } from '../server/risk';
 import { winOpenRisk, winTarget } from '../server/risk-win';
 
 // A made-up PC, so these run on every computer: nothing here is on the disk but what the two lists say.
@@ -80,6 +82,30 @@ describe('the risk check with Windows apps', () => {
 
   it.runIf(process.platform === 'win32')('uses these rules on Windows', () => {
     expect(check('open', { target: '~\\Downloads\\bob-test-setup.exe' })).toEqual({ ask: 'Open ~\\Downloads\\bob-test-setup.exe? It can run or install something.' });
+    fs.mkdirSync(path.join(os.homedir(), 'Downloads'), { recursive: true });   // a bare test home has none
     expect(check('open', { target: 'Downloads' })).toEqual({ allow: true });
+  });
+
+  describe.runIf(process.platform === 'win32')('typing that runs something', () => {
+    const run = { app: 'Windows Explorer', appId: 'explorer.exe', role: 'AXTextField', name: 'Open:' };
+    const python = { app: 'Python', appId: 'python.exe (terminal)', role: 'AXTextArea' };
+
+    it.each([['the Run box', run], ['the address bar', { ...run, name: 'Address bar' }]])('asks before Return in %s', (_, t) => {
+      expect(check('key', { text: 'Return' }, t, 'cmd /c del x')).toEqual({ ask: 'Press Return in Windows Explorer? I typed "cmd /c del x".' });
+      expect(check('type', { text: 'calc\n' }, t)).toEqual({ ask: 'Press Return in Windows Explorer? I typed "calc".' });
+    });
+    it('asks before the Run box\'s OK, and leaves its search box and other buttons alone', () => {
+      const ok = { ...run, role: 'AXButton', name: 'OK' };
+      expect(check('left_click', {}, ok, 'calc')).toEqual({ ask: 'Click "OK"? I typed "calc".' });
+      expect(check('left_click', {}, ok)).toEqual({ allow: true });
+      expect(check('key', { text: 'Return' }, { ...run, name: 'Search Downloads', subrole: 'AXSearchField' })).toEqual({ allow: true });
+    });
+    it('knows a console by its window, whatever runs in it', () =>
+      expect(check('key', { text: 'cmd+m' }, python, 'x()')).toEqual({ ask: 'Press Return in Python? I typed "x()".' }));
+    it('counts Shift+Insert and a right click in a terminal as a paste', () => {
+      expect(pastes('key', { text: 'shift+Insert' }, python)).toBe('clip');
+      expect(pastes('right_click', {}, python)).toBe('clip');
+      expect(pastes('right_click', {}, { app: 'Notepad', appId: 'Notepad.exe' })).toBeUndefined();
+    });
   });
 });
