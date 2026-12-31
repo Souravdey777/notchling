@@ -4,6 +4,7 @@
 // config.json "whisper": "tiny" | "base" | "small" (default base); with "language": "en" the English-only model.
 import fs from 'node:fs';
 import { pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
+import { loadModel } from './model-cache.ts';
 
 const settings: { language?: string; whisper?: string } = JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8'));
 const want = process.env.BOB_WHISPER_SIZE ?? settings.whisper ?? '';
@@ -19,10 +20,10 @@ export function startWhisper() {
   if (asr) return asr;
   // Cast: pipeline()'s overloads are a union too large for tsc.
   const load = pipeline as unknown as (task: string, model: string, options: object) => Promise<AutomaticSpeechRecognitionPipeline>;
-  asr = load('automatic-speech-recognition', MODEL, {
+  asr = loadModel(MODEL, () => load('automatic-speech-recognition', MODEL, {
     device: 'cpu',
     dtype: { encoder_model: 'fp32', decoder_model_merged: 'q8' },   // a full-precision ear, a small fast decoder
-  });
+  }));
   asr.then(() => console.log(`[bob] listening with ${MODEL}`),
     (e) => { console.error('[bob] whisper failed to load:', e instanceof Error ? e.message : e); asr = undefined; });
   return asr;

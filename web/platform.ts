@@ -11,6 +11,7 @@ export function localizeKeys(root: ParentNode = document) {
     if (caps.map((k) => k.textContent).join('') !== '⇧⌘Space') return;
     caps[0].textContent = 'Ctrl'; caps[1].textContent = 'Shift';
   });
+  root.querySelectorAll('kbd').forEach((k) => { if (k.textContent === 'fn') k.replaceWith(...['Ctrl', 'Win'].map((c) => Object.assign(document.createElement('kbd'), { textContent: c }))); });   // hold to dictate
   root.querySelectorAll<HTMLElement>('[title*="⇧⌘Space"]').forEach((el) => { el.title = el.title.replace('⇧⌘Space', 'Ctrl+Shift+Space'); });
 }
 /** A key cap's text for this computer ("↩" is "Enter" on a PC). */
