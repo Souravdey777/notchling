@@ -53,8 +53,9 @@ describe('hasHooks', () => {
 describe('cli', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-'));
   const file = path.join(home, '.claude', 'settings.json');
-  const cli = (cmd: string) =>
-    execFileSync('node', ['scripts/cli.ts', cmd], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
+  // USERPROFILE too: on Windows os.homedir() reads that, not HOME, so HOME alone would change your real settings.
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const cli = (cmd: string) => execFileSync('node', ['scripts/cli.ts', cmd], { env, encoding: 'utf8' });
 
   it('backs up, installs, reinstalls as a no-op and uninstalls (temp HOME, never the real file)', () => {
     fs.mkdirSync(path.dirname(file));
@@ -73,14 +74,14 @@ describe('cli', () => {
 
   it('status says whether the hooks are installed and whether the server answers', async () => {
     const run = (port: number, cwd: string) => promisify(execFile)('node', [path.resolve('scripts/cli.ts'), 'status'],
-      { cwd, env: { ...process.env, HOME: home, BOB_PORT: String(port) }, encoding: 'utf8' }).then((r) => r.stdout);
+      { cwd, env: { ...env, BOB_PORT: String(port) }, encoding: 'utf8' }).then((r) => r.stdout);
     const project = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-project-'));
     const server = http.createServer((_, res) => res.end('ok'));
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const port = (server.address() as AddressInfo).port;
     fs.writeFileSync(file, JSON.stringify(addHooks({}, port), null, 2));
     const up = await run(port, project);
-    expect(up).toMatch(/\.claude\/settings\.json: hooks installed/);
+    expect(up).toContain(`${file}: hooks installed`);
     expect(up).toContain(`${path.join(project, '.claude', 'settings.json')}: no settings file`);
     expect(up).toContain(`server: running at http://127.0.0.1:${port}/`);
 
@@ -92,7 +93,7 @@ describe('cli', () => {
 
     fs.writeFileSync(file, '{}');
     const down = await run(port, project);
-    expect(down).toMatch(/\.claude\/settings\.json: no Bob hooks/);
+    expect(down).toContain(`${file}: no Bob hooks`);
     expect(down).toContain(`server: not answering at http://127.0.0.1:${port}/`);
   });
 });

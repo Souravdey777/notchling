@@ -16,10 +16,16 @@
     "demo": "node scripts/demo.ts",
     "fire": "node scripts/fire.ts",
     "icons": "swift scripts/icons.swift . && iconutil -c icns assets/icon/bob.iconset -o assets/icon/bob.icns && rm -rf assets/icon/bob.iconset",
-    "package": "sh scripts/package.sh"
+    "package": "sh scripts/package.sh",
+    "package:win": "node scripts/package-win.mjs",
+    "package:linux": "node scripts/package-linux.mjs",
+    "setup:linux": "sh scripts/linux-setup.sh",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",
+    "electron-updater": "^6.8.11",
+    "jsqr": "^1.4.0",
     "kokoro-js": "^1.2.1",
     "three": "^0.186.1"
   },
@@ -35,5 +41,8 @@
     "bob": "scripts/cli.ts"
   },
   "main": "electron/main.mjs",
-  "productName": "Bob the Notchling"
+  "productName": "Bob the Notchling",
+  "bob": {
+    "updateRepo": "Souravdey777/notchling"
+  }
 }

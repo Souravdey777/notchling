@@ -2,6 +2,7 @@
 // own caffeinate: -i stops idle sleep, -w ends it with this server. Lets it sleep again once all are quiet.
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { State } from './events.ts';
+import { act } from './hands.ts';
 
 const WORKING: ReadonlySet<State | undefined> = new Set(['working']);
 export const QUIET_AFTER = 10 * 60_000;   // a session with no news this long counts as stopped (a hook that never said "done")
@@ -21,7 +22,12 @@ export class Work {
 
 let caffeinate: ChildProcess | undefined;
 /** Holds the Mac awake while `on`; safe to call every tick. */
+let held = false;
 export function stayAwake(on: boolean) {
+  if (process.platform === 'win32' || process.platform === 'linux') {   // Windows: SetThreadExecutionState; Linux: GNOME's session inhibit
+    if (on !== held) { held = on; act('awake', { on }).catch(() => { held = false; }); }
+    return;
+  }
   if (process.platform !== 'darwin') return;
   if (on && !caffeinate) {
     caffeinate = spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' });

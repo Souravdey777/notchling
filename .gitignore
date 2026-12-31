@@ -4,3 +4,7 @@ dist
 native/.build
 node_modules
 rig-work
+__pycache__/
+
+# the turn model, fetched by the packaging scripts
+/models/

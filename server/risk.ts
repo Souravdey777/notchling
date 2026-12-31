@@ -8,6 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { complete, models, provider } from './llm.ts';
+import { winOpenRisk, winTarget } from './risk-win.ts';
+
+const WIN = process.platform === 'win32', LINUX = process.platform === 'linux', PC = WIN || LINUX;
 
 /** What an action lands on: from the element list, a hit test at a click, or the focused element, and whose it is. */
 export interface Target { role?: string; subrole?: string; name?: string; value?: string; app?: string; appId?: string; label?: string }   // label: the control's own title, never its contents
@@ -30,6 +33,7 @@ export const coveredBy = (about: string) => (said: string) => {
 const DANGER_KEYS: Record<string, [does: string, said: RegExp]> = {
   'cmd+q': ['quits the app', /\b(quit|close)\b/i], 'cmd+delete': ['moves it to the Trash', /\b(delete|trash|remove)\b/i],
   'cmd+shift+delete': ['empties the Trash', /\bempty\b/i], 'cmd+alt+delete': ['deletes it right away', /\b(delete|erase)\b/i],
+  ...(PC && { 'alt+f4': ['closes the window', /\b(quit|close)\b/i], 'shift+delete': [`deletes it right away, without the ${WIN ? 'Recycle Bin' : 'Trash'}`, /\b(delete|erase)\b/i] }),
 };
 
 /** "super+BackSpace" → "cmd+delete": one spelling per key, modifiers in a fixed order. Reads a combo as parse() in
@@ -54,10 +58,15 @@ const search = (t?: Target) => t?.subrole === 'AXSearchField' || /^(search|find|
 
 // Terminals, and code editors with one inside: there Return can run a command. Matched on the app's name and
 // bundle id, since names get translated. An app missing here keeps the quick check.
-const SHELL_APP = /terminal|termius|iterm|ghostty|\bwarp\b|kitty|alacritty|wezterm|\bhyper\b|\btabby\b|\brio\b|^code\b|visual studio code|vscod|cursor|windsurf|antigravity|\bkiro\b|\bzed\b|jetbrains|android.studio|\bnova\b|emacs|macvim/i;
+const SHELL_APP = /terminal|powershell|\bpwsh\b|command prompt|command processor|git bash|mintty|cmder|conemu|termius|iterm|ghostty|\bwarp\b|ptyxis|\bkgx\b|konsole|xterm|tilix|kitty|alacritty|wezterm|\bhyper\b|\btabby\b|\brio\b|^code\b|visual studio code|vscod|cursor|windsurf|antigravity|\bkiro\b|\bzed\b|jetbrains|android.studio|\bnova\b|emacs|macvim/i;
 // Not their one-line boxes (find, go to file). No role at all counts: some terminals share no accessibility info.
-const shell = (t?: Target) => [t?.app, t?.appId].some((a) => a && SHELL_APP.test(a)) && !/^AX(TextField|ComboBox)$/.test(t?.role ?? '');
-const RUN_KEY = /(^|\+)return$|(^|\+)ctrl\+(\w+\+)*[jmo]$/;   // a shell takes ctrl+j, ctrl+m and ctrl+o as Return
+const shell = (t?: Target) => runBox(t) || ([t?.app, t?.appId].some((a) => a && SHELL_APP.test(a)) && !/^AX(TextField|ComboBox)$/.test(t?.role ?? ''));
+// Windows: the Run box and File Explorer's address bar run what is typed there, like a terminal. Both belong to Explorer.
+// GNOME's "Run a Command" (Alt+F2) belongs to its shell.
+const explorer = (t?: Target) => WIN ? /^explorer\.exe$/i.test(t?.appId ?? '') : LINUX && /^gnome-shell$/i.test(t?.appId ?? '');
+const runBox = (t?: Target) => explorer(t) && /^AX(TextField|ComboBox)$/.test(t?.role ?? '') && t?.subrole !== 'AXSearchField' && !/search/i.test(t?.name ?? '');
+// A shell takes ctrl+j, ctrl+m and ctrl+o as Return. On Windows and Linux his hands press Ctrl for cmd.
+const RUN_KEY = PC ? /(^|\+)return$|(^|\+)(ctrl|cmd)\+(\w+\+)*[jmo]$/ : /(^|\+)return$|(^|\+)ctrl\+(\w+\+)*[jmo]$/;
 // All of it, never cut: whatever is left out is where a second command hides. The island scrolls a long one,
 // and takes no Allow until its end has been on screen.
 const askRun = (t: Target | undefined, typed: string): Verdict =>
@@ -73,6 +82,8 @@ export const typable = (s: string) => s.replace(/\r\n?/g, '\n').replace(/[\x00-\
 export function pastes(name: string, input: Record<string, any>, t?: Target): 'clip' | 'unknown' | 'maybe' | undefined {
   if (!shell(t)) return;
   if (/^(middle_click|left_click_drag|left_mouse_up)$/.test(name)) return 'unknown';
+  if (PC && /key$/.test(name) && normKey(String(input.text ?? '')) === 'shift+insert') return 'clip';
+  if (WIN && name === 'right_click') return 'clip';   // pastes in a Windows terminal
   if (/key$/.test(name)) return /^(cmd|ctrl)\+(\w+\+)*v$/.test(normKey(String(input.text ?? ''))) ? 'clip' : undefined;
   if (name !== 'press_element' && !POINTER.test(name)) return;
   return /^paste\b/i.test(t?.label ?? t?.name ?? '') ? 'clip' : t?.role === 'AXMenuItem' ? 'maybe' : undefined;
@@ -100,17 +111,22 @@ export function typedAfter(typed: string, name: string, input: Record<string, an
 
 // ---- what `open` opens ----
 
-const FOLDERS = /^(desktop|documents|downloads|applications|pictures|music|movies)$/i;
+const FOLDERS = LINUX ? /^(desktop|documents|downloads|applications|pictures|music|movies|videos)$/i : /^(desktop|documents|downloads|applications|pictures|music|movies)$/i;
+/** Linux: where installed apps keep their .desktop files (yours, the system's, Flatpak's, Snap's). */
+export const desktopDirs = () => [path.join(os.homedir(), '.local/share/applications'), '/usr/share/applications', '/usr/local/share/applications',
+  path.join(os.homedir(), '.local/share/flatpak/exports/share/applications'), '/var/lib/flatpak/exports/share/applications', '/var/lib/snapd/desktop/applications'];
 /** The path with every link and `..` followed, as macOS would; one that doesn't exist is only tidied. */
 const real = (p: string) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
 
 /** What `open` was asked for: a web or mail link, a path, or an app by name. The check and hands.ts both
  *  read it here, so they can't disagree about what a target means. */
 export function openTarget(target: string): { url: string } | { path: string } | { app: string } {
+  if (WIN) return winTarget(target, os.homedir());
   const t = target.trim().replace(/^["']|["']$/g, '');
   if (/^(https?|mailto):/i.test(t)) return { url: t };
   if (/^www\./i.test(t)) return { url: `https://${t}` };
   if (/^file:/i.test(t)) try { return { path: real(fileURLToPath(t)) }; } catch { return { path: t }; }   // on another computer
+  if (LINUX && /^(movies|applications)$/i.test(t)) return { path: real(path.join(os.homedir(), /^m/i.test(t) ? 'Videos' : 'Desktop')) };
   if (FOLDERS.test(t)) return { path: real(path.join(os.homedir(), t[0].toUpperCase() + t.slice(1).toLowerCase())) };
   if (t === '~' || t.includes('/')) return { path: real(t.replace(/^~(?=\/|$)/, os.homedir())) };
   return { app: t };
@@ -118,9 +134,10 @@ export function openTarget(target: string): { url: string } | { path: string } |
 
 // Opening one of these runs it, installs it, or changes settings. A .terminal file can carry a command.
 const RUNS = new Set(['.app', '.command', '.tool', '.sh', '.bash', '.zsh', '.csh', '.ksh', '.fish', '.terminal', '.pkg', '.mpkg', '.dmg', '.jar',
-  '.py', '.pyw', '.workflow', '.action', '.prefpane', '.saver', '.mobileconfig', '.inetloc', '.fileloc']);
+  '.py', '.pyw', '.workflow', '.action', '.prefpane', '.saver', '.mobileconfig', '.inetloc', '.fileloc',
+  ...(LINUX ? ['.desktop', '.appimage', '.run', '.bin', '.deb', '.rpm', '.snap', '.flatpakref', '.flatpakrepo', '.exe', '.msi'] : [])]);
 
-const PROGRAM = /^(#!|\xcf\xfa\xed\xfe|\xce\xfa\xed\xfe|\xca\xfe\xba[\xbe\xbf])/;   // a script, or a Mac binary
+const PROGRAM = /^(#!|\x7fELF|\xcf\xfa\xed\xfe|\xce\xfa\xed\xfe|\xca\xfe\xba[\xbe\xbf])/;   // a script, or a Linux or Mac binary
 // A Finder alias is a file of its own that realpath doesn't follow.
 // ponytail: asks for every alias; resolving it needs the native helper. Pre-10.6 aliases have no such header.
 const ALIAS = 'book\0\0\0\0mark';
@@ -148,6 +165,8 @@ function openRisk(p: string): string | undefined {
   // Not all of /System: /System/Volumes/Data is the whole user disk. Safari really lives in Cryptexes.
   if (ext === '.app' && inside(['/Applications', '/System/Applications', '/System/Library', '/System/Cryptexes', '/System/Volumes/Preboot/Cryptexes',
     ...home('Applications')])) return;
+  // An installed app. Its folder is followed, not the file: Flatpak's are links to where the app really lives.
+  if (LINUX && ext === '.desktop' && desktopDirs().some((d) => real(d) === real(path.dirname(p)))) return;
   // A program with no extension (or a version, like tool-1.2) runs in Terminal. Others can be marked executable
   // and still be documents (everything on a USB stick is), so those count only if they start like a program.
   const { program, head } = peek(p);
@@ -155,16 +174,16 @@ function openRisk(p: string): string | undefined {
   if (head === undefined) return "I can't read it to check what it is.";
   if (head.startsWith(ALIAS)) return "It's an alias, so it can open something else.";
   if (p === real(os.homedir()) || inside(['/Applications', '/System/Applications',
-    ...home('Desktop', 'Documents', 'Downloads', 'Applications', 'Pictures', 'Music', 'Movies', 'Public', 'Library/Mobile Documents/com~apple~CloudDocs')])) return;
+    ...home('Desktop', 'Documents', 'Downloads', 'Applications', 'Pictures', 'Music', 'Movies', ...(LINUX ? ['Videos'] : []), 'Public', 'Library/Mobile Documents/com~apple~CloudDocs')])) return;
   return "It's outside your usual folders.";
 }
 
 /** The check for a path already resolved by openTarget(): the very one that gets opened. */
 export function checkPath(p: string): Verdict {
-  const why = openRisk(p);
+  const why = WIN ? winOpenRisk(p, os.homedir()) : openRisk(p);
   if (!why) return { allow: true };
-  const home = `${real(os.homedir())}/`;
-  return { ask: `Open ${p.startsWith(home) ? `~/${p.slice(home.length)}` : p}? ${why}` };
+  const home = `${real(os.homedir())}${path.sep}`;
+  return { ask: `Open ${p.startsWith(home) ? `~${path.sep}${p.slice(home.length)}` : p}? ${why}` };
 }
 
 /** The instant part: allow, ask you, refuse, or hand a description to decide(). `typed`: see typedAfter(). */
@@ -201,6 +220,9 @@ export function check(name: string, input: Record<string, any>, target?: Target,
     case 'press_element':
       if (target?.name && RISKY.test(target.name)) {
         return { ask: `Click ${what(target)}?`, covers: coveredBy(target.name) };
+      }
+      if (explorer(target) && typed.trim() && target?.role === 'AXButton' && /^ok$/i.test(target.name ?? '')) {   // the Run box's own button
+        return { ask: `Click "OK"? I typed ${JSON.stringify(typed.trim())}.` };
       }
       return { allow: true };
     case 'open': {
