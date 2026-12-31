@@ -7,6 +7,8 @@ import { asTools, complete, models, setProvider } from '../server/llm.ts';
 
 const PNG = Buffer.from('fake picture').toString('base64');
 const pieces = [{ text: 'Look:' }, { image: PNG, mediaType: 'image/png' }];
+/** The CLI's own arguments: on Windows an npm-installed one is started as `node script.js …`. */
+const from = (args: string[], first: string) => args.slice(args.indexOf(first));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'bob-cli-test-'));
 
 describe('command lines', () => {
@@ -17,14 +19,15 @@ describe('command lines', () => {
     expect(c.args[c.args.indexOf('--input-format') + 1]).toBe('stream-json');
     expect(c.args[c.args.indexOf('--output-format') + 1]).toBe('stream-json');
     expect(c.args[c.args.indexOf('--settings') + 1]).toBe('{"disableAllHooks":true}');
-    expect(fs.readFileSync(c.args[c.args.indexOf('--system-prompt-file') + 1], 'utf8')).toBe('sys');   // a file: Windows' command-line cap
+    if (process.platform === 'win32') expect(fs.readFileSync(c.args[c.args.indexOf('--system-prompt-file') + 1], 'utf8')).toBe('sys');   // a file: Windows' command-line cap
+    else expect(c.args[c.args.indexOf('--system-prompt') + 1]).toBe('sys');
     expect(JSON.parse(c.stdin!).message.content[1]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } });
   });
 
   it('Codex: read-only, the picture as a file, the reply from its last-message file', () => {
     const dir = tmp();
     const c = buildCall('codex', { system: 'sys', pieces, dir });
-    expect(c.args.slice(0, 5)).toEqual(['exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only']);
+    expect(from(c.args, 'exec').slice(0, 5)).toEqual(['exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only']);
     const image = c.args[c.args.indexOf('--image') + 1];
     expect(fs.readFileSync(image, 'utf8')).toBe('fake picture');
     expect(c.args).not.toContain('--model');
@@ -36,7 +39,7 @@ describe('command lines', () => {
   it('Gemini CLI: says the picture is missing instead of sending it', () => {
     const dir = tmp();
     const c = buildCall('gemini-cli', { model: 'flash', system: 'sys', pieces, dir });
-    expect(c.args.slice(0, 4)).toEqual(['--model', 'flash', '--output-format', 'json']);
+    expect(from(c.args, '--model').slice(0, 4)).toEqual(['--model', 'flash', '--output-format', 'json']);
     expect(c.args.at(-1)).toContain('cannot see pictures');
     expect(fs.readdirSync(dir)).toEqual([]);
     expect(readReply('gemini-cli', JSON.stringify({ response: 'Hi.', stats: {} }))).toBe('Hi.');
@@ -44,7 +47,7 @@ describe('command lines', () => {
 
   it('OpenCode: the plan agent, the picture as a file, text events joined', () => {
     const c = buildCall('opencode', { system: 'sys', pieces, dir: tmp() });
-    expect(c.args.slice(0, 3)).toEqual(['run', '--agent', 'plan']);
+    expect(from(c.args, 'run').slice(0, 3)).toEqual(['run', '--agent', 'plan']);
     expect(c.args).toContain('--file');
     const out = [{ type: 'step_start' }, { type: 'text', part: { text: 'Hel' } }, { type: 'text', part: { text: 'lo.' } }].map((l) => JSON.stringify(l)).join('\n');
     expect(readReply('opencode', out)).toBe('Hello.');
@@ -125,7 +128,8 @@ let stdin = ''; process.stdin.on('data', (d) => stdin += d).on('end', () => {
   it('turns a subscription reply into tool calls, without passing on an API key', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-should-not-be-used';
     expect(setProvider('claude-code')).toBe('claude-code');
-    expect(models()).toEqual({ fast: 'haiku', strong: 'sonnet' });
+    const fast = process.platform === 'darwin' ? 'haiku' : 'sonnet';
+    expect(models()).toEqual({ fast, strong: 'sonnet' });
     const tools = asTools([{ name: 'left_click', description: 'Click', input_schema: { type: 'object', properties: {} } }]);
     const r = await complete({ system: 'You are Bob.', messages: [{ role: 'user', content: [{ type: 'text', text: 'click it' }, { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG}` } }] }], tools });
     expect(r.text).toBe('On it.');
@@ -133,7 +137,7 @@ let stdin = ''; process.stdin.on('data', (d) => stdin += d).on('end', () => {
     expect(r.message).toMatchObject({ role: 'assistant', tool_calls: [{ function: { name: 'left_click', arguments: '{"coordinate":[10,20]}' } }] });
     const seen = JSON.parse(fs.readFileSync(capture, 'utf8'));
     expect(seen.key).toBeNull();
-    expect(seen.args[seen.args.indexOf('--model') + 1]).toBe('haiku');
+    expect(seen.args[seen.args.indexOf('--model') + 1]).toBe(fast);
     expect(seen.args[seen.args.indexOf('--system-prompt') + 1]).toMatch(/^You are Bob\.\n\nYou can use these tools[\s\S]*left_click/);
     expect(JSON.parse(seen.stdin).message.content.some((b: { type: string }) => b.type === 'image')).toBe(true);
   });
@@ -153,7 +157,7 @@ let stdin = ''; process.stdin.on('data', (d) => stdin += d).on('end', () => {
 
   it('says what to do when the plan is used up or the CLI is missing', async () => {
     setProvider('codex');
-    await expect(complete({ system: '', messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow(/Codex plan has hit its usage limit/);
+    await expect(complete({ system: '', messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow(/(Codex|ChatGPT) plan has hit its usage limit/);
     setProvider('opencode');
     process.env.PATH = bin;   // no opencode here
     try {

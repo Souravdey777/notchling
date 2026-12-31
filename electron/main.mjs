@@ -3,7 +3,6 @@
 import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, systemPreferences } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { menuItems } from './menu.mjs';
-import updater from 'electron-updater';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,10 +29,10 @@ const stateFile = path.join(app.getPath('userData'), 'window.json');
 const load = () => { try { const { demo: _, ...saved } = JSON.parse(fs.readFileSync(stateFile, 'utf8')); return saved; } catch { return {}; } };
 // The ticks the server needs (Show under the notch, Nudges and alerts, Keep Mac awake): all on by default.
 const SERVER_PREFS = ['meetings', 'music', 'water', 'bed', 'health', 'awake'];
-// Windows: no API key needed, Bob thinks through your Claude subscription (Claude Code signed in).
-const prefs = { muted: false, speak: false, sessions: true, provider: process.platform !== 'darwin' && !process.env.ANTHROPIC_API_KEY ? 'claude-code' : 'claude', ...Object.fromEntries(SERVER_PREFS.map((k) => [k, true])), ...load() };
-// His sounds are on by default now (they tell you he heard you, is working, is done); once, for saved settings too.
-if (!prefs.soundsOn) { prefs.muted = false; prefs.soundsOn = true; }
+const MAC = process.platform === 'darwin';
+// Windows: no API key needed, Bob thinks through your Claude subscription (Claude Code signed in). His sounds are on
+// there from the start (they tell you he heard you, is working, is done); on a Mac they stay off until you tick them.
+const prefs = { muted: MAC, speak: false, sessions: true, news: true, provider: !MAC && !process.env.ANTHROPIC_API_KEY ? 'claude-code' : 'claude', ...Object.fromEntries(SERVER_PREFS.map((k) => [k, true])), ...load() };
 const save = () => fs.writeFileSync(stateFile, JSON.stringify(prefs));
 const BOB_HOME = process.env.BOB_HOME ?? path.join(os.homedir(), '.bob');
 const post = (route, body) => fetch(`${URL}${route}`, { method: 'POST', body: JSON.stringify(body) });
@@ -61,7 +60,7 @@ function createWindow() {
   screen.on('display-added', place);
   screen.on('display-removed', place);
   win.webContents.on('context-menu', () => openMenu((m) => m.popup({ window: win })));
-  win.webContents.on('did-finish-load', () => { applyPrefs(); setTimeout(tellUpdate, 5000); });   // a reload missed the news
+  win.webContents.on('did-finish-load', () => { applyPrefs(); setTimeout(tellUpdate, 5000); setTimeout(tellNews, 5000); });   // a reload missed the news
   // The server may still be starting (npm run dev launches both); retry until it answers.
   win.webContents.on('did-fail-load', () => setTimeout(() => win.loadURL(URL), 1000));
   win.once('ready-to-show', () => win.showInactive());
@@ -108,7 +107,7 @@ function sendProvider(tries = 20, initial = false) {
   fetch(`${URL}model`, { method: 'POST', body: JSON.stringify({ provider: prefs.provider, initial }) })
     .catch(() => { if (tries > 0) setTimeout(() => sendProvider(tries - 1, initial), 1000); });
 }
-function toggle(key) { prefs[key] = !prefs[key]; save(); applyPrefs(); if (SERVER_PREFS.includes(key)) sendSettings(); }
+function toggle(key) { prefs[key] = !prefs[key]; save(); applyPrefs(); if (SERVER_PREFS.includes(key)) sendSettings(); if (key === 'news') checkNews(); }
 
 /** ⇧⌘Space: hands-free listening on/off (web/main.ts). Tray: the same, or type instead. */
 const TALK = 'CommandOrControl+Shift+Space';
@@ -152,6 +151,7 @@ async function allow(kind) {
 const PKG = (() => { try { return JSON.parse(fs.readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')); } catch { return {}; } })();
 const [OWNER, REPO] = String(process.env.BOB_UPDATE_REPO ?? PKG.bob?.updateRepo ?? 'Souravdey777/notchling').split('/');
 const RELEASES = `https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`;
+const updater = !MAC ? (await import('electron-updater')).default : null;
 /** The updater for how this copy was installed, or null (the Mac, npm run dev, a plain unpacked folder). */
 function inAppUpdater() {
   if (!app.isPackaged || process.env.BOB_NO_UPDATE) return null;
@@ -171,7 +171,7 @@ const newer = (a, b) => {   // is version a newer than b? ("v0.1.0" vs "0.0.1")
   return false;
 };
 /** The release notes' first real line, as plain text: "Bob can now watch Codex and Cursor". */
-const headline = (body = '') => (String(body).replace(/<[^>]+>/g, '\n').split('\n').map((l) => l.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[\s#>*-]+|[*_`]/g, '').trim())
+const headline = (body = '') => (body.split('\n').map((l) => l.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[\s#>*-]+|[*_`]/g, '').trim())
   .find((l) => l && !/^(what'?s (new|changed)|changes|changelog|release notes)\b:?$/i.test(l)) ?? '').split(/(?<=[.!?])\s/)[0].slice(0, 90);
 if (inApp) {
   inApp.autoDownload = true;
@@ -179,7 +179,7 @@ if (inApp) {
   inApp.logger = { info: (m) => console.log('[bob] update:', m), warn: (m) => console.warn('[bob] update:', m), error: (e) => console.warn('[bob] update failed:', e?.message ?? e), debug: () => {} };
   inApp.on('update-downloaded', (info) => {
     const notes = Array.isArray(info.releaseNotes) ? info.releaseNotes.map((n) => n.note ?? '').join('\n') : info.releaseNotes ?? '';
-    update = { version: info.version, url: 'bob:install', dmg: 'bob:install', headline: headline(notes), ready: true };
+    update = { version: info.version, url: 'bob:install', dmg: 'bob:install', headline: headline(String(notes).replace(/<[^>]+>/g, '\n')), ready: true };
     tellUpdate();
   });
 }
@@ -214,6 +214,28 @@ async function installUpdate() {
 }
 ipcMain.on('install-update', installUpdate);
 
+// News from Bob's maker ("Bob is up on Peerlist"): one small file on the website, read a few times a day while the
+// menu's News about Bob is ticked. Nothing is sent. BOB_NEWS points it at another file, to try one before it's live.
+const NEWS = process.env.BOB_NEWS ?? 'https://notchling.souravdey.space/news.json';
+let news = {};
+async function checkNews() {
+  if (!prefs.news) news = {};
+  else try {
+    const r = await fetch(NEWS, { cache: 'no-store' });
+    if (r.ok) news = await r.json() ?? {};
+    else if (r.status === 404) news = {};   // taken down: so is the tile
+  } catch {}   // offline: keep what we had
+  tellNews();
+}
+/** Hand it to the server, which checks it: the tile always, the bubble once per id. */
+async function tellNews(tries = 20) {
+  const { id } = news, say = !!id && prefs.newsSaid !== id;
+  try {
+    const r = await (await post('news', { ...news, say })).json();
+    if (say && r.heard) { prefs.newsSaid = id; save(); }
+  } catch { if (tries > 0) setTimeout(() => tellNews(tries - 1), 3000); }   // the server is still starting
+}
+
 const ACTIONS = {
   update: () => (update?.ready ? installUpdate() : shell.openExternal(update.dmg)),
   listen: () => talk(),
@@ -244,8 +266,8 @@ const ACTIONS = {
   elevate: () => post('elevate', {}).catch(() => {}),
   // Linux: forget GNOME's "Allow remote interaction" answer, so it asks again (another screen, or it was refused).
   resetPortal: () => fs.rmSync(path.join(BOB_HOME, 'portal-token'), { force: true }),
-  rename: () => { talk('openChat'); post('setup', {}).catch(() => {}); },
-  brainSetup: () => { talk('openChat'); post('setup', { brain: true }).catch(() => {}); },
+  rename: () => { talk('openChat'); post('intro', {}).catch(() => {}); },
+  brainSetup: () => { talk('openChat'); post('intro', { brain: true }).catch(() => {}); },
   dance: () => post('event', { hook_event_name: 'BobDance' }).catch(() => {}),
   open: (url) => shell.openExternal(url),
   report: () => shell.openExternal(`https://github.com/Souravdey777/notchling/issues/new?${new URLSearchParams({
@@ -267,7 +289,7 @@ async function openMenu(show) {
     within(inputVolume(), NaN),
     within(fetch(`${URL}now`).then((r) => r.json()), {}),
   ]);
-  if (now.thinking?.chosen && now.thinking.chosen !== prefs.provider) { prefs.provider = now.thinking.chosen; save(); }   // chosen in his setup chat
+  if (!MAC && now.thinking?.chosen && now.thinking.chosen !== prefs.provider) { prefs.provider = now.thinking.chosen; save(); }   // chosen in his setup chat
   show(Menu.buildFromTemplate(menuItems({
     version: app.getVersion(), platform: process.platform, elevated: now.elevated === true, name: now.name, user: now.user, update, listening, micMuted: mic === 0, micFixed: Number.isNaN(mic), visible: win.isVisible(),
     thinking: now.thinking, track: now.track ?? null, focusEnds: now.focusEnds ?? 0, prefs, perms: permissions(now.perms),
@@ -326,6 +348,8 @@ app.whenReady().then(() => {
   if (!globalShortcut.register('Alt+Shift+M', toggleMic)) console.warn('[bob] ⌥⇧M is taken by another app');
   checkUpdate();
   setInterval(checkUpdate, (inApp ? 4 : 24) * 60 * 60 * 1000).unref();
+  checkNews();
+  setInterval(checkNews, 4 * 60 * 60 * 1000).unref();   // a launch lasts a day: daily would miss it
   // Another app may own ⇧⌘Space already; macOS then refuses it without an error, so say so.
   if (!globalShortcut.register(TALK, () => talk())) console.warn(`[bob] ${TALK} is taken by another app; use the tray's Talk to me or click the island`);
   else console.log(`[bob] talk shortcut: ${TALK}`);

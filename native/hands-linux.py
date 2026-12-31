@@ -256,7 +256,11 @@ def char_sym(ch):
 
 
 def parse(combo):
-    parts = [p for p in re.split(r'\+', combo.strip()) if p] or ['']
+    # Not trimmed, and no control characters: the risk check reads the combo as written, so " Return" and "\n" must not
+    # become Return here.
+    if re.search(r'[\x00-\x1f\x7f]', combo):
+        raise Fail("I don't know that key")
+    parts = [p for p in re.split(r'\+', combo) if p] or ['']
     mods = [MODS[p.lower()] for p in parts[:-1] if p.lower() in MODS]
     last = parts[-1]
     if last.lower() in MODS:
@@ -337,6 +341,93 @@ ROLES = {'push button', 'toggle button', 'check box', 'radio button', 'link', 'm
          'entry', 'password text', 'text', 'combo box', 'page tab', 'list item', 'tree item', 'spin button', 'slider', 'menu',
          'search box', 'heading', 'image', 'table cell'}
 last_elements = []
+# The names the server's risk check knows them by (hands.swift's).
+AX = {'push button': 'AXButton', 'button': 'AXButton', 'toggle button': 'AXButton', 'check box': 'AXCheckBox', 'radio button': 'AXRadioButton',
+      'link': 'AXLink', 'menu item': 'AXMenuItem', 'check menu item': 'AXMenuItem', 'radio menu item': 'AXMenuItem', 'menu': 'AXMenuBarItem',
+      'entry': 'AXTextField', 'password text': 'AXTextField', 'search box': 'AXTextField', 'text': 'AXTextArea', 'terminal': 'AXTextArea',
+      'combo box': 'AXComboBox', 'page tab': 'AXTab', 'list item': 'AXRow', 'tree item': 'AXRow', 'table cell': 'AXRow',
+      'spin button': 'AXIncrementor', 'slider': 'AXSlider', 'heading': 'AXHeading', 'image': 'AXImage', 'label': 'AXStaticText'}
+SECRET = ('password', 'keyring', 'seahorse', 'bitwarden', 'lastpass', 'dashlane', 'keeper', 'enpass', 'keepass')
+
+
+def ax_role(role, states):
+    out = {'role': AX.get(role, 'AX' + role.title().replace(' ', ''))}
+    if role == 'text' and states.contains(Atspi.StateType.SINGLE_LINE):
+        out['role'] = 'AXTextField'
+    if role == 'password text':
+        out['subrole'] = 'AXSecureTextField'
+    elif role == 'search box':
+        out['subrole'] = 'AXSearchField'
+    return out
+
+
+def app_id(app):
+    try:
+        with open('/proc/%d/comm' % app.get_process_id()) as f:
+            return f.read().strip()
+    except Exception:
+        return ''
+
+
+def focused(win):
+    """What has the keyboard in this window: looked for a moment only, a big page can have thousands of nodes."""
+    stop, stack = time.time() + 1.5, [win]
+    while stack and time.time() < stop:
+        node = stack.pop()
+        try:
+            states = node.get_state_set()
+            if states.contains(Atspi.StateType.FOCUSED):
+                return node
+            if node is win or states.contains(Atspi.StateType.SHOWING):
+                stack.extend(filter(None, (node.get_child_at_index(k) for k in reversed(range(min(node.get_child_count(), 500))))))
+        except GLib.Error:
+            continue
+    return None
+
+
+def under(win, at):
+    """The control at a point, as deep as the app says."""
+    node = win
+    for _ in range(40):
+        comp = node.get_component_iface()
+        deeper = comp and comp.get_accessible_at_point(int(at[0]), int(at[1]), Atspi.CoordType.SCREEN)
+        if not deeper or deeper == node:
+            break
+        node = deeper
+    return None if node is win else node
+
+
+def inspect(at):
+    """What a click at `at` would hit, or (without it) what has the keyboard, and whose window that is: for the risk check.
+    ponytail: Wayland tells no one what lies under a point, so a click is judged by the window in front."""
+    app, win = front()
+    if not app:
+        return {}
+    name, ident = app.get_name() or 'app', app_id(app)
+    out = {'app': name, 'appId': ident}
+    try:
+        node = under(win, at) if at else focused(win)
+        for _ in range(3):   # a label inside a button: the button
+            if not node:
+                break
+            role = node.get_role_name()
+            title = (node.get_name() or '').strip()
+            if role == 'terminal':
+                out['appId'] = ident + ' (terminal)'
+            if 'role' not in out or role in ROLES:
+                out.pop('subrole', None)
+                out.pop('label', None)
+                out.update(ax_role(role, node.get_state_set()))
+                if title:
+                    out['name'] = title
+                    if not any(s in ('%s %s' % (name, ident)).lower() for s in SECRET):
+                        out['label'] = title
+                if role in ROLES or role == 'terminal':
+                    break
+            node = node.get_parent()
+    except Exception:
+        pass   # the app's name still goes back
+    return out
 
 
 def front():
@@ -361,6 +452,9 @@ def read_elements(limit=150):
     global last_elements
     app, win = front()
     found, seen = [], [0]
+    if app and any(s in ('%s %s' % (app.get_name(), app_id(app))).lower() for s in SECRET):   # password managers: never read
+        last_elements = []
+        return {'elements': [], 'windows': [{'app': app.get_name(), 'title': '', 'front': True}]}
 
     def walk(node, depth):
         if len(found) >= limit or seen[0] > 4000 or depth > 40 or node is None:
@@ -382,7 +476,7 @@ def read_elements(limit=150):
                     except GLib.Error:
                         value = ''
                 if (ext.width > 0 and ext.height > 0) or name:
-                    found.append((node, {'id': len(found) + 1, 'win': 0, 'role': role, 'name': name[:120], 'value': value,
+                    found.append((node, {'id': len(found) + 1, 'win': 0, **ax_role(role, states), 'name': name[:120], 'value': value,
                                          'x': ext.x, 'y': ext.y, 'w': ext.width, 'h': ext.height}))
             for k in range(node.get_child_count()):
                 walk(node.get_child_at_index(k), depth + 1)
@@ -426,7 +520,7 @@ def target():
     app, win = front()
     if not app:
         return {'app': 'none', 'pid': 0}
-    return {'app': app.get_name() or 'app', 'pid': app.get_process_id(), 'title': (win.get_name() or '') if win else '', 'elevated': False}
+    return {'app': app.get_name() or 'app', 'appId': app_id(app), 'pid': app.get_process_id(), 'title': (win.get_name() or '') if win else '', 'elevated': False}
 
 
 def quit_app(name):
@@ -624,7 +718,7 @@ def handle(cmd):
     if op == 'target':
         return target()
     if op == 'inspect':
-        return {'role': '', 'name': ''}
+        return inspect(at)
     if op == 'elements':
         r = read_elements(int(cmd.get('limit', 150)))
         if len(r['elements']) < 5:   # Chromium builds its tree once a reader asks: the first look wakes it
@@ -691,6 +785,11 @@ def handle(cmd):
         if not paste_via_clipboard(text):
             type_text(text)
         return OK
+    if op == 'clip':   # what a paste would put in, '' for a picture or nothing
+        if not shutil.which('wl-paste'):
+            raise Fail('reading the clipboard needs wl-clipboard: sudo apt install wl-clipboard')
+        r = subprocess.run(['wl-paste', '--no-newline', '--type', 'text'], capture_output=True, timeout=5)
+        return {'text': r.stdout.decode('utf-8', 'replace') if r.returncode == 0 else ''}
     if op == 'copy':
         if not set_clipboard(cmd.get('text', '')):
             raise Fail('copying needs wl-clipboard: sudo apt install wl-clipboard')
@@ -766,6 +865,12 @@ def selftest():
     assert parse('cmd+v') == ([0xffe3], ord('v'))
     assert parse('Return') == ([], 0xff0d)
     assert parse('F5') == ([], 0xffc2)
+    for bad in (' Return', '\n', '\r', 'ctrl+\n'):   # only spellings the risk check knows too
+        try:
+            parse(bad)
+        except Fail:
+            continue
+        raise AssertionError(bad)
     assert char_sym('é') == 0xe9 and char_sym('€') == 0x01000000 + 0x20ac and char_sym('A') == 0x41
     print('ok')
 

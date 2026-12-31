@@ -5,7 +5,7 @@ import { diskFreeGb, memoryFree } from '../server/ambient';
 import { QUIET_AFTER, Work } from '../server/awake';
 import { STILL_BUSY } from '../server/agents';
 
-const prefs = { sessions: true, meetings: true, music: true, water: true, bed: true, health: true, muted: true, speak: false, awake: true, provider: 'gemini' };
+const prefs = { sessions: true, meetings: true, music: true, water: true, bed: true, health: true, news: true, muted: true, speak: false, awake: true, provider: 'gemini' };
 const base = { version: '0.0.3', listening: true, micMuted: false, visible: true, track: null, focusEnds: 0, prefs, perms: { microphone: true, accessibility: true, screen: false, camera: undefined } };
 const calls: unknown[][] = [];
 const a = new Proxy({}, { get: (_t, k) => (...args: unknown[]) => calls.push([k, ...args]) });
@@ -76,10 +76,11 @@ import { listeners, macCommand, netstatPids } from '../server/mac';
 describe('quick mac commands', () => {
   it('understands plain requests and leaves the rest to the model', () => {
     expect(macCommand('Lock the screen')).toEqual({ cmd: 'lock' });
-    expect(macCommand('lock my PC')).toEqual({ cmd: 'lock' });
-    expect(macCommand('Volume up.')).toEqual({ cmd: 'volume', arg: 'up' });
-    expect(macCommand('mute')).toEqual({ cmd: 'volume', arg: 'mute' });
-    expect(macCommand('empty the recycle bin')).toEqual({ cmd: 'empty_trash' });
+    const pc = (cmd: object) => (process.platform === 'darwin' ? undefined : cmd);   // these go to the model on a Mac
+    expect(macCommand('lock my PC')).toEqual(pc({ cmd: 'lock' }));
+    expect(macCommand('Volume up.')).toEqual(pc({ cmd: 'volume', arg: 'up' }));
+    expect(macCommand('mute')).toEqual(pc({ cmd: 'volume', arg: 'mute' }));
+    expect(macCommand('empty the recycle bin')).toEqual(pc({ cmd: 'empty_trash' }));
     expect(macCommand('Hey Bob, turn on dark mode please')).toEqual({ cmd: 'dark' });
     expect(macCommand("What's on port 3000?")).toEqual({ cmd: 'port', port: 3000 });
     expect(macCommand('kill port 5173')).toEqual({ cmd: 'kill_port', port: 5173 });
@@ -132,7 +133,13 @@ describe('other agents', () => {
     const named = menuItems({ ...base, platform: 'win32', name: 'Nova', user: 'Yash' }, a);
     expect(find(named, 'Make Nova dance')).toBeDefined();
     expect(find(named, 'Rename Nova…')?.sublabel).toBe('He calls you Yash');
-    expect(find(menuItems(base, a), 'Give Bob a name…')).toBeDefined();
+    expect(find(menuItems({ ...base, platform: 'win32' }, a), 'Give Bob a name…')).toBeDefined();
+  });
+
+  it('leaves the Mac menu as it is', () => {
+    const mac = menuItems({ ...base, platform: 'darwin' }, a);
+    for (const row of ['Give Bob a name', 'Connect Google Calendar', 'When a plan hits', 'Choose subscription']) expect(find(mac, row), row).toBeUndefined();
+    expect(find(mac, 'This Mac (private)')).toBeDefined();
   });
 });
 

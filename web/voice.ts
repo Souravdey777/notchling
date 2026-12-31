@@ -1,21 +1,22 @@
 // Voice: record from the mic until you stop talking (-> WAV for server/voice.ts), and speak his replies
 // with the system's text-to-speech. Both stay on this Mac.
+import { MAC } from './platform';
 
 const RATE = 16_000;          // whisper.cpp wants 16 kHz mono
 const FRAME = 1024;           // 64 ms per check
 const MIN_SPEECH = 0.012;     // RMS floor for "talking", however quiet the room
 const OVER_NOISE = 3;         // ...and this many times the room's own noise level
 const SPOKE_MS = 250;         // this much talking before a pause can end it (a cough isn't a question)
-// When you've finished: a short pause asks a small
+// When you've finished, on a Mac: a second of quiet. Elsewhere a short pause asks a small
 // turn model (server/turn.ts) whether you sound finished. Yes: he answers after that pause. No ("open my notes and…"):
 // he keeps listening for up to WAIT_MS, so a breath in the middle of a request doesn't cut it in half.
 export const PAUSE_MS = 200;  // the pause that asks
 const DONE_MS = 300;          // finished, by the model: this much quiet and it's over
 const WAIT_MS = 3000;         // not finished, by the model: wait this long for the rest
-const SILENCE_MS = 1500;      // no model (still loading, or it failed): this much quiet
+const SILENCE_MS = MAC ? 1000 : 1500;   // no model (a Mac, still loading, or it failed): this much quiet
 const CALIBRATE_MS = 200;     // the room's own noise, measured right after the mic opens
 const NOTHING_MS = 6000;      // never started talking -> give up
-const MAX_MS = 30_000;         // hands-free: Whisper's own window (longer was 40 transcriptions of noise)
+const MAX_MS = MAC ? 60_000 : 30_000;   // hands-free: Whisper's own window (longer was 40 transcriptions of noise)
 const HELD_MS = 60_000;        // holding the key: as long as you hold it (sent to Whisper in 30 s pieces)
 
 /** The turn model's verdict on the pause you're in: finished, not yet, or no answer (yet). */
@@ -78,7 +79,7 @@ export function record(onLevel?: (level: number) => void, held = false, quiet?: 
   let stop = () => {};
   let ducked = false;
   const duck = (on: boolean) => {
-    if (!quiet || ducked === on) return;
+    if (MAC || !quiet || ducked === on) return;
     ducked = on;
     fetch('/quiet', { method: 'POST', body: JSON.stringify({ who: quiet.who, on }) }).catch(() => {});
   };
@@ -95,7 +96,7 @@ export function record(onLevel?: (level: number) => void, held = false, quiet?: 
       mute.gain.value = 0;
       src.connect(proc).connect(mute).connect(ctx.destination);
       const chunks: Float32Array[] = [];
-      const end = endpointer((FRAME / RATE) * 1000, roomNoise);
+      const end = endpointer((FRAME / RATE) * 1000, MAC ? undefined : roomNoise);
       let noise: number | undefined;
       let spoke = false, verdict: Verdict, asked = 0, judged = 0;   // judged: how many chunks the verdict heard
       const join = (n: number) => {
@@ -115,7 +116,7 @@ export function record(onLevel?: (level: number) => void, held = false, quiet?: 
           spoke = r.spoke;
           if (spoke) duck(true);
           if (r.speech) verdict = undefined;   // talking again: that pause's verdict is stale
-          if (r.pause && !held) {               // a short pause: does that sound finished?
+          if (r.pause && !held && !MAC) {               // a short pause: does that sound finished?
             const n = chunks.length, ask = ++asked;
             fetch(`/turn?id=${id}`, { method: 'POST', body: encodeWav(join(n)) })
               .then((res) => res.json() as Promise<{ complete: number | null }>)

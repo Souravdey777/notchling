@@ -24,11 +24,11 @@ export type MacCommand =
   | { cmd: 'port' | 'kill_port'; port: number };
 
 const RULES: [RegExp, (m: RegExpExecArray) => MacCommand][] = [
-  [/^lock (?:the |my )?(?:screen|mac|computer|pc|laptop)$/, () => ({ cmd: 'lock' })],
+  [/^lock (?:the |my )?(?:screen|mac|computer)$/, () => ({ cmd: 'lock' })],
   [/^(?:copy|grab) (?:the |all the |all )?text (?:on|from) (?:the |my )?screen$/, () => ({ cmd: 'screen_text' })],
   [/^(?:read|scan) (?:the |this )?(?:qr(?: code)?|barcode)(?: on (?:the |my )?screen)?$/, () => ({ cmd: 'screen_qr' })],
   [/^(?:sleep|turn off) (?:the |my )?(?:display|screen)$/, () => ({ cmd: 'sleep_display' })],
-  [/^empty (?:the |my )?(?:trash|bin|recycle bin)$/, () => ({ cmd: 'empty_trash' })],
+  [/^empty (?:the |my )?(?:trash|bin)$/, () => ({ cmd: 'empty_trash' })],
   [/^eject (?:all|everything|all (?:the )?(?:disks|drives))$/, () => ({ cmd: 'eject' })],
   [/^(?:turn on |switch to |use )?dark mode(?: on)?$/, () => ({ cmd: 'dark' })],
   [/^(?:turn on |switch to |use )?light mode(?: on)?$|^turn off dark mode$/, () => ({ cmd: 'light' })],
@@ -40,9 +40,14 @@ const RULES: [RegExp, (m: RegExpExecArray) => MacCommand][] = [
   [/^(?:play|resume)(?: the)?(?: music| song| spotify)?$/, () => ({ cmd: 'music', arg: 'play' })],
   [/^(?:next|skip)(?: (?:song|track))?$|^skip (?:this )?(?:song|track)$/, () => ({ cmd: 'music', arg: 'next' })],
   [/^previous(?: (?:song|track))?$|^(?:go )?back a (?:song|track)$/, () => ({ cmd: 'music', arg: 'previous' })],
+  // Said to a PC. On a Mac these go to the model, as before.
+  ...(process.platform === 'darwin' ? [] : [
+  [/^lock (?:the |my )?(?:pc|laptop)$/, () => ({ cmd: 'lock' })],
+  [/^empty (?:the |my )?recycle bin$/, () => ({ cmd: 'empty_trash' })],
   [/^(?:turn (?:the )?volume up|volume up|louder|turn it up)$/, () => ({ cmd: 'volume', arg: 'up' })],
   [/^(?:turn (?:the )?volume down|volume down|quieter|turn it down)$/, () => ({ cmd: 'volume', arg: 'down' })],
   [/^(?:mute|unmute)(?: (?:the )?(?:sound|volume|audio))?$/, () => ({ cmd: 'volume', arg: 'mute' })],
+  ] as [RegExp, (m: RegExpExecArray) => MacCommand][]),
   [/^(?:what'?s|what is|who'?s) (?:running )?on port (\d{1,5})$/, (m) => ({ cmd: 'port', port: Number(m[1]) })],
   [/^(?:kill|stop|free) (?:whatever'?s on |the process on )?port (\d{1,5})$/, (m) => ({ cmd: 'kill_port', port: Number(m[1]) })],
 ];
@@ -134,7 +139,7 @@ export async function runMac(c: MacCommand, deps: MacDeps): Promise<string> {
       if (WIN || LINUX) await act('display_off'); else await run('pmset', ['displaysleepnow']);
       return 'Display off.';
     case 'empty_trash':
-      if (!(await deps.ask(WIN ? 'Empty the Recycle Bin? This can’t be undone.' : 'Empty the trash? This can’t be undone.'))) return 'Left it alone.';
+      if (!(await deps.ask(WIN ? 'Empty the Recycle Bin? This can’t be undone.' : 'Empty the trash? This can’t be undone.'))) return WIN ? 'Left it alone.' : 'Left the trash alone.';
       if (WIN) { await ps('Clear-RecycleBin -Force -ErrorAction SilentlyContinue'); return 'Recycle Bin emptied.'; }
       if (LINUX) { await run('gio', ['trash', '--empty']); return 'Trash emptied.'; }
       await osa('tell application "Finder" to empty trash');

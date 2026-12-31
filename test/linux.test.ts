@@ -8,6 +8,7 @@ import path from 'node:path';
 import { ssListeners } from '../server/mac';
 import { desktopApps, pickApp } from '../server/hands';
 import { linuxClaude } from '../server/cli';
+import { check, pastes } from '../server/risk';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'bob-linux-'));
 afterEach(() => vi.restoreAllMocks());
@@ -55,6 +56,16 @@ describe('linux', () => {
     const onPath = tmp();
     fs.writeFileSync(path.join(onPath, 'claude'), '');
     expect(linuxClaude({ PATH: onPath }, home)).toBe(path.join(onPath, 'claude'));
+  });
+
+  it.runIf(process.platform === 'linux')('asks before a command runs in a terminal or the Run a Command box', () => {
+    const term = { app: 'Some Terminal App', appId: 'sometty (terminal)', role: 'AXTextArea' };
+    expect(check('key', { text: 'cmd+m' }, term, 'rm x')).toMatchObject({ ask: expect.stringContaining('"rm x"') });
+    expect(check('key', { text: 'Return' }, { app: 'ptyxis', role: 'AXTextArea' }, 'rm x')).toHaveProperty('ask');
+    expect(check('key', { text: 'Return' }, { app: 'gnome-shell', appId: 'gnome-shell', role: 'AXTextField' }, 'rm x')).toHaveProperty('ask');
+    expect(check('key', { text: 'shift+Delete' }, { app: 'Files' })).toHaveProperty('ask');
+    expect(pastes('key', { text: 'shift+Insert' }, term)).toBe('clip');
+    expect(pastes('right_click', {}, term)).toBeUndefined();   // a menu, not a paste
   });
 
   it('the hands helper is valid Python', () => {

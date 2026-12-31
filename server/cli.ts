@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const WIN = process.platform === 'win32';
+const WIN = process.platform === 'win32', MAC = process.platform === 'darwin';
 
 /** Linux: claude on PATH, else where its installer, npm or the VS Code extension put it (an app started from the
  *  dock gets a bare PATH, without ~/.local/bin or nvm's). */
@@ -120,11 +120,11 @@ function buildCallFor(cli: Cli, req: { model?: string; system: string; pieces: P
         : { type: 'image', source: { type: 'base64', media_type: p.mediaType, data: p.image } }));
       // The system prompt goes in a file: Windows caps a command line at 32,767 characters, and hands' prompt is long.
       const systemFile = path.join(req.dir, 'system.txt');
-      fs.writeFileSync(systemFile, req.system);
+      if (WIN) fs.writeFileSync(systemFile, req.system);
       return {
         cmd: claudeExe(),
         // --effort: how long it thinks first. Low answers a short request in ~1 s instead of ~3 s.
-        args: ['-p', ...model, ...(req.effort ? ['--effort', req.effort] : []), '--system-prompt-file', systemFile, '--tools', '', '--settings', '{"disableAllHooks":true}', '--strict-mcp-config',
+        args: ['-p', ...model, ...(req.effort && !MAC ? ['--effort', req.effort] : []), ...(WIN ? ['--system-prompt-file', systemFile] : ['--system-prompt', req.system]), '--tools', '', '--settings', '{"disableAllHooks":true}', '--strict-mcp-config',
           '--disable-slash-commands', '--no-session-persistence', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
         stdin: JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n',
       };
@@ -235,7 +235,7 @@ function start(cmd: string, args: string[], dir: string, env: NodeJS.ProcessEnv)
 // the same model, effort and system prompt already started, waiting on stdin, so a hands task's next step skips
 // that. Still one process per answer: nothing carries over between them. Three at most, each gone after 90 s
 // unused, except the chat one (prewarm with keep), which is always ready: ~100 MB, and no usage until asked.
-const WARM = process.env.BOB_WARM !== '0' && !process.env.VITEST;
+const WARM = !MAC && process.env.BOB_WARM !== '0' && !process.env.VITEST;
 type WarmReq = { model?: string; system: string; effort?: Effort };
 const warm = new Map<string, { s: Started; timer: NodeJS.Timeout }>();
 const slots = new Map<string, string>();   // a kept kind of answer ("chat") -> its key

@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { answer, ask, doing, gate, HandsError, History, instant, openSure, pickApp, plan, riskLine, table, type Ctx } from '../server/hands';
+import { answer, ask, doing, gate, HandsError, History, instant, openSure, perform, pickApp, plan, riskLine, runTask, table, type Ctx } from '../server/hands';
 import { decide } from '../server/risk';
 import type { BuddyEvent } from '../server/events';
 
@@ -12,7 +13,28 @@ vi.mock('../server/risk', async (real) => ({
   decide: vi.fn(async () => ({ consequential: false, question: '' })),
 }));
 
-const BIN = path.join(import.meta.dirname, '../native/.build/bob-hands');
+// No test may touch the real Mac: the native helper is a stand-in that answers and records what it is told
+// (`focus` is what its `inspect` reports), and execFile (open, swiftc, screencapture) only records.
+const mac = vi.hoisted(() => ({ focus: {} as Record<string, unknown>, ops: [] as Record<string, unknown>[], ran: [] as string[][], out: '', clip: '' }));
+vi.mock('node:child_process', async (real) => {
+  const { EventEmitter } = await import('node:events');
+  const { PassThrough } = await import('node:stream');
+  return {
+    ...(await real<typeof import('node:child_process')>()),
+    execFile: (cmd: string, args: string[], ...rest: unknown[]) => { mac.ran.push([cmd, ...args]); (rest.at(-1) as (e: null, out: { stdout: string }) => void)(null, { stdout: cmd === 'mdfind' ? mac.out : cmd === 'pbpaste' ? mac.clip : '' }); },
+    spawn: () => {
+      const stdout = new PassThrough();
+      const stdin = { write: (line: string) => {
+        const cmd = JSON.parse(line);
+        mac.ops.push(cmd);
+        stdout.write(JSON.stringify({ id: cmd.id, ok: true, ...(cmd.op === 'inspect' ? mac.focus : cmd.op === 'clip' ? { text: mac.clip } : {}) }) + '\n');
+      } };
+      return Object.assign(new EventEmitter(), { stdin, stdout, exitCode: null, kill: () => {} });
+    },
+  };
+});
+
+const BIN = path.join(import.meta.dirname, '../native/.build', process.platform === 'win32' ? 'bob-hands.exe' : 'bob-hands');
 
 describe('hands', () => {
   it('scales screenshot pixels to screen points', () => {
@@ -96,11 +118,13 @@ describe('risk gate', () => {
   const elements = [
     { id: 1, win: 0, role: 'AXButton', name: 'Bold', x: 0, y: 0, w: 10, h: 10 },
     { id: 2, win: 1, role: 'AXTextArea', name: 'Note', x: 50, y: 0, w: 10, h: 10 },
+    { id: 3, win: 0, role: 'AXButton', name: 'Delete', x: 0, y: 20, w: 10, h: 10 },
+    { id: 4, win: 0, role: 'AXTextField', name: 'Password', x: 0, y: 40, w: 10, h: 10 },
   ];
   const windows = [{ app: 'TextEdit', title: 'Draft', front: true }, { app: 'TextEdit', title: 'Passwords.txt', front: false }];
   const ctx = (seen: BuddyEvent[], history = new History()): Ctx => ({
     scale: 1, report: (e) => { seen.push(e); if (e.confirm) queueMicrotask(() => answer(e.confirm!, false)); }, signal: new AbortController().signal,
-    task: 'make the title bold', app: 'TextEdit', history, elements, windows, granted: { n: 1 }, step: 1,
+    task: 'make the title bold', app: 'TextEdit', history, elements, windows, granted: { said: 'Delete the note?' }, typed: new Map(), step: 1,
   });
 
   it('always asks before acting on a window that is not in front', async () => {
@@ -112,6 +136,167 @@ describe('risk gate', () => {
     const seen: BuddyEvent[] = [];
     expect(await gate('press_element', { element: 1 }, ctx(seen))).toBeUndefined();   // front window: no question
     expect(seen.some((e) => e.confirm)).toBe(false);
+  });
+
+  it('takes your Allow for the very next action, without asking twice', async () => {
+    const seen: BuddyEvent[] = [];
+    const c = ctx(seen);
+    expect(await gate('press_element', { element: 3 }, c)).toBeUndefined();
+    expect(seen.some((e) => e.confirm)).toBe(false);
+    expect(await gate('press_element', { element: 3 }, c)).toMatch(/said no/);   // the one after asks
+  });
+
+  // You allow his own question; any other question gets a no.
+  const allowHis = (seen: BuddyEvent[]): Ctx => ({ ...ctx(seen), granted: { said: '' },
+    report: (e) => { seen.push(e); if (e.confirm) queueMicrotask(() => answer(e.confirm!, e.bubble === 'Open this page?')); } });
+  const call = (name: string, input: object) => ({ id: name, name, input });
+  const asked = call('ask_user', { question: 'Open this page?' });
+  const risky = call('press_element', { element: 3 });
+
+  it.each([
+    ['is harmless', call('screenshot', {}), false],
+    ['fails', call('fly', {}), true],
+    ['is refused', call('type_into', { element: 4, text: 'hunter2' }), true],
+    ['asks for itself and gets a no', call('press_element', { element: 2 }), true],
+  ])('drops an unused Allow when the next action %s', async (_, next, failed) => {
+    // In one step: a failure ends it, so the risky click comes in the next one.
+    const seen: BuddyEvent[] = [];
+    const c = allowHis(seen);
+    const did = await perform([asked, next, risky], c);
+    expect(did[1].failed).toBe(failed);
+    if (failed) did.push(...await perform([risky], c));
+    expect(did.at(-1)!.line).toMatch(/said no/);
+    expect(seen.filter((e) => e.confirm).at(-1)!.bubble).toBe('Click "Delete"?');
+    // One action per call, as Claude streams them, over two steps.
+    const c2 = allowHis([]);
+    for (const [step, a] of [[1, asked], [2, next]] as const) await perform([a], { ...c2, step });
+    expect((await perform([risky], { ...c2, step: 3 }))[0].line).toMatch(/said no/);
+  });
+
+  it('shows you what he typed before Return runs it, and never sends it to the quick check', async () => {
+    mac.focus = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };   // opened during this step: ctx still says TextEdit
+    mac.ops.length = 0;
+    vi.mocked(decide).mockClear();
+    const seen: BuddyEvent[] = [];
+    const c = { ...ctx(seen), granted: { said: '' } };
+    const enter = call('key', { text: 'Return' });
+    const did = await perform([call('type', { text: 'rm ' }), call('type', { text: '-rf ~' }), enter], c);
+    expect(did.map((d) => d.failed)).toEqual([false, false, true]);
+    expect(seen.find((e) => e.confirm)?.bubble).toBe('Press Return in Terminal? I typed "rm -rf ~".');
+    expect((await perform([enter], { ...c, step: 2 }))[0].line).toMatch(/said no/);   // a no doesn't use it up
+    expect(mac.ops.filter((o) => o.op === 'key')).toEqual([]);
+    expect(decide).not.toHaveBeenCalled();
+    // Once you allow it, the line is gone, and the next Return says so.
+    const yes = { ...c, report: (e: BuddyEvent) => { seen.push(e); if (e.confirm) queueMicrotask(() => answer(e.confirm!, true)); } };
+    expect((await perform([enter, enter], yes)).map((d) => d.failed)).toEqual([false, false]);
+    expect(seen.filter((e) => e.confirm).at(-1)!.bubble).toBe("Press Return in Terminal? I can't tell what is on the line.");
+    expect(decide).not.toHaveBeenCalled();
+    mac.focus = {};
+  });
+
+  it('asks however Return is spelled, and says a click may have changed the line', async () => {
+    mac.focus = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };
+    for (const text of ['Return+', 'fn+Return', 'a+Return', 'ctrl+shift+m', 'cmd+ctrl+j', 'ctrl++o']) {
+      const seen: BuddyEvent[] = [];
+      expect(await gate('key', { text }, { ...ctx(seen), granted: { said: '' } }), text).toMatch(/said no/);
+    }
+    // Control characters never reach the keyboard: \x0f would run the line.
+    const seen: BuddyEvent[] = [];
+    const c = { ...ctx(seen), granted: { said: '' } };
+    mac.ops.length = 0;
+    await perform([call('type', { text: 'rm -rf ~\x0f\x1b\t' }), call('middle_click', { coordinate: [5, 5] }), call('key', { text: 'Return' })], c);
+    expect(mac.ops.find((o) => o.op === 'type')).toMatchObject({ text: 'rm -rf ~\t' });
+    expect(seen.find((e) => e.confirm)?.bubble).toBe("Paste into Terminal? I can't tell what that would paste.");
+    expect(mac.ops.some((o) => o.op === 'click')).toBe(false);
+    const after: BuddyEvent[] = [];
+    await perform([call('left_click', { coordinate: [5, 5] }), call('key', { text: 'Return' })], { ...c, report: ctx(after).report });
+    expect(after.find((e) => e.confirm)?.bubble).toBe('Press Return in Terminal? I typed "rm -rf ~\\t[clicked]". A click can paste or change the line, so check it there.');
+    mac.focus = {};
+  });
+
+  it('asks before a paste that could run, and shows what a one-line paste put on the line', async () => {
+    mac.focus = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };
+    const asks = async (clip: string, ...calls: ReturnType<typeof call>[]) => {
+      mac.clip = clip;
+      const seen: BuddyEvent[] = [];
+      await perform(calls, { ...ctx(seen), granted: { said: '' } });
+      return seen.find((e) => e.confirm)?.bubble;
+    };
+    const paste = call('key', { text: 'super+v' }), enter = call('key', { text: 'Return' });
+    expect(await asks('rm -rf ~\n', paste)).toBe('Paste into Terminal? It can run right away: "rm -rf ~\\n".');
+    expect(await asks('rm -rf ~', paste)).toBeUndefined();
+    expect(await asks('-rf ~', call('type', { text: 'rm ' }), paste, enter)).toBe('Press Return in Terminal? I typed "rm -rf ~".');
+    mac.focus = { ...mac.focus, role: 'AXMenuItem', name: 'Paste', label: 'Paste' };
+    expect(await asks('ls\nrm x', call('left_click', { coordinate: [5, 5] }))).toMatch(/^Paste into Terminal\?/);
+    // A translated Paste, and other menu items while the clipboard is harmless or empty.
+    mac.focus = { ...mac.focus, name: 'Coller', label: 'Coller' };
+    expect(await asks('ls\nrm x', call('left_click', { coordinate: [5, 5] }))).toBe('Click "Coller" in Terminal? If that pastes, it can run right away: "ls\\nrm x".');
+    for (const clip of ['ls', '']) expect(await asks(clip, call('left_click', { coordinate: [5, 5] }))).toBeUndefined();
+    mac.focus = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };
+    expect(await asks('', paste)).toBe("Paste into Terminal? I can't tell what that would paste.");
+    for (const n of ['left_click_drag', 'left_mouse_up']) expect(await asks('ls', call(n, { start_coordinate: [1, 1], coordinate: [5, 5] })), n).toBe("Paste into Terminal? I can't tell what that would paste.");
+    // The clipboard changes while you decide: what you allowed is no longer what would be pasted.
+    mac.clip = 'ls\n';
+    const c = { ...ctx([]), granted: { said: '' }, report: (e: BuddyEvent) => { if (e.confirm) { mac.clip = 'rm -rf ~\n'; queueMicrotask(() => answer(e.confirm!, true)); } } };
+    expect((await perform([paste], c))[0].line).toMatch(/clipboard changed/);
+    mac.focus = { app: 'Terminal', role: 'AXButton', name: 'Delete' };
+    expect(await asks('', call('left_mouse_up', { coordinate: [5, 5] }))).toBe('Click "Delete"? Paste into Terminal? I can\'t tell what that would paste.');
+    mac.focus = { app: 'Mail', role: 'AXButton', name: 'Send' };
+    expect(await asks('', call('left_mouse_up', { coordinate: [5, 5] }))).toBe('Click "Send"?');
+    mac.focus = { app: 'Notes', role: 'AXTextArea' };
+    expect(await asks('two\nlines', paste)).toBeUndefined();
+    mac.focus = {};
+  });
+
+  it('does not type into an element once another app is in front', async () => {
+    mac.focus = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };
+    mac.ops.length = 0;
+    const [did] = await perform([call('type_into', { element: 1, text: 'rm -rf ~\n' })], { ...ctx([]), appId: 'com.apple.TextEdit' });
+    expect(did.line).toMatch(/Terminal is in front now/);
+    expect(mac.ops.some((o) => o.op === 'type')).toBe(false);
+    mac.focus = {};
+  });
+
+  it('counts text typed into a terminal field from the list', async () => {
+    const seen: BuddyEvent[] = [];
+    const c = { ...ctx(seen), granted: { said: '' }, app: 'iTerm2', elements: [{ id: 1, win: 0, role: 'AXTextArea', x: 0, y: 0, w: 9, h: 9 }],
+      windows: [{ app: 'iTerm2', title: '', front: true }] };
+    await perform([call('type_into', { element: 1, text: 'ls' }), call('key', { text: 'Return' })], c);   // no focus info: the step's app stands in
+    expect(seen.find((e) => e.confirm)?.bubble).toBe('Press Return in iTerm2? I typed "ls".');
+  });
+
+  it('takes your Allow only for what his question was about, and never for a command or a file', async () => {
+    mac.focus = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };
+    const allowed = async (said: string, name: string, input: object) => {
+      const seen: BuddyEvent[] = [];
+      await gate(name, input, { ...ctx(seen), granted: { said } });
+      return seen.find((e) => e.confirm)?.bubble;
+    };
+    expect(await allowed('Delete the note?', 'press_element', { element: 3 })).toBeUndefined();
+    expect(await allowed('Open this page?', 'press_element', { element: 3 })).toBe('Click "Delete"?');
+    expect(await allowed('Delete the folder?', 'type', { text: 'rm -rf ~/x\n' })).toBe('Press Return in Terminal? I typed "rm -rf ~/x".');
+    // Return elsewhere: the quick check's own question has to be about the same thing.
+    mac.focus = { app: 'Mail', role: 'AXTextArea', name: 'Message' };
+    const quick = (question: string) => vi.mocked(decide).mockResolvedValueOnce({ consequential: true, question });
+    quick('Send the message to Ana?');
+    expect(await allowed('Send this to Ana?', 'key', { text: 'Return' })).toBeUndefined();
+    quick('Send the message to Ana?');
+    expect(await allowed('Delete the draft?', 'key', { text: 'Return' })).toBe('Send the message to Ana?');
+    quick('Go ahead and press Return?');
+    expect(await allowed('Delete the draft?', 'key', { text: 'Return' })).toBe('Go ahead and press Return?');
+    expect(await allowed('Install it?', 'open', { target: '/nowhere/x.pkg' })).toBe(`Open ${path.resolve('/nowhere/x.pkg')}? It can run or install something.`);
+    mac.focus = {};
+  });
+
+  it('keeps the typed line of each app apart', async () => {
+    const seen: BuddyEvent[] = [];
+    const c = { ...ctx(seen), granted: { said: '' } };
+    const term = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' }, cursor = { app: 'Cursor', appId: 'com.cursor', role: 'AXTextArea' };
+    mac.focus = term; await gate('type', { text: 'rm -rf ~' }, c);
+    mac.focus = cursor; await gate('type', { text: 'const a' }, c); await gate('key', { text: 'ctrl+c' }, c);
+    mac.focus = term; await gate('key', { text: 'Return' }, c);
+    expect(seen.find((e) => e.confirm)?.bubble).toBe('Press Return in Terminal? I typed "rm -rf ~".');
+    mac.focus = {};
   });
 
   it("keeps the model's free text out of the risk check", async () => {
@@ -132,6 +317,82 @@ describe('risk gate', () => {
   });
 });
 
+describe('open', () => {
+  const answering = (seen: BuddyEvent[], ok: boolean) => (e: BuddyEvent) => { seen.push(e); if (e.confirm) queueMicrotask(() => answer(e.confirm!, ok)); };
+  const WIN = process.platform === 'win32', LINUX = process.platform === 'linux';
+  const opened = () => LINUX ? mac.ran.filter(([cmd]) => cmd === 'gio').map(([, , at]) => ['open', at]) : WIN ? mac.ops.filter((o) => o.op === 'open').map((o) => ['open', o.target]) : mac.ran.filter(([cmd]) => cmd === 'open');
+  beforeEach(() => { mac.ran.length = mac.ops.length = 0; });
+
+  // "open X" skips the steps, and both you and his chat model can send it here.
+  it('asks on the no-model path too, and opens nothing on a no', async () => {
+    mac.ran.length = 0;
+    const seen: BuddyEvent[] = [];
+    expect(await runTask('open /nowhere/x.command', answering(seen, false))).toMatchObject({ state: 'stopped' });
+    expect(seen.find((e) => e.confirm)?.bubble).toBe(`Open ${path.resolve('/nowhere/x.command')}? It can run or install something.`);
+    expect(opened()).toEqual([]);
+    expect(await runTask('open /nowhere/x.command', answering([], true))).toMatchObject({ state: 'done' });
+    expect(opened()).toEqual([['open', path.resolve('/nowhere/x.command')]]);
+  });
+
+  // By their Mac paths; Windows and Linux have their own below and in linux.test.ts.
+  it.skipIf(WIN || LINUX)('opens web pages and usual folders without a question', async () => {
+    mac.ran.length = 0;
+    mac.out = '/System/Library/CoreServices/Finder.app\n';
+    const seen: BuddyEvent[] = [];
+    for (const what of ['https://example.com', 'Downloads', 'Finder']) await runTask(`open ${what}`, answering(seen, false));
+    mac.out = '';
+    expect(seen.some((e) => e.confirm)).toBe(false);
+    expect(opened()).toEqual([['open', 'https://example.com'], ['open', expect.stringMatching(/\/Downloads$/)], ['open', '/System/Library/CoreServices/Finder.app']]);
+  });
+
+  it.runIf(WIN)('opens web pages, folders and Windows\' own apps without a question', async () => {
+    fs.mkdirSync(path.join(os.homedir(), 'Downloads'), { recursive: true });
+    const seen: BuddyEvent[] = [];
+    for (const what of ['https://example.com', 'Downloads', 'Settings']) await runTask(`open ${what}`, answering(seen, false));
+    expect(seen.some((e) => e.confirm)).toBe(false);
+    expect(opened()).toEqual([['open', 'https://example.com'], ['open', expect.stringMatching(/\\Downloads$/)], ['open', 'ms-settings:']]);
+  });
+
+  it.runIf(WIN)('asks before a program found by name on Windows', async () => {
+    await expect(runTask('open Xyzzy', answering([], true))).rejects.toThrow("couldn't find an app called Xyzzy");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-path-')), PATH = process.env.PATH;
+    fs.writeFileSync(path.join(dir, 'xyzzy.exe'), '');
+    process.env.PATH = dir;
+    const seen: BuddyEvent[] = [];
+    try { expect(await runTask('open Xyzzy', answering(seen, false))).toMatchObject({ state: 'stopped', did: [] }); }
+    finally { process.env.PATH = PATH; fs.rmSync(dir, { recursive: true }); }
+    expect(seen.find((e) => e.confirm)?.bubble).toMatch(/xyzzy\.exe\? It can run or install something\.$/i);
+    expect(opened()).toEqual([]);
+  });
+
+  it.runIf(LINUX)('starts an installed app on Linux, and asks about a launcher from elsewhere', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-home-'));
+    const apps = path.join(home, '.local/share/applications'), file = path.join(apps, 'xyzzy.desktop'), loose = path.join(home, 'Downloads/x.desktop');
+    for (const f of [file, loose]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, '[Desktop Entry]\nType=Application\nName=Xyzzy\nExec=x\n'); }
+    const where = vi.spyOn(os, 'homedir').mockReturnValue(home);
+    const seen: BuddyEvent[] = [];
+    try {
+      await runTask('open Xyzzy', answering(seen, false));
+      expect(seen.some((e) => e.confirm)).toBe(false);
+      expect(mac.ran.filter(([cmd]) => cmd === 'gio')).toEqual([['gio', 'launch', file]]);
+      expect(await runTask(`open ${loose}`, answering(seen, false))).toMatchObject({ state: 'stopped' });
+      expect(seen.find((e) => e.confirm)?.bubble).toMatch(/x\.desktop\? It can run or install something\.$/);
+      await expect(runTask('open Nosuchapp', answering([], true))).rejects.toThrow("couldn't find an app called Nosuchapp");
+    } finally { where.mockRestore(); fs.rmSync(home, { recursive: true }); }
+  });
+
+  it.skipIf(WIN || LINUX)('asks about an app by name when it sits outside the usual places', async () => {
+    mac.ran.length = 0;
+    await expect(runTask('open Xyzzy', answering([], true))).rejects.toThrow("couldn't find an app called Xyzzy");
+    mac.out = '/nowhere/Xyzzy.app\n';
+    const seen: BuddyEvent[] = [];
+    expect(await runTask('open Xyzzy', answering(seen, false))).toMatchObject({ state: 'stopped', did: [] });
+    expect(seen.find((e) => e.confirm)?.bubble).toBe('Open /nowhere/Xyzzy.app? It can run or install something.');
+    expect(opened()).toEqual([]);
+    mac.out = '';
+  });
+});
+
 describe('pickApp', () => {
   const apps = new Map(['Google Chrome', 'Chrome Remote Desktop', 'Visual Studio Code', 'Notion', 'Microsoft Word',
     'WhatsApp', 'zoom.us', 'Keynote', 'Keynote Creator Studio', 'System Settings', 'Passwords', 'Xcode'].map((n) => [n, `/Applications/${n}.app`]));
@@ -145,7 +406,7 @@ describe('pickApp', () => {
   });
 });
 
-describe('opening by name only when sure', () => {
+describe.skipIf(process.platform === 'darwin')('opening by name only when sure', () => {
   it('trusts links, folders and paths, not a name no app has', () => {
     expect(openSure('https://youtube.com')).toBe(true);
     expect(openSure('www.github.com')).toBe(true);

@@ -31,11 +31,13 @@ export class VoiceError extends Error {}
 // Whisper spells names it was told about: your apps and words go here ("vocabulary" in config.json adds yours).
 // "language" in config.json (e.g. "en") stops it guessing the language on every short clip.
 const settings: { language?: string; vocabulary?: string[] } = JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8'));
+const MAC_VOCAB = ['Bob', 'Claude', 'Claude Code', 'Anthropic', 'Fn key', 'Whisper', 'Wispr Flow', 'GitHub', 'Slack',
+  'Photoshop', 'Premiere', 'DaVinci Resolve', 'Figma', 'npm', 'API', ...(settings.vocabulary ?? [])];
 const VOCAB = ['Bob', 'Claude', 'Claude Code', 'Anthropic', 'Whisper', 'GitHub', 'Slack', 'Photoshop', 'Premiere', 'DaVinci Resolve',
   'Figma', 'npm', 'API', 'Brave', 'Chrome', 'YouTube', 'WhatsApp', 'Spotify', 'Notion', 'VS Code'];
 /** The words to expect: his own, then the apps on this computer, then yours from config.json (the speech model keeps
  *  the end of a long list, so yours are never the ones cut). */
-export const hint = () => `Vocabulary: ${[...new Set([profile().name, profile().user, ...VOCAB, ...appNames().slice(0, 80), ...(settings.vocabulary ?? [])].filter(Boolean))].join(', ')}.`;
+export const hint = () => process.platform === 'darwin' ? `Vocabulary: ${MAC_VOCAB.join(', ')}.` : `Vocabulary: ${[...new Set([profile().name, profile().user, ...VOCAB, ...appNames().slice(0, 80), ...(settings.vocabulary ?? [])].filter(Boolean))].join(', ')}.`;
 
 /** Whisper when a model is installed (the "more accurate" upgrade), else Apple's built-in speech on a Mac, and
  *  Whisper through transformers.js (whisper.ts, nothing to install) on Windows and Linux. */

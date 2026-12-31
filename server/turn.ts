@@ -22,6 +22,7 @@ const PLACES = [process.env.BOB_TURN_MODEL, path.join(import.meta.dirname, '../m
 
 let session: Promise<ort.InferenceSession | undefined> | undefined;
 let features: WhisperFeatureExtractor | undefined;
+let refetched = false;
 
 async function fetchModel(to: string) {
   const res = await fetch(SOURCE);
@@ -39,7 +40,14 @@ export function startTurn(): Promise<ort.InferenceSession | undefined> {
     try {
       let file = PLACES.find((p) => fs.existsSync(p));
       if (!file) { file = PLACES.at(-1)!; await fetchModel(file); }
-      const s = await ort.InferenceSession.create(file, { intraOpNumThreads: 4, graphOptimizationLevel: 'all' });
+      const load = (f: string) => ort.InferenceSession.create(f, { intraOpNumThreads: 4, graphOptimizationLevel: 'all' });
+      const s = await load(file).catch(async (e) => {   // a damaged copy: a fresh one takes its place, once per run
+        if (refetched) throw e;
+        refetched = true;
+        const own = PLACES.at(-1)!;
+        await fetchModel(own);
+        return load(own);
+      });
       features = new WhisperFeatureExtractor({ feature_size: 80, sampling_rate: RATE, hop_length: 160, chunk_length: SECONDS, n_fft: 400,
         n_samples: SAMPLES, nb_max_frames: SAMPLES / 160, padding_value: 0, return_attention_mask: false });
       console.log(`[bob] turn detection ready (${path.basename(file)})`);

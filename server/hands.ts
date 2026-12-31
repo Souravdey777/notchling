@@ -6,7 +6,7 @@
 // ponytail: whether to ask is the model's call (ask_user); a code-level gate on risky keys would add a
 // second check if the model ever skips one.
 import Anthropic from '@anthropic-ai/sdk';
-import { asParts, asTools, complete, warmUp, models, provider } from './llm.ts';
+import { asParts, asTools, complete, LLMError, warmUp, models, provider } from './llm.ts';
 import { anthropic } from './env.ts';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -16,7 +16,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { promisify } from 'node:util';
 import type { BuddyEvent } from './events.ts';
-import { check, decide, type Target } from './risk.ts';
+import { check, checkPaste, checkPath, coveredBy, decide, desktopDirs, openTarget, pastes, POINTER, pressed, typable, typedAfter, type Target } from './risk.ts';
+import { doubt, unsupported } from './claims.ts';
 
 const TASK_LIMIT = 5 * 60_000;
 const MAX_STEPS = 30;
@@ -31,7 +32,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // ---- the native helper: built on first use, one long-lived process, one JSON line each way ----
 
 // Windows: native/hands-win.cs speaks the same protocol, built with the C# compiler that ships with Windows.
-const WIN = process.platform === 'win32';
+const WIN = process.platform === 'win32', MAC = process.platform === 'darwin';
 // Linux (GNOME on Wayland): native/hands-linux.py, run by the system Python, nothing to build. It works through the
 // desktop's portals, which ask the user once (see the top of that file).
 const LINUX = process.platform === 'linux';
@@ -98,7 +99,7 @@ function listen(input: NodeJS.ReadableStream, link: Link) {
     if (proc === link) proc = undefined;
     for (const w of replies.values()) w.reject(new HandsError('My hands stopped unexpectedly.'));
     replies.clear();
-    watchFnAgain();   // the dictation key and Esc-twice live in the helper: bring a plain one back
+    if (!MAC) watchFnAgain();   // the dictation key and Esc-twice live in the helper: bring a plain one back
   });
 }
 
@@ -371,18 +372,41 @@ async function quitApp(name: string): Promise<string> {
 }
 
 const FOLDERS = /^(desktop|documents|downloads|applications|pictures|music|movies)$/i;
-export async function open(target: string) {
-  const t = target.trim().replace(/^["']|["']$/g, '');
-  if (WIN) return openWin(t);
-  if (LINUX) return openLinux(t);
-  if (/^(https?|mailto):/i.test(t)) return run('open', [t]);
-  if (/^www\./i.test(t)) return run('open', [`https://${t}`]);
-  if (/^~?\//.test(t) || FOLDERS.test(t)) return run('open', [FOLDERS.test(t) ? path.join(os.homedir(), t[0].toUpperCase() + t.slice(1).toLowerCase()) : t.replace(/^~/, os.homedir())]);
-  const app = pickApp(t, installedApps());
-  return run('open', ['-a', app ?? t]).catch(() => { throw new HandsError(`I couldn't find an app called ${t}.`); });
+/** Where `open` will go: a link, a path, or (Windows) `known`: a name of ours or a Store app's id, which Windows itself resolves.
+ *  launch (Linux): the path is an app's .desktop file, to start rather than to open. */
+type Place = { url: string } | { path: string; launch?: boolean } | { known: string };
+/** Where `open` will really go, worked out once: the check judges it, and the same place is opened. An app asked for
+ *  by name becomes its path, so one sitting in Downloads gets the same question as its path would. */
+async function locate(target: string): Promise<Place> {
+  if (WIN) return locateWin(target);
+  if (LINUX) return locateLinux(target);
+  const t = openTarget(target);
+  if (!('app' in t)) return t;
+  const name = t.app.replace(/\.app$/i, '');
+  const path = pickApp(name, installedApps()) ?? await findApp(name);
+  if (!path) throw new HandsError(`I couldn't find an app called ${t.app}.`);
+  return { path };
 }
 
-const WIN_FOLDERS: Record<string, string> = { movies: 'Videos', videos: 'Videos', applications: 'Desktop' };
+/** An app outside the usual places: Finder and other system ones, then whatever Spotlight knows. */
+async function findApp(name: string): Promise<string | undefined> {
+  const system = `/System/Library/CoreServices/${name}.app`;
+  if (fs.existsSync(system)) return system;
+  const n = name.replace(/["\\*]/g, '');
+  if (!n) return;
+  const q = `kMDItemContentType == "com.apple.application-bundle" && (kMDItemFSName == "${n}.app"c || kMDItemDisplayName == "${n}"c)`;
+  return run('mdfind', [q]).then((r) => String(r.stdout).split('\n')[0] || undefined, () => undefined);
+}
+
+async function open(at: Place) {
+  const target = 'url' in at ? at.url : 'path' in at ? at.path : at.known;
+  if (LINUX) return run('gio', ['launch' in at && at.launch ? 'launch' : 'open', target]).catch(() => { throw new HandsError(`I couldn't open ${target}.`); });
+  return WIN ? act('open', { target }) : run('open', [target]);
+}
+
+/** Brings up an app by its name alone (index.ts: his last-task tile). */
+export const openApp = async (name: string) => open(await locate(name));
+
 const WIN_SAID: Record<string, string> = { settings: 'ms-settings:', preferences: 'ms-settings:', systemsettings: 'ms-settings:',
   calculator: 'calc', calc: 'calc', explorer: 'explorer', fileexplorer: 'explorer', files: 'explorer', finder: 'explorer',
   taskmanager: 'taskmgr', terminal: 'wt', windowsterminal: 'wt', wt: 'wt', cmd: 'cmd', commandprompt: 'cmd', powershell: 'powershell', notepad: 'notepad',
@@ -395,31 +419,45 @@ const SITES: Record<string, string> = { youtube: 'https://www.youtube.com', yout
   twitter: 'https://x.com', x: 'https://x.com', instagram: 'https://www.instagram.com', facebook: 'https://www.facebook.com', linkedin: 'https://www.linkedin.com',
   reddit: 'https://www.reddit.com', chatgpt: 'https://chatgpt.com', claude: 'https://claude.ai', gemini: 'https://gemini.google.com',
   amazon: 'https://www.amazon.in', flipkart: 'https://www.flipkart.com', wikipedia: 'https://www.wikipedia.org', maps: 'https://maps.google.com', googlemaps: 'https://maps.google.com' };
-/** Windows: links, folders, Start Menu apps by (misheard) name, then anything Windows itself can find ("chrome"). */
-async function openWin(t: string) {
-  const flat = t.toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (/^[a-z][\w+.-]*:/i.test(t) && !/^[a-z]:[\\/]/i.test(t)) return act('open', { target: t });   // https:, mailto:, ms-settings:
-  if (/^www\./i.test(t)) return act('open', { target: `https://${t}` });
-  if (FOLDERS.test(t) || WIN_FOLDERS[flat]) {
-    const name = WIN_FOLDERS[flat] ?? t[0].toUpperCase() + t.slice(1).toLowerCase();
-    return act('open', { target: path.join(os.homedir(), name) });
+/** Windows: a link, a folder or a path (risk-win.ts), then an app by (misheard) name. A Start menu app and a program Windows
+ *  finds by name come back as their path, so checkPath() judges what really opens. */
+async function locateWin(target: string): Promise<Place> {
+  const t = openTarget(target);
+  if (!('app' in t)) return t;
+  const flat = t.app.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (flat === 'applications') return { path: path.join(os.homedir(), 'Desktop') };
+  if (Object.hasOwn(WIN_SAID, flat)) return { known: WIN_SAID[flat] };
+  const lnk = pickApp(t.app, startMenuApps());
+  if (lnk) return { path: lnk };
+  const id = pickApp(t.app, await storeApps());   // Store apps (Windows Terminal, WhatsApp) have no shortcut: they open by id
+  if (id) return { known: `shell:AppsFolder\\${id}` };
+  if (Object.hasOwn(SITES, flat)) return { url: SITES[flat] };
+  const exe = await findProgram(t.app);
+  if (!exe) throw new HandsError(`I couldn't find an app called ${t.app}.`);
+  return { path: exe };
+}
+
+/** Windows: the program a bare name starts ("excel"), from App Paths and then PATH, as Windows looks it up. */
+async function findProgram(name: string): Promise<string | undefined> {
+  if (!/^[\w .+-]{1,60}$/.test(name)) return;
+  const file = /\.exe$/i.test(name) ? name : `${name}.exe`;
+  for (const hive of ['HKCU', 'HKLM']) {
+    const out = await run('reg', ['query', `${hive}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${file}`, '/ve'], { windowsHide: true }).then((r) => String(r.stdout), () => '');
+    const found = /REG_(?:EXPAND_)?SZ\s+(.+)/.exec(out)?.[1].trim().replace(/^"|"$/g, '').replace(/%(\w+)%/g, (all, v) => process.env[v] ?? all);
+    if (found && fs.existsSync(found)) return found;
   }
-  if (/^~|^[a-z]:[\\/]|^\\\\/i.test(t)) return act('open', { target: t.replace(/^~/, os.homedir()) });
-  if (WIN_SAID[flat]) return act('open', { target: WIN_SAID[flat] });
-  // Store apps (Windows Terminal, Calculator, WhatsApp) have no Start Menu shortcut: they open by their app id.
-  let app = pickApp(t, startMenuApps());
-  if (!app) { const id = pickApp(t, await storeApps()); if (id) app = `shell:AppsFolder\\${id}`; }
-  if (!app && SITES[flat]) return act('open', { target: SITES[flat] });
-  return act('open', { target: app ?? t }).catch(() => { throw new HandsError(`I couldn't find an app called ${t}.`); });
+  return (process.env.PATH ?? '').split(path.delimiter).filter((d) => path.isAbsolute(d)).map((d) => path.join(d, file)).find((p) => fs.existsSync(p));
 }
 
 /** Would open() find this without guessing? A link, a folder, a known Windows name, or an installed app it matches.
  *  A spoken "open room" (for "open Brave") isn't: that goes to the model, which can tell what was meant. */
 export function openSure(target: string): boolean {
+  if (MAC) return true;   // open() itself says when there's no such app
   const t = target.trim().replace(/^["']|["']$/g, '');
   const flat = t.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (/^[a-z][\w+.-]*:/i.test(t) || /^www\./i.test(t) || /^~|^\/|^[a-z]:[\\/]/i.test(t) || FOLDERS.test(t)) return true;
-  if (WIN && (WIN_SAID[flat] || WIN_FOLDERS[flat] || SITES[flat])) return true;
+  if (LINUX && flat === 'videos') return true;
+  if (WIN && (flat === 'videos' || Object.hasOwn(WIN_SAID, flat) || Object.hasOwn(SITES, flat))) return true;
   return pickApp(t, WIN ? startMenuApps() : LINUX ? desktopApps() : installedApps()) !== undefined
     || (WIN && !!store && pickApp(t, store) !== undefined);
 }
@@ -482,31 +520,22 @@ const LINUX_SAID: Record<string, string> = { settings: 'org.gnome.Settings', sys
   files: 'org.gnome.Nautilus', fileexplorer: 'org.gnome.Nautilus', explorer: 'org.gnome.Nautilus', finder: 'org.gnome.Nautilus', nautilus: 'org.gnome.Nautilus',
   terminal: 'org.gnome.Ptyxis', calculator: 'org.gnome.Calculator', calc: 'org.gnome.Calculator', texteditor: 'org.gnome.TextEditor',
   notepad: 'org.gnome.TextEditor', gedit: 'org.gnome.TextEditor', appcenter: 'snap-store_snap-store', store: 'snap-store_snap-store' };
-async function openLinux(t: string) {
-  const flat = t.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const gio = (...args: string[]) => run('gio', args).catch(() => { throw new HandsError(`I couldn't open ${t}.`); });
-  if (/^[a-z][\w+.-]*:/i.test(t)) return gio('open', t);
-  if (/^www\./i.test(t)) return gio('open', `https://${t}`);
-  if (FOLDERS.test(t)) {
-    const name = flat === 'movies' ? 'Videos' : flat === 'applications' ? 'Desktop' : t[0].toUpperCase() + t.slice(1).toLowerCase();
-    return gio('open', path.join(os.homedir(), name));
-  }
-  if (/^[~/]/.test(t)) return gio('open', t.replace(/^~/, os.homedir()));
+async function locateLinux(target: string): Promise<Place> {
+  const to = openTarget(target);
+  if (!('app' in to)) return to;
+  const t = to.app, flat = t.toLowerCase().replace(/[^a-z0-9]/g, '');
   const apps = desktopApps();
-  const said = LINUX_SAID[flat];
+  const said = Object.hasOwn(LINUX_SAID, flat) ? LINUX_SAID[flat] : undefined;
   const file = (said && [...apps.values()].find((p) => path.basename(p, '.desktop') === said || (said === 'org.gnome.Ptyxis' && /org\.gnome\.(Terminal|Console)\.desktop$/.test(p))))
     ?? pickApp(t, apps);
   if (!file) throw new HandsError(`I couldn't find an app called ${t}.`);
-  return gio('launch', file);
+  return { path: file, launch: true };
 }
 
 /** Linux apps from their .desktop files (yours, the system's, Flatpak's, Snap's): Name -> file. Hidden ones left out. */
 export function desktopApps(): Map<string, string> {
   const apps = new Map<string, string>();
-  const home = os.homedir();
-  const dirs = [path.join(home, '.local/share/applications'), '/usr/share/applications', '/usr/local/share/applications',
-    path.join(home, '.local/share/flatpak/exports/share/applications'), '/var/lib/flatpak/exports/share/applications', '/var/lib/snapd/desktop/applications'];
-  for (const dir of dirs) {
+  for (const dir of desktopDirs()) {
     let files: string[] = [];
     try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.desktop')); } catch { continue; }
     for (const f of files) {
@@ -593,12 +622,18 @@ export function riskLine(name: string, input: Record<string, any>, failed: boole
   return `${tool}${el}${chars}: ${failed ? 'failed' : 'ok'}`;
 }
 
-export interface Outcome { state: 'done' | 'stopped' | 'refused'; notes: string[] }
+export interface Outcome { state: 'done' | 'stopped' | 'refused'; notes: string[]; did: string[] }   // did: actions that ran, in Bob's words, not the model's
 interface Did { line: string; risk: string; failed: boolean; pixels: boolean; wantShot: boolean; zoom?: string }
-/** What one step's actions need to know. `granted`: your Allow to his own question covers his next risky action. */
+/** What one step's actions need to know. `granted`: his own question you just allowed.
+ *  It covers the one action right after it, if that is what it asked about, and is gone after that either way.
+ *  `typed`: per app, what he typed at its prompt and hasn't run (typedAfter).
+ *  ponytail: two windows of one terminal share a line; key by window if that shows wrong text. */
 export interface Ctx {
-  scale: number; report: Report; signal: AbortSignal; task: string; app: string; history: History;
-  elements: Element[]; windows: Win[]; granted: { n: number }; step: number;
+  scale: number; report: Report; signal: AbortSignal; task: string; app: string; appId?: string; history: History;
+  elements: Element[]; windows: Win[]; granted: { said: string }; typed: Map<string, string>; step: number;
+  acted?: string[];   // actions that ran so far
+  opening?: Place;   // where the `open` being checked will go
+  hit?: string;       // what the click being checked lands on, for the record
 }
 
 /** A fresh helper: macOS applies a newly allowed permission only to processes started after it, so a helper
@@ -740,6 +775,15 @@ export function tellTask(text: string): boolean {
 /** One step's answer may take this long; then it is asked again once, then the task stops and says so. */
 const STEP_LIMIT = 60_000;
 
+/** The model says it's finished: true if its last note fits the actions that ran, or what it read off the screen. */
+export async function finish(task: string, notes: string[], did: string[]): Promise<Outcome> {
+  if (!notes.length && !did.length) return { state: 'stopped', notes: [`I didn't do anything on your ${WIN ? 'PC' : 'Mac'} for that one.`], did };
+  if (notes.length && await unsupported(notes.at(-1)!, ['looked at the screen', ...did], task)) {
+    return { state: 'stopped', notes: [doubt(notes.at(-1)!, did)], did };
+  }
+  return { state: 'done', notes, did };
+}
+
 /** Does `task` on screen, reporting each step to the island. */
 /** The app his last task ended in: his "last task" tile names it, and clicking brings it forward. */
 export let taskApp = '';
@@ -747,7 +791,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
   if (current) throw new HandsError('My hands are busy with another task. Press Esc twice to stop it.');
   const ac = (current = new AbortController());
   const say = (state: BuddyEvent['state'], bubble: string) => report({ session: 'hands', state, bubble });
-  const notes: string[] = [];
+  const notes: string[] = [], acted: string[] = [];
   onStop = () => ac.abort('esc');
   const timer = setTimeout(() => ac.abort('time'), TASK_LIMIT);
   const quick = instant(task);
@@ -759,12 +803,15 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
   try {
     if (quick?.name === 'quit_app') {   // so does quitting: no model, no reopening to check
       const did = await quitApp(String(quick.input.app));
-      return { state: 'done', notes: [`${did[0].toUpperCase()}${did.slice(1)}.`] };
+      return { state: 'done', notes: [`${did[0].toUpperCase()}${did.slice(1)}.`], did: [did] };
     }
+    const first: Ctx = { scale: 1, report, signal: ac.signal, task, app: 'the front app', history: new History(), elements: [], windows: [],
+      granted: { said: '' }, typed: new Map(), step: 1 };
     if (quick?.name === 'open') {   // opening needs no Accessibility permission and no cursor
-      await open(String(quick.input.target));
+      if (await gate('open', quick.input, first)) return { state: 'stopped', notes: [`I didn't open ${quick.input.target}.`], did: [] };
+      await open(first.opening!);
       taskApp = String(quick.input.target);
-      return { state: 'done', notes: [`Opened ${quick.input.target}.`] };
+      return { state: 'done', notes: [`Opened ${quick.input.target}.`], did: [`opened ${quick.input.target}`] };
     }
     let info = await act<Info>('info');
     if (!info.accessibility || (!info.screen && !quick)) info = await setup(info, report, ac.signal);
@@ -773,10 +820,9 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     await act('target');   // the app you were in, not Bob's island, gets the keystrokes
 
     if (quick) {
-      const did = await perform([{ id: 'instant', name: quick.name, input: quick.input }],
-        { scale, report, signal: ac.signal, task, app: 'the front app', history: new History(), elements: [], windows: [], granted: { n: 0 }, step: 1 });
+      const did = await perform([{ id: 'instant', name: quick.name, input: quick.input }], { ...first, scale });
       if (did[0].failed) throw new HandsError(did[0].line);
-      return { state: 'done', notes: ['Done.'] };
+      return { state: 'done', notes: ['Done.'], did: [did[0].line] };
     }
 
     say('working', 'on it');
@@ -784,17 +830,17 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     const client = claude ? anthropic() : undefined;
     const STRONG = (provider() === 'claude' && process.env.BOB_HANDS_MODEL) || models().strong;   // the fast model lost its way on multi-step tasks
     const history = new History();
-    const granted = { n: 0 };
+    const granted = { said: '' }, typed = new Map<string, string>();
     let plan = '';
     let model = STRONG, needShot = true, zoom: string | undefined, fails = 0, same = 0, last = '', escalated = false, slowSteps = 0;
     if (!claude) warmUp({ model, system: SYSTEM, tools: PLAIN_TOOLS, effort: 'low' });   // starts while it looks at the screen
     for (let step = 1; step <= MAX_STEPS; step++) {
       stepsTaken = step;
-      const front = await act<{ app: string; elevated?: boolean }>('target');
+      const front = await act<{ app: string; id?: string; appId?: string; elevated?: boolean }>('target');
       taskApp = front.app;
       if (front.elevated && !handsElevated()) {   // Windows: it ignores a normal process's input (UIPI)
         if (!await ask(`${front.app} runs as administrator. Let my hands run as administrator too? Windows will ask you.`, report, ac.signal)) {
-          return { state: 'stopped', notes: [...notes, `${front.app} runs as administrator, so I left it alone.`] };
+          return { state: 'stopped', notes: [...notes, `${front.app} runs as administrator, so I left it alone.`], did: acted };
         }
         await elevate();
         holdCursor('hands', true);
@@ -829,7 +875,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
         plan = m[1].trim();
         return (m[2] ?? '').trim();
       }
-      const ctx: Ctx = { scale, report, signal: ac.signal, task, app: front.app, history, elements, windows, granted, step };
+      const ctx: Ctx = { scale, report, signal: ac.signal, task, app: front.app, appId: front.appId ?? front.id, history, elements, windows, granted, typed, step, acted };
       const did: Did[] = [];
       if (!claude) {   // Gemini or the local model: one reply, then its actions in order
         // Low effort answers each step in ~1–2 s; once it has stalled and switched, it thinks harder.
@@ -838,8 +884,8 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
         const think = (thinking = new AbortController());
         const follow = () => think.abort(ac.signal.reason);
         ac.signal.addEventListener('abort', follow);
-        const slow = setTimeout(() => say('working', 'still thinking…'), 15_000);
-        const late = setTimeout(() => think.abort('slow'), STEP_LIMIT);
+        const slow = MAC ? undefined : setTimeout(() => say('working', 'still thinking…'), 15_000);
+        const late = MAC ? undefined : setTimeout(() => think.abort('slow'), STEP_LIMIT);
         let r: Awaited<ReturnType<typeof complete>>;
         try {
           r = await complete({ model, system: SYSTEM, messages: [{ role: 'user', content: asParts(content) }], tools: PLAIN_TOOLS, maxTokens: 2048, effort: escalated ? 'medium' : 'low', signal: think.signal });
@@ -848,7 +894,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
           step--;   // the same step again, with a fresh look
           if (think.signal.reason === 'told') continue;
           console.log(`[bob] hands step ${step + 1}: no answer in ${STEP_LIMIT / 1000} s${slowSteps ? ', stopping' : ', asking again'}`);
-          if (++slowSteps >= 2) return { state: 'stopped', notes: [...notes, "My brain didn't answer in time, so I stopped. Try again?"] };
+          if (++slowSteps >= 2) return { state: 'stopped', notes: [...notes, "My brain didn't answer in time, so I stopped. Try again?"], did: acted };
           say('working', 'asking again');
           continue;
         } finally {
@@ -858,7 +904,10 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
         }
         if (r.text) { const t = keepPlan(r.text); if (t) { notes.push(t); say('working', t); } }
         console.log(`[bob] hands step ${step} ${model}: ${r.calls.length} actions, ${needShot ? 'screenshot' : 'no screenshot'}, ${elements.length} elements`);
-        if (!r.calls.length && !told.length) return { state: 'done', notes };   // done, unless you just added more
+        if (!r.calls.length && !told.length) {
+          const end = await finish(task, notes, acted);
+          if (!told.length) return end;   // done, unless you just added more
+        }
         did.push(...await perform(r.calls, ctx));
       } else {
       // Streamed: each action runs the moment its call is complete, while he's still writing the next one.
@@ -880,21 +929,24 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       await queue;
       const u = reply.usage;
       console.log(`[bob] hands step ${step} ${model}: ${u.input_tokens} in (+${u.cache_read_input_tokens ?? 0} cached), ${u.output_tokens} out, ${needShot ? 'screenshot' : 'no screenshot'}, ${elements.length} elements`);
-      if (reply.stop_reason === 'refusal') return { state: 'refused', notes: [...notes, 'I declined that one.'] };
-      if (!reply.content.some((b) => b.type === 'tool_use') && !told.length) return { state: 'done', notes };   // done, unless you just added more
+      if (reply.stop_reason === 'refusal') return { state: 'refused', notes: [...notes, 'I declined that one.'], did: acted };
+      if (!reply.content.some((b) => b.type === 'tool_use') && !told.length) {
+        const end = await finish(task, notes, acted);
+        if (!told.length) return end;   // done, unless you just added more
+      }
       }
 
       for (const d of did) history.did(step, d.line, d.risk);
       console.log(`[bob] hands step ${step} did: ${did.map((d) => d.line).join(' | ').slice(0, 300)}`);
       const failed = did.find((d) => d.failed);   // what went wrong shows now, not only to the model
-      if (failed) say('working', (/: failed \((.*)\)$/.exec(failed.line)?.[1] ?? failed.line).slice(0, 140));
+      if (failed && !MAC) say('working', (/: failed \((.*)\)$/.exec(failed.line)?.[1] ?? failed.line).slice(0, 140));
       zoom = did.find((d) => d.zoom)?.zoom;
       needShot = did.some((d) => d.failed || d.pixels || d.wantShot);
       const sig = did.map((d) => d.line).join('|');
       same = sig === last ? same + 1 : 0;
       last = sig;
       fails = did.some((d) => d.failed) ? fails + 1 : 0;
-      if ((fails >= 2 || same >= 2) && !claude && !escalated) {
+      if ((fails >= 2 || same >= 2) && !claude && !escalated && !MAC) {
         escalated = true;   // the subscription path: same model, more thought, a fresh look
         history.did(step, '(thinking harder)', 'thinking harder');
         fails = same = 0;
@@ -904,13 +956,19 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
         history.did(step, '(switched to a stronger model)', 'switched to a stronger model');
         fails = same = 0;
         needShot = true;
-      } else if (same >= 3) return { state: 'stopped', notes: [...notes, 'I was going in circles, so I stopped.'] };
+      } else if (same >= 3) return { state: 'stopped', notes: [...notes, 'I was going in circles, so I stopped.'], did: acted };
       await sleep(250);   // let the screen settle before the next look
     }
-    return { state: 'stopped', notes: [...notes, `I stopped after ${MAX_STEPS} steps.`] };
+    return { state: 'stopped', notes: [...notes, `I stopped after ${MAX_STEPS} steps.`], did: acted };
   } catch (e) {
-    if (!ac.signal.aborted) throw e;
-    return { state: 'stopped', notes: [...notes, ac.signal.reason === 'esc' ? 'You stopped me with Esc.' : 'I stopped after 5 minutes.'] };
+    if (!ac.signal.aborted) {
+      if (!acted.length) throw e;
+      // He already did part of it: say so, or you'd ask again and it would happen twice.
+      if (!(e instanceof HandsError || e instanceof LLMError)) console.error('[bob] hands failed part way:', e);
+      const why = e instanceof HandsError || e instanceof LLMError ? e.message : 'Something went wrong with my hands.';
+      return { state: 'stopped', notes: [...notes, `${why} Before that I did: ${acted.slice(-5).join(', ')}.`], did: acted };
+    }
+    return { state: 'stopped', notes: [...notes, ac.signal.reason === 'esc' ? 'You stopped me with Esc.' : 'I stopped after 5 minutes.'], did: acted };
   } finally {
     clearTimeout(timer);
     current = undefined;
@@ -921,7 +979,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
 }
 
 /** Runs one step's actions in order and stops at the first failure. Each returns a line for the history. */
-async function perform(calls: { id: string; name: string; input: unknown }[], ctx: Ctx): Promise<Did[]> {
+export async function perform(calls: { id: string; name: string; input: unknown }[], ctx: Ctx): Promise<Did[]> {
   const { scale, report, signal, elements } = ctx;
   const out: Did[] = [];
   // The drop glides to an element before he uses it; your real pointer stays where it is.
@@ -941,7 +999,7 @@ async function perform(calls: { id: string; name: string; input: unknown }[], ct
       switch (c.name) {
         case 'ask_user': {
           const ok = await ask(input.question, report, signal);
-          ctx.granted.n = ok ? 1 : 0;
+          ctx.granted.said = ok ? String(input.question) : '';
           did.risk = riskLine(c.name, input, false, ok);
           report({ session: 'hands', state: 'working', bubble: ok ? 'thanks, going ahead' : 'ok, not doing that' });
           did.line = `asked "${input.question}": ${ok ? 'the user allowed it' : 'the user said no, do not do it'}`;
@@ -951,7 +1009,7 @@ async function perform(calls: { id: string; name: string; input: unknown }[], ct
           did.line = await quitApp(input.app);
           break;
         case 'open':
-          await open(input.target);
+          await open(ctx.opening!);   // set by gate()
           await sleep(800);   // give the app a moment to come forward
           did.line = `opened ${input.target}`;
           break;
@@ -985,6 +1043,7 @@ async function perform(calls: { id: string; name: string; input: unknown }[], ct
       did.failed = true;
       did.line = `${label}: failed (${e instanceof Error ? e.message : e})`;
     }
+    if (!did.failed && !LOOKS.includes(c.name)) ctx.acted?.push(doing(c.name, input, elements) + (ctx.hit ? ` “${ctx.hit.slice(0, 40)}”` : ''));
     did.risk ||= riskLine(c.name, input, did.failed);
     out.push(did);
     if (did.failed) break;
@@ -992,6 +1051,7 @@ async function perform(calls: { id: string; name: string; input: unknown }[], ct
   return out;
 }
 
+const LOOKS = ['ask_user', 'screenshot', 'zoom', 'wait', 'cursor_position', 'mouse_move'];   // these change nothing
 const CLICKS = ['left_click', 'double_click', 'triple_click'];
 
 /** One action in plain words, for the island: "Pressing “Search”", "Typing “Jev”". */
@@ -1017,28 +1077,51 @@ export function doing(name: string, input: Record<string, any>, elements: Elemen
 
 /** The risk check (server/risk.ts) for one action. Returns why it must not run, or nothing to go ahead. */
 export async function gate(name: string, input: Record<string, any>, ctx: Ctx): Promise<string | undefined> {
+  const { said } = ctx.granted;   // spent here, before anything can fail: a later action must ask for itself
+  ctx.granted.said = '';
+  if (name === 'type' || name === 'type_into') input.text = typable(String(input.text ?? ''));   // what is checked is what gets typed
+  if (name === 'key') input.repeat = Math.min(100, Math.max(1, Math.trunc(Number(input.repeat)) || 1));
+  if (name === 'open') ctx.opening = await locate(String(input.target ?? ''));
   let target: Target | undefined;
+  ctx.hit = undefined;
   // press_element and type_into can reach a window behind the front one: name it, and always ask first.
   const el = name === 'press_element' || name === 'type_into' ? ctx.elements[input.element - 1] : undefined;
   const win = el && ctx.windows[el.win ?? 0];
   const behind = win && !win.front ? `${win.app}${win.title ? ` · "${win.title}"` : ''}` : undefined;
   try {
     if (el) target = el;
-    else if (CLICKS.includes(name)) {
+    else if (POINTER.test(name)) {
       const at = input.coordinate ? [input.coordinate[0] * ctx.scale, input.coordinate[1] * ctx.scale]
         : await act<{ x: number; y: number }>('cursor').then((p) => [p.x, p.y]);
       target = await act<Target>('inspect', { at });
+      if (CLICKS.includes(name)) ctx.hit = pressed(target);
     } else if (['type', 'key', 'hold_key'].includes(name)) target = await act<Target>('inspect');   // what has focus
   } catch { /* no accessibility info: the rules judge the action alone */ }
+  if (!target?.app) target = { ...target, app: ctx.app, appId: ctx.appId };
 
-  let verdict = check(name, input, target);
+  if (name === 'type_into') {   // the keys go to the app in front, which an earlier action in this step may have changed
+    const front = await act<Target>('inspect').catch(() => undefined);
+    const id = (a?: string) => a?.replace(/ \(terminal\)$/, '');   // Linux only knows it's a terminal once it looks inside
+    if (front?.app && (ctx.appId ? id(front.appId) !== id(ctx.appId) : front.app !== ctx.app)) return `${front.app} is in front now, so that element is out of date; look again first`;
+  }
+
+  const at = target.appId || target.app || '';
+  const typed = ctx.typed.get(at) ?? '';
+  let verdict = name === 'open' && 'path' in ctx.opening! ? checkPath(ctx.opening.path) : check(name, input, target, typed);
+  const paste = pastes(name, input, target);
+  const clipboard = () => WIN || LINUX ? act<{ text: string }>('clip').then((r) => r.text, () => undefined) : run('pbpaste', []).then((r) => r.stdout, () => undefined);
+  const clip = paste && paste !== 'unknown' ? await clipboard() : undefined;
+  if (paste) {   // on top of what the click itself asks; a menu item's paste question already names it
+    const v = checkPaste(paste, target, clip);
+    if ('ask' in v) verdict = { ask: 'ask' in verdict && paste !== 'maybe' ? `${verdict.ask} ${v.ask}` : v.ask };
+  }
   if ('decide' in verdict) {
     const context = `Task: ${ctx.task}
 Front app: ${ctx.app}${behind ? `\nThis acts on a window that is not in front: ${behind}` : ''}
 Recent actions:
 ${ctx.history.forRisk() || '(none)'}`;
     const d = await decide(anthropic, verdict.decide, context, ctx.signal);
-    verdict = d.consequential ? { ask: d.question } : { allow: true };
+    verdict = d.consequential ? { ask: d.question, covers: coveredBy(`${d.question} ${target?.name ?? ''}`) } : { allow: true };
   }
   if ('refuse' in verdict) {
     ctx.report({ session: 'hands', state: 'working', bubble: verdict.refuse });
@@ -1047,14 +1130,14 @@ ${ctx.history.forRisk() || '(none)'}`;
   if (behind) {   // his own ask_user can't stand in for this one: it may not have named the window
     const what = doing(name, input, ctx.elements).replace(/^\w/, (c) => c.toLowerCase());
     verdict = { ask: `${'ask' in verdict ? `${verdict.ask} ` : ''}In ${behind}, behind the front window: ${what}?` };
-    ctx.granted.n = 0;
   }
-  if ('ask' in verdict) {
-    if (ctx.granted.n > 0) { ctx.granted.n--; return; }   // you just allowed this when he asked himself
+  if ('ask' in verdict && !(said && verdict.covers?.(said))) {   // covered: you just said yes when he asked himself
     const ok = await ask(verdict.ask, ctx.report, ctx.signal);
     ctx.report({ session: 'hands', state: 'working', bubble: ok ? 'thanks, going ahead' : 'ok, not doing that' });
     if (!ok) return 'the user said no; do not try it another way';
+    if (clip !== undefined && await clipboard() !== clip) return 'the clipboard changed while the user was deciding; look again';
   }
+  ctx.typed.set(at, paste === 'clip' && clip ? typedAfter(typed, 'type', { text: clip.repeat(input.repeat ?? 1) }, target) : typedAfter(typed, name, input, target));
 }
 
 // ---- what Bob's chat model can do with its hands ----
@@ -1081,13 +1164,13 @@ export const TOOLS: Anthropic.Tool[] = [
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
     strict: true,
   },
-  {
+  ...(MAC ? [] : [{
     name: 'look_at_camera',
     description: "Take one photo with the user's camera and see it. Only when they ask you to look at them, at the room, or at " +
       'something they hold up ("how do I look?", "what am I holding?"). Their camera shows under you while it takes it.',
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
     strict: true,
-  },
+  } satisfies Anthropic.Tool]),
 ];
 
 let snapper: (() => Promise<string>) | undefined;
@@ -1110,7 +1193,7 @@ export async function useTool(block: Anthropic.ToolUseBlock, report: Report): Pr
       const out = await runTask((block.input as { task: string }).task, report);
       report({ session: 'hands', state: out.state === 'done' ? 'done' : 'failed', ended: true, bubble: out.notes.at(-1) ?? out.state, project: taskApp || undefined,
         meta: stepsTaken ? `${stepsTaken} step${stepsTaken > 1 ? 's' : ''}` : undefined });
-      return result(JSON.stringify({ state: out.state, notes: out.notes.slice(-6) }));
+      return result(JSON.stringify({ state: out.state, actions: out.did.slice(-10), notes: out.notes.slice(-6) }));
     }
     return result(`Unknown tool ${block.name}`, true);
   } catch (e) {

@@ -98,11 +98,12 @@ function run() {
 
 type Ev = { title: string; start: number; url?: string; location?: string; notes?: string };
 const BOB_HOME = process.env.BOB_HOME ?? path.join(os.homedir(), '.bob');
-/** Timed events starting in the next few minutes: the Mac's Calendar, and any iCal address in ~/.bob/calendars.txt
- *  (Google Calendar, Outlook, iCloud: how Windows and Linux get meetings). Same meeting in both: shown once. */
+/** Timed events starting in the next few minutes: the Mac's Calendar, or elsewhere any iCal address in
+ *  ~/.bob/calendars.txt (Google Calendar, Outlook, iCloud). Same meeting in two calendars: shown once. */
 async function meetingsSoon(): Promise<Ev[]> {
   const out: Ev[] = [];
   if (MAC) try { out.push(...JSON.parse((await jxa(CALENDAR)) || '[]') as Ev[]); } catch { /* no calendar access */ }
+  if (MAC) return out;
   const now = Date.now();
   for (const e of await upcoming(BOB_HOME, now, now + MEETING_LEAD).catch(() => [])) {
     if (!e.allDay && !out.some((o) => o.title === e.title && Math.abs(o.start - e.start) < 60_000)) out.push(e);
@@ -246,7 +247,8 @@ export function startAmbient(send: (ev: BuddyEvent) => void) {
   async function music(cmd: MusicCmd) {
     await control(track, cmd);
     await new Promise((r) => setTimeout(r, 400));   // let the player settle, then read it back
-    track = (await readTrack()) ?? track;
+    const heard = await readTrack();
+    if (heard || MAC) track = heard;
     showTrack();
     return track;
   }

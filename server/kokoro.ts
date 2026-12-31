@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import { env } from '@huggingface/transformers';
 import { KokoroTTS } from 'kokoro-js';
+import { loadModel } from './model-cache.ts';
 
 const MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 const { kokoro: voice = {} }: { kokoro?: { voice?: string; pitch?: number; speed?: number } } =
@@ -16,7 +17,8 @@ let tts: Promise<KokoroTTS> | undefined, ready = false;
 /** Starts loading the model (once). Offline when the bundled copy is there. */
 export function startKokoro() {
   if (fs.existsSync(`${env.cacheDir}/${MODEL}/onnx/model_quantized.onnx`)) env.allowRemoteModels = false;
-  tts ??= KokoroTTS.from_pretrained(MODEL, { dtype: 'q8', device: 'cpu' });
+  const load = () => KokoroTTS.from_pretrained(MODEL, { dtype: 'q8', device: 'cpu' });
+  tts ??= process.platform === 'darwin' ? load() : loadModel(MODEL, load);
   tts.then(() => { ready = true; }, (e) => { console.error('[bob] voice failed to load:', e instanceof Error ? e.message : e); tts = undefined; });
 }
 
