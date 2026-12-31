@@ -12,7 +12,7 @@ process.env.GEMINI_API_KEY = 'test-not-a-key';
 const llm = await import('../server/llm');
 const { resetAt, classify } = await import('../server/cli');
 
-describe('when a plan hits its limit', () => {
+describe.skipIf(process.platform === 'darwin')('when a plan hits its limit', () => {
   it('hands over to the next brain, says so, and comes back when it resets', async () => {
     llm.setProvider('claude');
     expect(JSON.parse(fs.readFileSync(path.join(home, 'brain.json'), 'utf8'))).toEqual({ provider: 'claude' });

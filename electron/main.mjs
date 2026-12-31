@@ -3,7 +3,6 @@
 import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, systemPreferences } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { menuItems } from './menu.mjs';
-import updater from 'electron-updater';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -123,6 +122,7 @@ async function allow(kind) {
 const PKG = (() => { try { return JSON.parse(fs.readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')); } catch { return {}; } })();
 const [OWNER, REPO] = String(process.env.BOB_UPDATE_REPO ?? PKG.bob?.updateRepo ?? 'Souravdey777/notchling').split('/');
 const RELEASES = `https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`;
+const updater = process.platform === 'win32' ? (await import('electron-updater')).default : null;
 /** The updater for how this copy was installed, or null (the Mac, npm run dev, a plain unpacked folder). */
 function inAppUpdater() {
   if (!app.isPackaged || process.env.BOB_NO_UPDATE) return null;
@@ -139,7 +139,7 @@ const newer = (a, b) => {   // is version a newer than b? ("v0.1.0" vs "0.0.1")
   return false;
 };
 /** The release notes' first real line, as plain text: "Bob can now watch Codex and Cursor". */
-const headline = (body = '') => (String(body).replace(/<[^>]+>/g, '\n').split('\n').map((l) => l.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[\s#>*-]+|[*_`]/g, '').trim())
+const headline = (body = '') => (body.split('\n').map((l) => l.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[\s#>*-]+|[*_`]/g, '').trim())
   .find((l) => l && !/^(what'?s (new|changed)|changes|changelog|release notes)\b:?$/i.test(l)) ?? '').split(/(?<=[.!?])\s/)[0].slice(0, 90);
 if (inApp) {
   inApp.autoDownload = true;
@@ -147,7 +147,7 @@ if (inApp) {
   inApp.logger = { info: (m) => console.log('[bob] update:', m), warn: (m) => console.warn('[bob] update:', m), error: (e) => console.warn('[bob] update failed:', e?.message ?? e), debug: () => {} };
   inApp.on('update-downloaded', (info) => {
     const notes = Array.isArray(info.releaseNotes) ? info.releaseNotes.map((n) => n.note ?? '').join('\n') : info.releaseNotes ?? '';
-    update = { version: info.version, url: 'bob:install', dmg: 'bob:install', headline: headline(notes), ready: true };
+    update = { version: info.version, url: 'bob:install', dmg: 'bob:install', headline: headline(String(notes).replace(/<[^>]+>/g, '\n')), ready: true };
     tellUpdate();
   });
 }
@@ -232,8 +232,8 @@ const ACTIONS = {
     shell.openExternal('https://calendar.google.com/calendar/r/settings');
   },
   elevate: () => post('elevate', {}).catch(() => {}),
-  rename: () => { talk('openChat'); post('setup', {}).catch(() => {}); },
-  brainSetup: () => { talk('openChat'); post('setup', { brain: true }).catch(() => {}); },
+  rename: () => { talk('openChat'); post('intro', {}).catch(() => {}); },
+  brainSetup: () => { talk('openChat'); post('intro', { brain: true }).catch(() => {}); },
   dance: () => post('event', { hook_event_name: 'BobDance' }).catch(() => {}),
   open: (url) => shell.openExternal(url),
   report: () => shell.openExternal(`https://github.com/Souravdey777/notchling/issues/new?${new URLSearchParams({
@@ -254,7 +254,7 @@ async function openMenu(show) {
     within(inputVolume(), NaN),
     within(fetch(`${URL}now`).then((r) => r.json()), {}),
   ]);
-  if (now.thinking?.chosen && now.thinking.chosen !== prefs.provider) { prefs.provider = now.thinking.chosen; save(); }   // chosen in his setup chat
+  if (!MAC && now.thinking?.chosen && now.thinking.chosen !== prefs.provider) { prefs.provider = now.thinking.chosen; save(); }   // chosen in his setup chat
   show(Menu.buildFromTemplate(menuItems({
     version: app.getVersion(), platform: process.platform, elevated: now.elevated === true, name: now.name, user: now.user, update, listening, micMuted: mic === 0, micFixed: Number.isNaN(mic), visible: win.isVisible(),
     thinking: now.thinking, track: now.track ?? null, focusEnds: now.focusEnds ?? 0, prefs, perms: permissions(now.perms),

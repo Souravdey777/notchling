@@ -1,6 +1,29 @@
 import type { State } from '../server/events';
+import { MAC } from './platform';
 
-// His little noises, made on the fly (no audio files): chirps that glide in pitch, like a small creature, so you can
+// On a Mac: three chimes. Frequencies in Hz, played in sequence.
+const TUNES: Partial<Record<State, number[]>> = {
+  needs_attention: [880, 1175],
+  done: [660, 880, 1320],
+  failed: [330, 247],
+};
+function tune(notes: number[]) {
+  ctx ??= new AudioContext();
+  notes.forEach((f, i) => {
+    const t = ctx!.currentTime + i * 0.11;
+    const osc = ctx!.createOscillator(), gain = ctx!.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = f;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.15, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+    osc.connect(gain).connect(ctx!.destination);
+    osc.start(t);
+    osc.stop(t + 0.26);
+  });
+}
+
+// Elsewhere: his little noises, made on the fly (no audio files): chirps that glide in pitch, like a small creature, so you can
 // hear what he's doing without looking. Soft and short; the tray's Sound effects turns them all off.
 export type Sfx = 'listen' | 'heard' | 'think' | 'step' | 'done' | 'failed' | 'attention' | 'shutter' | 'look' | 'hello';
 
@@ -43,6 +66,7 @@ export function sfx(name: Sfx) {
 const FOR_STATE: Partial<Record<State, Sfx>> = { needs_attention: 'attention', done: 'done', failed: 'failed' };
 /** The sound for a session state change, if it has one. */
 export function chime(state: State) {
+  if (MAC) { if (TUNES[state]) tune(TUNES[state]); return; }
   const s = FOR_STATE[state];
   if (s) sfx(s);
 }

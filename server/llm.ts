@@ -16,7 +16,9 @@ interface Brain { provider?: Provider; fallback?: Provider[] | false; gemini?: M
 const cfg = (JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8')) as { brain?: Brain }).brain ?? {};
 // Windows without an API key: think through the Claude subscription Claude Code is signed in to.
 // env.ts has already read ~/.bob/.env, so a key there counts.
-const noKey = process.platform !== 'darwin' && !env('ANTHROPIC_API_KEY');
+// On a Mac your brain is the one in the tray, as it always was: no first-run question, no fallback, nothing saved.
+const MAC = process.platform === 'darwin';
+const noKey = !MAC && !env('ANTHROPIC_API_KEY');
 const SAVED = () => path.join(HOME, 'brain.json');
 /** Your choice from the first-run setup or the tray, kept in ~/.bob/brain.json. */
 function saved(): { provider?: Provider } {
@@ -24,7 +26,7 @@ function saved(): { provider?: Provider } {
 }
 const known = (p: unknown): p is Provider => p === 'claude' || p === 'gemini' || p === 'local' || (typeof p === 'string' && isCli(p));
 const fixed = env('BOB_PROVIDER') as Provider | undefined;   // BOB_PROVIDER: that one for this run, no fallback; a pick in the tray still wins, unsaved
-const start = saved().provider;
+const start = MAC ? undefined : saved().provider;
 let chosen: Provider = fixed || (known(start) ? start : cfg.provider === 'claude' || !cfg.provider ? (noKey ? 'claude-code' : 'claude') : cfg.provider);
 
 // ---- automatic fallback: a plan that hits its limit hands over to the next brain you have ----
@@ -55,7 +57,7 @@ function available(): Provider[] {
 }
 /** Your choice, then the brains that can stand in for it, in order. */
 export function chain(): Provider[] {
-  if (fixed || cfg.fallback === false) return [chosen];
+  if (MAC || fixed || cfg.fallback === false) return [chosen];
   return [chosen, ...available().filter((p) => p !== chosen)];
 }
 let using: Provider | undefined;
@@ -90,10 +92,10 @@ export function setProvider(p: string, keep = true) {
   if (!known(p)) return provider();
   chosen = p;
   aside.delete(p);   // you picked it: try it again now
-  if (keep && !fixed) { try { fs.mkdirSync(HOME, { recursive: true }); fs.writeFileSync(SAVED(), JSON.stringify({ provider: p }, null, 2)); } catch { /* read-only home */ } }
+  if (keep && !fixed && !MAC) { try { fs.mkdirSync(HOME, { recursive: true }); fs.writeFileSync(SAVED(), JSON.stringify({ provider: p }, null, 2)); } catch { /* read-only home */ } }
   return provider();
 }
-export const hasSavedChoice = () => !!fixed || known(saved().provider);
+export const hasSavedChoice = () => !MAC && (!!fixed || known(saved().provider));
 /** A new key or a newly installed CLI: look again now instead of within the minute. */
 export const recheck = () => { have = undefined; };
 
@@ -105,7 +107,7 @@ function modelsOf(current: Provider): { fast: string; strong: string } {
   // A subscription CLI: '' leaves the choice to the CLI's own default. Claude Code: Sonnet at low effort answers as
   // fast as Haiku (~1 s) and is far better at working out what a misheard voice command meant.
   if (isCli(current)) {
-    const d = ({ 'claude-code': { fast: 'sonnet', strong: 'sonnet' }, 'gemini-cli': { fast: 'flash', strong: 'pro' } } as Record<string, Models>)[current] ?? {};
+    const d = ({ 'claude-code': { fast: MAC ? 'haiku' : 'sonnet', strong: 'sonnet' }, 'gemini-cli': { fast: 'flash', strong: 'pro' } } as Record<string, Models>)[current] ?? {};
     const c = cfg[current] ?? {};
     const fast = c.fast ?? d.fast ?? '';
     return { fast, strong: c.strong ?? d.strong ?? fast };
@@ -219,7 +221,7 @@ function cliSystem(req: { system: string; tools?: Tool[]; json?: boolean }): str
 /** Through Claude Code: start the process for this kind of answer now, so the next one is ~1 s faster. slot: keep one
  *  ready for it from now on. Nothing is sent and nothing is used from your plan until a real answer is asked for. */
 export function warmUp(req: { model?: string; system: string; tools?: Tool[]; json?: boolean; effort?: Effort }, slot?: string) {
-  if (provider() !== 'claude-code') return;
+  if (MAC || provider() !== 'claude-code') return;
   prewarm({ model: req.model || models().fast || undefined, system: cliSystem(req), effort: req.effort ?? 'low' }, slot);
 }
 
@@ -256,9 +258,11 @@ async function completeCli(cli: Cli, req: Parameters<typeof complete>[0]): Promi
       setAside(cli, e.kind as 'limit' | 'missing' | 'signin', e.kind === 'limit' ? resetAt(e.message) : undefined);
       if (provider() !== cli && !req.signal?.aborted) return complete(req);
     }
-    if (e.kind === 'missing') throw new LLMError(`I can't find ${NAME[cli]} on this ${process.platform === 'darwin' ? 'Mac' : 'computer'}. To use it, ${INSTALL[cli]}. Or pick another brain in my menu.`);
+    if (e.kind === 'missing') throw new LLMError(MAC ? `I can't find ${NAME[cli]} on this Mac. Install it, or pick another brain in my menu.`
+      : `I can't find ${NAME[cli]} on this computer. To use it, ${INSTALL[cli]}. Or pick another brain in my menu.`);
     if (e.kind === 'signin') throw new LLMError(`Sign in to ${NAME[cli]} first: run "${SIGN_IN[cli]}" once in a terminal.`);
-    if (e.kind === 'limit') throw new LLMError(`Your ${LABEL[cli]} plan has hit its usage limit, and I have no other brain to switch to. Sign in to Codex (ChatGPT) or Gemini CLI and I'll use them next time.`);
+    if (e.kind === 'limit') throw new LLMError(MAC ? `Your ${NAME[cli]} plan has hit its usage limit. Try me later, or pick another brain.`
+      : `Your ${LABEL[cli]} plan has hit its usage limit, and I have no other brain to switch to. Sign in to Codex (ChatGPT) or Gemini CLI and I'll use them next time.`);
     throw new LLMError(`Something broke in ${NAME[cli]}. The server log has details.`);
   }
   reply = reply.replace(/<think>[\s\S]*?<\/think>/g, '').trim();

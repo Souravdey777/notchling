@@ -36,7 +36,8 @@ export function menuItems(s, a, now = Date.now()) {
     sublabel: perms[key] === true ? undefined : perms[key] === false ? 'Not allowed yet · click to allow' : 'Checking…',
     click: allow,
   });
-  const brain = BRAINS.find(([id]) => id === p.provider) ?? BRAINS[0];
+  const brains = BRAINS.map(([id, label, sub]) => [id, id === 'local' && mac ? 'This Mac (private)' : label, sub]);
+  const brain = brains.find(([id]) => id === p.provider) ?? brains[0];
   // Its plan's limit is used up: another brain stands in until it resets.
   const t = s.thinking, standIn = t && t.using !== t.chosen ? BRAINS.find(([id]) => id === t.using) : undefined;
   const until = t?.until ? new Date(t.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
@@ -67,7 +68,7 @@ export function menuItems(s, a, now = Date.now()) {
     { label: mac ? 'Show under the notch' : 'Show under the island', submenu: [
       tick('AI coding sessions', 'sessions', 'Claude Code, Codex, Cursor, OpenCode, Copilot'),
       tick('Meetings', 'meetings', 'With a camera check before calls'),
-      { label: mac ? 'Add Google Calendar…' : 'Connect Google Calendar…', sublabel: 'Or Outlook, iCloud: its private iCal address', click: a.calendar },
+      ...(mac ? [] : [{ label: 'Connect Google Calendar…', sublabel: 'Or Outlook, iCloud: its private iCal address', click: a.calendar }]),   // the Mac reads its own Calendar
       tick("What's playing", 'music'),
     ] },
     { label: 'Nudges and alerts', submenu: [
@@ -78,10 +79,10 @@ export function menuItems(s, a, now = Date.now()) {
       { label: 'Sound effects', type: 'checkbox', checked: !p.muted, click: () => a.toggle('muted') },
     ] },
     { label: `${bob}'s brain: ${brain[1]}`, sublabel: standIn ? `Limit hit · using ${standIn[1]}${until ? ` until ${until}` : ''}` : undefined, submenu: [
-      ...BRAINS.map(([id, label, sublabel]) => ({ label, sublabel, type: 'radio', checked: p.provider === id, click: () => a.brain(id) })),
+      ...brains.map(([id, label, sublabel]) => ({ label, sublabel, type: 'radio', checked: p.provider === id, click: () => a.brain(id) })),
       { type: 'separator' },
-      { label: 'When a plan hits its limit', sublabel: 'He switches to your next one by himself', enabled: false },
-      { label: 'Choose subscription or API key…', click: a.brainSetup },
+      ...(mac ? [] : [{ label: 'When a plan hits its limit', sublabel: 'He switches to your next one by himself', enabled: false },
+        { label: 'Choose subscription or API key…', click: a.brainSetup }]),
       { label: 'Add an API key…', click: a.keys },
     ] },
     tick('Read replies out loud', 'speak', 'His voice starts a moment after the text'),
@@ -98,7 +99,7 @@ export function menuItems(s, a, now = Date.now()) {
     { type: 'separator' },
 
     { label: `Make ${bob} dance`, click: a.dance },
-    { label: s.name && s.name !== 'Bob' ? `Rename ${bob}…` : 'Give Bob a name…', sublabel: s.user ? `He calls you ${s.user}` : undefined, click: a.rename },
+    ...(mac ? [] : [{ label: s.name && s.name !== 'Bob' ? `Rename ${bob}…` : 'Give Bob a name…', sublabel: s.user ? `He calls you ${s.user}` : undefined, click: a.rename }]),
     { label: 'Help and more', submenu: [
       { label: 'Website', click: () => a.open('https://notchling.souravdey.space') },
       { label: 'GitHub', click: () => a.open('https://github.com/Souravdey777/notchling') },

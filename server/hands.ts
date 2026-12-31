@@ -32,7 +32,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // ---- the native helper: built on first use, one long-lived process, one JSON line each way ----
 
 // Windows: native/hands-win.cs speaks the same protocol, built with the C# compiler that ships with Windows.
-const WIN = process.platform === 'win32';
+const WIN = process.platform === 'win32', MAC = process.platform === 'darwin';
 const SRC = path.join(import.meta.dirname, WIN ? '../native/hands-win.cs' : '../native/hands.swift');
 const BIN = path.join(import.meta.dirname, WIN ? '../native/.build/bob-hands.exe' : '../native/.build/bob-hands');
 const NETFX = path.join(process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319');
@@ -87,7 +87,7 @@ function listen(input: NodeJS.ReadableStream, link: Link) {
     if (proc === link) proc = undefined;
     for (const w of replies.values()) w.reject(new HandsError('My hands stopped unexpectedly.'));
     replies.clear();
-    watchFnAgain();   // the dictation key and Esc-twice live in the helper: bring a plain one back
+    if (!MAC) watchFnAgain();   // the dictation key and Esc-twice live in the helper: bring a plain one back
   });
 }
 
@@ -425,6 +425,7 @@ async function findProgram(name: string): Promise<string | undefined> {
 /** Would open() find this without guessing? A link, a folder, a known Windows name, or an installed app it matches.
  *  A spoken "open room" (for "open Brave") isn't: that goes to the model, which can tell what was meant. */
 export function openSure(target: string): boolean {
+  if (MAC) return true;   // open() itself says when there's no such app
   const t = target.trim().replace(/^["']|["']$/g, '');
   const flat = t.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (/^[a-z][\w+.-]*:/i.test(t) || /^www\./i.test(t) || /^~|^\/|^[a-z]:[\\/]/i.test(t) || FOLDERS.test(t)) return true;
@@ -768,8 +769,8 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
         const think = (thinking = new AbortController());
         const follow = () => think.abort(ac.signal.reason);
         ac.signal.addEventListener('abort', follow);
-        const slow = setTimeout(() => say('working', 'still thinking…'), 15_000);
-        const late = setTimeout(() => think.abort('slow'), STEP_LIMIT);
+        const slow = MAC ? undefined : setTimeout(() => say('working', 'still thinking…'), 15_000);
+        const late = MAC ? undefined : setTimeout(() => think.abort('slow'), STEP_LIMIT);
         let r: Awaited<ReturnType<typeof complete>>;
         try {
           r = await complete({ model, system: SYSTEM, messages: [{ role: 'user', content: asParts(content) }], tools: PLAIN_TOOLS, maxTokens: 2048, effort: escalated ? 'medium' : 'low', signal: think.signal });
@@ -823,14 +824,14 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       for (const d of did) history.did(step, d.line, d.risk);
       console.log(`[bob] hands step ${step} did: ${did.map((d) => d.line).join(' | ').slice(0, 300)}`);
       const failed = did.find((d) => d.failed);   // what went wrong shows now, not only to the model
-      if (failed) say('working', (/: failed \((.*)\)$/.exec(failed.line)?.[1] ?? failed.line).slice(0, 140));
+      if (failed && !MAC) say('working', (/: failed \((.*)\)$/.exec(failed.line)?.[1] ?? failed.line).slice(0, 140));
       zoom = did.find((d) => d.zoom)?.zoom;
       needShot = did.some((d) => d.failed || d.pixels || d.wantShot);
       const sig = did.map((d) => d.line).join('|');
       same = sig === last ? same + 1 : 0;
       last = sig;
       fails = did.some((d) => d.failed) ? fails + 1 : 0;
-      if ((fails >= 2 || same >= 2) && !claude && !escalated) {
+      if ((fails >= 2 || same >= 2) && !claude && !escalated && !MAC) {
         escalated = true;   // the subscription path: same model, more thought, a fresh look
         history.did(step, '(thinking harder)', 'thinking harder');
         fails = same = 0;
@@ -1047,13 +1048,13 @@ export const TOOLS: Anthropic.Tool[] = [
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
     strict: true,
   },
-  {
+  ...(MAC ? [] : [{
     name: 'look_at_camera',
     description: "Take one photo with the user's camera and see it. Only when they ask you to look at them, at the room, or at " +
       'something they hold up ("how do I look?", "what am I holding?"). Their camera shows under you while it takes it.',
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
     strict: true,
-  },
+  } satisfies Anthropic.Tool]),
 ];
 
 let snapper: (() => Promise<string>) | undefined;

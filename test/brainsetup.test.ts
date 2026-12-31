@@ -8,7 +8,7 @@ process.env.BOB_HOME = home;
 const s = await import('../server/brainsetup');
 const has = (list: string[]) => (c: string) => list.includes(c);
 
-describe('choosing how he thinks', () => {
+describe.skipIf(process.platform === 'darwin')('choosing how he thinks', () => {
   it('names the plans it found and takes "subscription"', () => {
     expect(s.startBrainSetup(has(['claude-code', 'codex']))).toMatch(/Claude and ChatGPT plans \(found on this PC\)/);
     expect(s.answerBrain('hmm')).toMatch(/subscription.*API key/);

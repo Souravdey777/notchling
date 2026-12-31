@@ -8,13 +8,13 @@ import { AnimationController, MIN_SHOW, blendFace, blendPose } from './controlle
 import { Face, PRESETS } from './face';
 import type { BuddyEvent, State } from '../server/events';
 import { Presence } from './presence';
-import { COMPUTER, keyCap, localizeKeys } from './platform';
+import { COMPUTER, keyCap, localizeKeys, MAC } from './platform';
 
 localizeKeys();
 import { fillBubble, scrollIfLong } from './bubble';
 import { chime, sfx, type Sfx } from './sound';
-/** One of his noises, unless the tray's Sound effects is off. */
-const beep = (s: Sfx) => { if (!prefs.muted) sfx(s); };
+/** One of his noises, unless the tray's Sound effects is off. The Mac keeps its three chimes. */
+const beep = (s: Sfx) => { if (!MAC && !prefs.muted) sfx(s); };
 import { Speaker, record } from './voice';
 
 const params = new URLSearchParams(location.search);
@@ -397,7 +397,7 @@ function cancelListening() {
 /** Back to rest once the current state has had its minimum show; queued sooner, the controller drops it as stale. */
 const rest = (from: State) => window.setTimeout(() => { if (!forced && anim.current === from) play('idle'); }, MIN_SHOW * 1000);
 async function send(text: string, spoken = false) {
-  const more = thinking && spoken;      // said while he's still on the last one: it adds to it
+  const more = !MAC && thinking && spoken;      // said while he's still on the last one: it adds to it
   beep('think');
   spokenTurn = spoken && prefs.speak;   // tray › Speak replies ("speak" in config.json without the app)
   chatHeard.textContent = more ? `${chatHeard.textContent} · ${text}` : text;
@@ -410,6 +410,7 @@ async function send(text: string, spoken = false) {
 }
 /** A recording that gives up the moment he starts talking: the mic would only hear him. */
 function hear(onLevel: (l: number) => void, who: string, onSpeech = false): Recording {
+  if (MAC) return record(onLevel);
   const rec: Recording = record((l) => {
     onLevel(l);
     if (speaker.speaking && !rec.cancelled) { rec.cancelled = true; rec.stop(); }
@@ -490,8 +491,8 @@ let loopRun = 0;
 async function listenLoop() {
   const run = ++loopRun;                                  // turning it off and on again must not leave two loops
   while (handsFree && run === loopRun) {
-    if (speaker.speaking) micDot.classList.add('waiting');
-    while (speaker.speaking && handsFree && run === loopRun) await new Promise((r) => setTimeout(r, 200));   // never listen while he talks
+    if (!MAC && speaker.speaking) micDot.classList.add('waiting');
+    while (!MAC && speaker.speaking && handsFree && run === loopRun) await new Promise((r) => setTimeout(r, 200));   // never listen while he talks
     if (!handsFree || run !== loopRun) break;
     micDot.classList.remove('waiting');                   // the mic is open: your turn
     const rec = hear((l) => micDot.style.setProperty('--level', l.toFixed(2)), 'loop', true);
@@ -500,8 +501,8 @@ async function listenLoop() {
     let wav: Blob | null;
     try { wav = await rec.done; }
     catch { chatReply.textContent = "I can't hear you: allow the microphone for Bob the Notchling (tray › Microphone access…)."; openChat(); return setHandsFree(false); }
-    finally { micDot.style.setProperty('--level', '0'); micDot.classList.add('waiting'); }
-    if (!handsFree) break;
+    finally { micDot.style.setProperty('--level', '0'); if (!MAC) micDot.classList.add('waiting'); }
+    if (!handsFree || (MAC && rec.cancelled)) break;
     if (rec.cancelled || !wav) continue;                  // he started talking, or quiet for a while: listen again
     const heard: { text?: string } = await (await fetch(`/listen?id=${rec.id}`, { method: 'POST', body: wav })).json().catch(() => ({}));
     const text = heard.text?.trim();
@@ -510,11 +511,12 @@ async function listenLoop() {
     openChat();
     chatReply.textContent = '';
     beep('heard');
-    // His turn: the mic stays shut until he has answered and finished saying it, so the dot goes quiet (as on the Mac).
-    const done = new Promise<void>((r) => { replied = r; setTimeout(r, 120_000); });
+    // His turn: the mic stays shut until he has answered and finished saying it, so the dot goes quiet.
+    const done = new Promise<void>((r) => { replied = r; setTimeout(r, MAC ? 60_000 : 120_000); });
     await send(text, true);
     await done;
-    await speaker.drained();
+    await speaker.drained();                              // never listen while he talks: the mic would hear him
+    while (speaker.speaking) await new Promise((r) => setTimeout(r, 200));
   }
 }
 function setHandsFree(on: boolean) {
@@ -672,7 +674,7 @@ async function cameraCheck() {
 new EventSource('/stream').onmessage = (m) => { if (listen) handle(JSON.parse(m.data)); };
 // Desktop shell (electron/main.mjs) sets window.bobShell from the tray and calls shell().
 type ShellPrefs = { muted: boolean; speak: boolean; sessions: boolean };
-const prefs: ShellPrefs = { muted: false, speak: config.speak === true, sessions: true };
+const prefs: ShellPrefs = { muted: MAC, speak: config.speak === true, sessions: true };
 function shell() {
   const next = (window as unknown as { bobShell?: ShellPrefs }).bobShell;
   if (!next) return;

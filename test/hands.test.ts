@@ -390,7 +390,7 @@ describe('pickApp', () => {
   });
 });
 
-describe('opening by name only when sure', () => {
+describe.skipIf(process.platform === 'darwin')('opening by name only when sure', () => {
   it('trusts links, folders and paths, not a name no app has', () => {
     expect(openSure('https://youtube.com')).toBe(true);
     expect(openSure('www.github.com')).toBe(true);

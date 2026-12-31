@@ -1,7 +1,7 @@
 // Mac or PC: the island's words and key caps follow the computer it runs on (Bob started Mac-only).
-export const WINDOWS = /Windows/i.test(navigator.userAgent);
+export const WINDOWS = /Windows/i.test(navigator.userAgent), MAC = /Macintosh/i.test(navigator.userAgent);
 /** "Mac", "PC": what the computer is called in the island's lines ("On your PC"). */
-export const COMPUTER = WINDOWS ? 'PC' : 'Mac';
+export const COMPUTER = MAC ? 'Mac' : 'PC';
 
 /** Rewrites the Mac key caps and titles in the page for Windows: ⇧⌘Space -> Ctrl Shift Space, ↩ -> Enter. */
 export function localizeKeys(root: ParentNode = document) {

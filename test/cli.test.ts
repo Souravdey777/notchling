@@ -19,7 +19,8 @@ describe('command lines', () => {
     expect(c.args[c.args.indexOf('--input-format') + 1]).toBe('stream-json');
     expect(c.args[c.args.indexOf('--output-format') + 1]).toBe('stream-json');
     expect(c.args[c.args.indexOf('--settings') + 1]).toBe('{"disableAllHooks":true}');
-    expect(fs.readFileSync(c.args[c.args.indexOf('--system-prompt-file') + 1], 'utf8')).toBe('sys');   // a file: Windows' command-line cap
+    if (process.platform === 'win32') expect(fs.readFileSync(c.args[c.args.indexOf('--system-prompt-file') + 1], 'utf8')).toBe('sys');   // a file: Windows' command-line cap
+    else expect(c.args[c.args.indexOf('--system-prompt') + 1]).toBe('sys');
     expect(JSON.parse(c.stdin!).message.content[1]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } });
   });
 
@@ -127,7 +128,8 @@ let stdin = ''; process.stdin.on('data', (d) => stdin += d).on('end', () => {
   it('turns a subscription reply into tool calls, without passing on an API key', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-should-not-be-used';
     expect(setProvider('claude-code')).toBe('claude-code');
-    expect(models()).toEqual({ fast: 'haiku', strong: 'sonnet' });
+    const fast = process.platform === 'darwin' ? 'haiku' : 'sonnet';
+    expect(models()).toEqual({ fast, strong: 'sonnet' });
     const tools = asTools([{ name: 'left_click', description: 'Click', input_schema: { type: 'object', properties: {} } }]);
     const r = await complete({ system: 'You are Bob.', messages: [{ role: 'user', content: [{ type: 'text', text: 'click it' }, { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG}` } }] }], tools });
     expect(r.text).toBe('On it.');
@@ -135,7 +137,7 @@ let stdin = ''; process.stdin.on('data', (d) => stdin += d).on('end', () => {
     expect(r.message).toMatchObject({ role: 'assistant', tool_calls: [{ function: { name: 'left_click', arguments: '{"coordinate":[10,20]}' } }] });
     const seen = JSON.parse(fs.readFileSync(capture, 'utf8'));
     expect(seen.key).toBeNull();
-    expect(seen.args[seen.args.indexOf('--model') + 1]).toBe('haiku');
+    expect(seen.args[seen.args.indexOf('--model') + 1]).toBe(fast);
     expect(seen.args[seen.args.indexOf('--system-prompt') + 1]).toMatch(/^You are Bob\.\n\nYou can use these tools[\s\S]*left_click/);
     expect(JSON.parse(seen.stdin).message.content.some((b: { type: string }) => b.type === 'image')).toBe(true);
   });
@@ -155,7 +157,7 @@ let stdin = ''; process.stdin.on('data', (d) => stdin += d).on('end', () => {
 
   it('says what to do when the plan is used up or the CLI is missing', async () => {
     setProvider('codex');
-    await expect(complete({ system: '', messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow(/Codex plan has hit its usage limit/);
+    await expect(complete({ system: '', messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow(/(Codex|ChatGPT) plan has hit its usage limit/);
     setProvider('opencode');
     process.env.PATH = bin;   // no opencode here
     try {
