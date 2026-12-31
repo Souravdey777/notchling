@@ -23,7 +23,7 @@ function saved(): { provider?: Provider } {
   try { return JSON.parse(fs.readFileSync(SAVED(), 'utf8')); } catch { return {}; }
 }
 const known = (p: unknown): p is Provider => p === 'claude' || p === 'gemini' || p === 'local' || (typeof p === 'string' && isCli(p));
-const fixed = env('BOB_PROVIDER') as Provider | undefined;   // BOB_PROVIDER: exactly that, no fallback (the tests)
+const fixed = env('BOB_PROVIDER') as Provider | undefined;   // BOB_PROVIDER: that one for this run, no fallback; a pick in the tray still wins, unsaved
 const start = saved().provider;
 let chosen: Provider = fixed || (known(start) ? start : cfg.provider === 'claude' || !cfg.provider ? (noKey ? 'claude-code' : 'claude') : cfg.provider);
 
@@ -87,13 +87,13 @@ export const chosenProvider = () => chosen;
 /** The tray's brain menu and the first-run setup (POST /model). keep: save it as your choice (initial: the shell's
  *  saved pick at startup, used only if you never chose here). */
 export function setProvider(p: string, keep = true) {
-  if (fixed || !known(p)) return provider();
+  if (!known(p)) return provider();
   chosen = p;
   aside.delete(p);   // you picked it: try it again now
-  if (keep) { try { fs.mkdirSync(HOME, { recursive: true }); fs.writeFileSync(SAVED(), JSON.stringify({ provider: p }, null, 2)); } catch { /* read-only home */ } }
+  if (keep && !fixed) { try { fs.mkdirSync(HOME, { recursive: true }); fs.writeFileSync(SAVED(), JSON.stringify({ provider: p }, null, 2)); } catch { /* read-only home */ } }
   return provider();
 }
-export const hasSavedChoice = () => known(saved().provider);
+export const hasSavedChoice = () => !!fixed || known(saved().provider);
 /** A new key or a newly installed CLI: look again now instead of within the minute. */
 export const recheck = () => { have = undefined; };
 

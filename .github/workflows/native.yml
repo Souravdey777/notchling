@@ -1,0 +1,33 @@
+name: Swift helper
+
+# Needs a Mac, so it runs only when the helper changes.
+on:
+  pull_request:
+    paths: ['native/**', '.github/workflows/native.yml']
+  push:
+    branches:
+      - main
+    paths: ['native/**', '.github/workflows/native.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and self-test
+        run: |
+          mkdir -p native/.build
+          swiftc -O native/hands.swift -o native/.build/bob-hands
+          native/.build/bob-hands --selftest

@@ -37,6 +37,7 @@ const CARDS: Record<string, () => Card> = {
   playing: () => ({ id: 'music', kind: 'music', title: 'Midnight City', note: 'M83', playing: true, url: 'Spotify' }),
   paused: () => ({ id: 'music', kind: 'music', title: 'Midnight City', note: 'M83', playing: false, url: 'Spotify' }),
   update: () => ({ id: 'lab-update', kind: 'update', title: 'Bob v9.9.9', url: 'https://github.com/Souravdey777/notchling/releases/tag/v9.9.9', note: 'A test update' }),
+  news: () => ({ id: `lab-news-${Date.now()}`, kind: 'news', title: 'Bob’s on Peerlist', note: 'Upvote him', url: 'https://peerlist.io/', at: Date.now() + 60_000 }),
 };
 
 const CSS = `
@@ -277,6 +278,7 @@ export function lab(m: Bob) {
 
   feature('Bob himself', [
     ['An update is out', 'a tile that downloads it', once(tile('update'))],
+    ['News about Bob', 'a tile that opens a link', once(tile('news'))],
     ['Dance!', 'tray › Make Bob dance', () => hooks([[0, 'dance']])],
   ]);
 

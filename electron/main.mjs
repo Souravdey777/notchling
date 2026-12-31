@@ -22,10 +22,10 @@ const stateFile = path.join(app.getPath('userData'), 'window.json');
 const load = () => { try { const { demo: _, ...saved } = JSON.parse(fs.readFileSync(stateFile, 'utf8')); return saved; } catch { return {}; } };
 // The ticks the server needs (Show under the notch, Nudges and alerts, Keep Mac awake): all on by default.
 const SERVER_PREFS = ['meetings', 'music', 'water', 'bed', 'health', 'awake'];
-// Windows: no API key needed, Bob thinks through your Claude subscription (Claude Code signed in).
-const prefs = { muted: false, speak: false, sessions: true, provider: process.platform !== 'darwin' && !process.env.ANTHROPIC_API_KEY ? 'claude-code' : 'claude', ...Object.fromEntries(SERVER_PREFS.map((k) => [k, true])), ...load() };
-// His sounds are on by default now (they tell you he heard you, is working, is done); once, for saved settings too.
-if (!prefs.soundsOn) { prefs.muted = false; prefs.soundsOn = true; }
+const MAC = process.platform === 'darwin';
+// Windows: no API key needed, Bob thinks through your Claude subscription (Claude Code signed in). His sounds are on
+// there from the start (they tell you he heard you, is working, is done); on a Mac they stay off until you tick them.
+const prefs = { muted: MAC, speak: false, sessions: true, news: true, provider: !MAC && !process.env.ANTHROPIC_API_KEY ? 'claude-code' : 'claude', ...Object.fromEntries(SERVER_PREFS.map((k) => [k, true])), ...load() };
 const save = () => fs.writeFileSync(stateFile, JSON.stringify(prefs));
 const BOB_HOME = process.env.BOB_HOME ?? path.join(os.homedir(), '.bob');
 const post = (route, body) => fetch(`${URL}${route}`, { method: 'POST', body: JSON.stringify(body) });
@@ -53,7 +53,7 @@ function createWindow() {
   screen.on('display-added', place);
   screen.on('display-removed', place);
   win.webContents.on('context-menu', () => openMenu((m) => m.popup({ window: win })));
-  win.webContents.on('did-finish-load', () => { applyPrefs(); setTimeout(tellUpdate, 5000); });   // a reload missed the news
+  win.webContents.on('did-finish-load', () => { applyPrefs(); setTimeout(tellUpdate, 5000); setTimeout(tellNews, 5000); });   // a reload missed the news
   // The server may still be starting (npm run dev launches both); retry until it answers.
   win.webContents.on('did-fail-load', () => setTimeout(() => win.loadURL(URL), 1000));
   win.once('ready-to-show', () => win.showInactive());
@@ -79,7 +79,7 @@ function sendProvider(tries = 20, initial = false) {
   fetch(`${URL}model`, { method: 'POST', body: JSON.stringify({ provider: prefs.provider, initial }) })
     .catch(() => { if (tries > 0) setTimeout(() => sendProvider(tries - 1, initial), 1000); });
 }
-function toggle(key) { prefs[key] = !prefs[key]; save(); applyPrefs(); if (SERVER_PREFS.includes(key)) sendSettings(); }
+function toggle(key) { prefs[key] = !prefs[key]; save(); applyPrefs(); if (SERVER_PREFS.includes(key)) sendSettings(); if (key === 'news') checkNews(); }
 
 /** ⇧⌘Space: hands-free listening on/off (web/main.ts). Tray: the same, or type instead. */
 const TALK = 'CommandOrControl+Shift+Space';
@@ -181,6 +181,28 @@ async function installUpdate() {
   setTimeout(() => inApp.quitAndInstall(true, true), 800);
 }
 ipcMain.on('install-update', installUpdate);
+
+// News from Bob's maker ("Bob is up on Peerlist"): one small file on the website, read a few times a day while the
+// menu's News about Bob is ticked. Nothing is sent. BOB_NEWS points it at another file, to try one before it's live.
+const NEWS = process.env.BOB_NEWS ?? 'https://notchling.souravdey.space/news.json';
+let news = {};
+async function checkNews() {
+  if (!prefs.news) news = {};
+  else try {
+    const r = await fetch(NEWS, { cache: 'no-store' });
+    if (r.ok) news = await r.json() ?? {};
+    else if (r.status === 404) news = {};   // taken down: so is the tile
+  } catch {}   // offline: keep what we had
+  tellNews();
+}
+/** Hand it to the server, which checks it: the tile always, the bubble once per id. */
+async function tellNews(tries = 20) {
+  const { id } = news, say = !!id && prefs.newsSaid !== id;
+  try {
+    const r = await (await post('news', { ...news, say })).json();
+    if (say && r.heard) { prefs.newsSaid = id; save(); }
+  } catch { if (tries > 0) setTimeout(() => tellNews(tries - 1), 3000); }   // the server is still starting
+}
 
 const ACTIONS = {
   update: () => (update?.ready ? installUpdate() : shell.openExternal(update.dmg)),
@@ -290,6 +312,8 @@ app.whenReady().then(() => {
   if (!globalShortcut.register('Alt+Shift+M', toggleMic)) console.warn('[bob] ⌥⇧M is taken by another app');
   checkUpdate();
   setInterval(checkUpdate, (inApp ? 4 : 24) * 60 * 60 * 1000).unref();
+  checkNews();
+  setInterval(checkNews, 4 * 60 * 60 * 1000).unref();   // a launch lasts a day: daily would miss it
   // Another app may own ⇧⌘Space already; macOS then refuses it without an error, so say so.
   if (!globalShortcut.register(TALK, () => talk())) console.warn(`[bob] ${TALK} is taken by another app; use the tray's Talk to me or click the island`);
   else console.log(`[bob] talk shortcut: ${TALK}`);

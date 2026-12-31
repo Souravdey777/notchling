@@ -20,6 +20,14 @@ export const hookCommand = (port: number | string) =>
 
 const ours = (h: Hook) => typeof h.command === 'string' && h.command.endsWith(MARK);
 
+/** True when any of Bob's entries is in these settings. */
+export const hasHooks = (settings: Settings) =>
+  Object.values(settings.hooks ?? {}).some((groups) => groups.some((g) => g.hooks?.some(ours)));
+
+/** The ports Bob's entries in these settings post to: install writes the port in, so it can differ from the server's. */
+export const hookPorts = (settings: Settings) => [...new Set(Object.values(settings.hooks ?? {}).flat().flatMap((g) => g.hooks ?? [])
+  .filter(ours).flatMap((h) => /127\.0\.0\.1:(\d+)\/event/.exec(h.command!)?.[1] ?? []))];
+
 export function removeHooks(settings: Settings): Settings {
   const out: Settings = structuredClone(settings);
   if (!out.hooks) return out;

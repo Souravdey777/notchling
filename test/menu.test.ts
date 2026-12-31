@@ -5,7 +5,7 @@ import { diskFreeGb, memoryFree } from '../server/ambient';
 import { QUIET_AFTER, Work } from '../server/awake';
 import { STILL_BUSY } from '../server/agents';
 
-const prefs = { sessions: true, meetings: true, music: true, water: true, bed: true, health: true, muted: true, speak: false, awake: true, provider: 'gemini' };
+const prefs = { sessions: true, meetings: true, music: true, water: true, bed: true, health: true, news: true, muted: true, speak: false, awake: true, provider: 'gemini' };
 const base = { version: '0.0.3', listening: true, micMuted: false, visible: true, track: null, focusEnds: 0, prefs, perms: { microphone: true, accessibility: true, screen: false, camera: undefined } };
 const calls: unknown[][] = [];
 const a = new Proxy({}, { get: (_t, k) => (...args: unknown[]) => calls.push([k, ...args]) });

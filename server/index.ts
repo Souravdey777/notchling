@@ -5,21 +5,22 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createServer as createVite } from 'vite';
-import { mapHook, releaseUrl, updateCard, type BuddyEvent, type Card } from './events.ts';
+import { mapHook, newsCard, releaseUrl, updateCard, type BuddyEvent, type Card } from './events.ts';
 // Bob's own release links: the repo his updates come from (package.json "bob.updateRepo", BOB_UPDATE_REPO overrides).
+const MAC = process.platform === 'darwin';
 const RELEASE_URL = releaseUrl(process.env.BOB_UPDATE_REPO ?? (() => {
   try { return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).bob?.updateRepo; } catch { return undefined; }
 })());
 import { callLink, startAmbient, type MusicCmd } from './ambient.ts';
 import { stayAwake, Work } from './awake.ts';
 import { watchAgents } from './agents.ts';
-import { chat, describeNow, HOME, interject, isBusy, warmChat, type Activity } from './brain.ts';
+import { chat, describeNow, HOME, interject, isBusy, rememberCommand, warmChat, type Activity } from './brain.ts';
 import { addCalendar, calendarUrlIn, upcoming } from './ics.ts';
 import { answerSetup, profile, renameIn, saveProfile, setupStage, startSetup } from './profile.ts';
 import { answerBrain, brainStage, keyIn, saveKey, startBrainSetup } from './brainsetup.ts';
 import { macCommand, runMac } from './mac.ts';
 import { watchSnap } from './hands.ts';
-import { act, answer, ask, elevate, HandsError, handsElevated, holdCursor, instant, open as openTarget, openSetup, openSure, quiet, runTask, sayAtCursor, startHands, stop, stopHands, taskApp, watchFn } from './hands.ts';
+import { act, answer, ask, elevate, HandsError, handsElevated, holdCursor, instant, openSetup, openSure, quiet, runTask, sayAtCursor, startHands, stop, stopHands, taskApp, watchFn } from './hands.ts';
 import { startWhisper, wavSamples } from './whisper.ts';
 import { startTurn, turnDone } from './turn.ts';
 import { tidy } from './dictate.ts';
@@ -109,8 +110,11 @@ function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
     const mac = macCommand(text);
     if (mac) {
       runMac(mac, { ask: (q) => ask(q, broadcast, new AbortController().signal), music: ambient.music })
-        .catch((e) => { console.error('[bob] quick command failed:', e); return process.platform === 'darwin' ? "That didn't work. macOS may need to allow Bob first." : "That didn't work."; })
-        .then((t) => { broadcast({ session: 'bob', reply: { text: t } }); broadcast({ session: 'bob', reply: { done: true } }); });
+        .catch((e) => { console.error('[bob] quick command failed:', e); return MAC ? "That didn't work. macOS may need to allow Bob first." : "That didn't work."; })
+        .then((t) => {
+          rememberCommand(text, mac.cmd === 'screen_qr' && t.startsWith('Copied:') ? 'Copied the QR code.' : t);   // what the code says stays on this Mac
+          broadcast({ session: 'bob', reply: { text: t } }); broadcast({ session: 'bob', reply: { done: true } });
+        });
       return;
     }
     // "open Safari", "scroll down", "next tab": straight to his hands, no model at all. Only when it's sure what
@@ -118,6 +122,7 @@ function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
     const quick = instant(text);
     if (quick && (quick.name !== 'open' || openSure(String(quick.input.target)))) {
       const reply = (t: string) => {
+        rememberCommand(text, t);
         broadcast({ session: 'bob', reply: { text: t } });
         broadcast({ session: 'bob', reply: { done: true } });
       };
@@ -336,6 +341,11 @@ function handleFocus(req: http.IncomingMessage, res: http.ServerResponse) {
       openUrl(url);
       return;
     }
+    // The news tile: only the link it carries.
+    if (typeof url === 'string' && url === newsTile?.url && process.platform === 'darwin') {
+      spawn('open', [url], { stdio: 'ignore' }).on('error', () => {});
+      return;
+    }
     // A meeting tile: its call link, only if it is one (Zoom, Meet, Teams, ...).
     if (typeof url === 'string' && callLink(url) === url && OPENS) {
       openUrl(url);
@@ -393,6 +403,19 @@ function handleUpdate(req: http.IncomingMessage, res: http.ServerResponse) {
     if (input.say === true) broadcast({ state: 'done', session: 'ambient', bubble: `${card.title.replace('Bob ', '')} is out · hover me` });   // the tile carries the news
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ heard: clients.size > 0 }));
   });
+}
+
+/** POST /news (tray): site/news.json as it is, or {} for none. Its tile stays until you open or close it, or it's over.
+ *  say: also a bubble, once; answers {heard} like /update. A focus session holds the bubble for the next check. */
+let newsTile: Card | null = null;
+async function handleNews(req: http.IncomingMessage, res: http.ServerResponse) {
+  const body = await readJson(req), card = newsCard(body);
+  if (newsTile && newsTile.id !== card?.id) broadcast({ uncard: newsTile.id });
+  newsTile = card;
+  if (card) broadcast({ card });
+  const heard = !!card && clients.size > 0 && !ambient.now().focus;
+  if (card && heard && body.say === true) broadcast({ session: 'ambient', bubble: card.title });
+  sendJson(res, { heard });
 }
 
 /** A small JSON body from the tray or the page, or {} when it isn't one. */
@@ -464,6 +487,7 @@ function handleStream(req: http.IncomingMessage, res: http.ServerResponse) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
   res.write('retry: 1000\n\n');
   if (updateTile) res.write(`data: ${JSON.stringify({ card: updateTile })}\n\n`);
+  if (newsTile) res.write(`data: ${JSON.stringify({ card: newsTile })}\n\n`);
   const song = ambient.song();
   if (song) res.write(`data: ${JSON.stringify({ card: song })}\n\n`);   // and with the song that's on
   clients.add(res);
@@ -497,6 +521,7 @@ server.on('request', (req, res) => {
   if (req.method === 'POST' && path === '/focus') return handleFocus(req, res);
   if (req.method === 'POST' && path === '/pomodoro') return handlePomodoro(req, res);
   if (req.method === 'POST' && path === '/update') return handleUpdate(req, res);
+  if (req.method === 'POST' && path === '/news') return void handleNews(req, res);
   if (req.method === 'POST' && path === '/settings') return void handleSettings(req, res);
   if (req.method === 'POST' && path === '/music') return void handleMusic(req, res);
   if (req.method === 'GET' && path === '/now') return handleNow(res);
