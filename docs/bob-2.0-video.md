@@ -1,6 +1,6 @@
 # Bob 2.0 film: features, script, storyboard and build loop
 
-Updated 3 January 2027. **Status: the new full draft is waiting for approval.**
+Updated 3 January 2027. **Status: approved. The film is `videos/bob-2.0/bob-2.0-final.mp4`.**
 
 15 scenes, 1:45, 1920 x 1080, one continuous take, cut to fast music. The files are in `videos/bob-2.0/` (kept out of git, like the first film).
 
