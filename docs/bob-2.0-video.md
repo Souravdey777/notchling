@@ -155,7 +155,7 @@ By eye, on one still per second of the changed shots:
 
 ## 8. Before the final render
 
-- **Numbers.** Look up downloads, stars and views again on the day, and use what is true. Downloads and stars are both repositories added up, notchling and the archived bob-the-notchling: 1,558 + 228 = 1,786 downloads and 354 + 10 = 364 stars on 3 January. On 3 January the launch video had 124,274 views, but the counter and the opening badge say 130K. The badge also says 60+ PRs; the real count is about 55.
+- **Numbers.** Look up downloads, stars and views again on the day, and use what is true. Downloads and stars are both repositories added up, notchling and the archived bob-the-notchling: 1,558 + 228 = 1,786 downloads and 354 + 10 = 364 stars on 3 January. Views are true: YouTube Studio showed 132,491 on 3 January, and the film says 130K. Use Studio, not the public page, which showed only 124,274. The badge also says 60+ PRs; the real count is about 55.
 - **ChatGPT go or no-go.** On a no-go: the AI scene loses ChatGPT and its "New" line, and the board loses its ChatGPT tile and logo.
 - **Faster, on ChatGPT.** The times above are on Claude. Time the same task on ChatGPT before launch.
 - **By voice, on the installed app:** talking over Bob, hearing you over music, and the spoken yes.
