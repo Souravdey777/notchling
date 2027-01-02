@@ -2,7 +2,7 @@
 // (the island), a tray menu, and the same menu on right-click.
 import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, systemPreferences } from 'electron';
 import { execFile, spawn } from 'node:child_process';
-import { menuItems } from './menu.mjs';
+import { BRAINS, glyphs, menuItems, shortcut } from './menu.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -60,7 +60,7 @@ function applyPrefs() {
   win.setIgnoreMouseEvents(true, { forward: true });   // the page turns it off while the pointer is on the island
   // The page loads the model asynchronously; bob.shell() runs once it's ready.
   win.webContents.executeJavaScript(
-    `(window.bobShell = ${JSON.stringify({ muted: prefs.muted, speak: prefs.speak, sessions: prefs.sessions })}, window.bob?.shell?.())`,
+    `(window.bobShell = ${JSON.stringify({ muted: prefs.muted, speak: prefs.speak, sessions: prefs.sessions, talk: glyphs(shortcut(prefs, 'talkKey')) })}, window.bob?.shell?.())`,
   ).catch(() => {});
 }
 /** The server's half of the ticks (it may still be starting, so retry a few times). */
@@ -70,14 +70,13 @@ function sendSettings(tries = 20) {
 }
 
 /** Tray › Thinks with: tell the server (it may still be starting, so retry a few times). */
-function sendProvider(tries = 20) {
-  fetch(`${URL}model`, { method: 'POST', body: JSON.stringify({ provider: prefs.provider }) })
-    .catch(() => { if (tries > 0) setTimeout(() => sendProvider(tries - 1), 1000); });
+function sendProvider(now = false, tries = 20) {   // now: you just picked it, so say what it still needs
+  fetch(`${URL}model`, { method: 'POST', body: JSON.stringify({ provider: prefs.provider, now }) })
+    .catch(() => { if (tries > 0) setTimeout(() => sendProvider(now, tries - 1), 1000); });
 }
 function toggle(key) { prefs[key] = !prefs[key]; save(); applyPrefs(); if (SERVER_PREFS.includes(key)) sendSettings(); if (key === 'news') checkNews(); }
 
-/** ⇧⌘Space: hands-free listening on/off (web/main.ts). Tray: the same, or type instead. */
-const TALK = 'CommandOrControl+Shift+Space';
+/** The talk shortcut: hands-free listening on/off (web/main.ts). Tray: the same, or type instead. */
 function talk(how = 'talkKey') {
   if (how === 'talkKey') return void win.webContents.executeJavaScript('window.bob?.talkKey?.()').catch(() => {});   // a switch: stay in your app
   win.show();
@@ -86,7 +85,7 @@ function talk(how = 'talkKey') {
   win.webContents.executeJavaScript(`window.bob?.${how}?.()`).catch(() => {});
 }
 
-// ⌥⇧M: mutes the Mac's microphone for every app (input volume 0), and gives the old level back after.
+// The mute shortcut: mutes the Mac's microphone for every app (input volume 0), and gives the old level back after.
 const osa = (script) => new Promise((resolve) => execFile('osascript', ['-e', script], (err, out) => resolve(err ? '' : out.trim())));
 /** The mic's input level, 0 to 100; NaN when this mic has none macOS can set (AirPods, many USB mics). */
 const inputVolume = async () => { const out = await osa('input volume of (get volume settings)'); return /^\d+$/.test(out) ? Number(out) : NaN; };
@@ -96,6 +95,31 @@ async function toggleMic() {
   if (now > 0) { prefs.micLevel = now; save(); await osa('set volume input volume 0'); }
   else await osa(`set volume input volume ${prefs.micLevel || 75}`);
   post('notice', { bubble: now > 0 ? 'mic muted' : 'mic on' }).catch(() => {});
+}
+
+/** Takes the shortcuts picked in the menu and lets go of the last ones. */
+let held = [];
+function bindShortcuts() {
+  for (const k of held) globalShortcut.unregister(k);
+  held = [];
+  for (const [key, run] of [['talkKey', () => talk()], ['muteKey', toggleMic]]) {
+    const k = shortcut(prefs, key);
+    if (!k) continue;
+    if (globalShortcut.register(k, run)) held.push(k);
+    else console.warn(`[bob] macOS refused ${k}`);   // never for one another app has: it doesn't tell
+  }
+}
+
+/** Open at login, on or off. macOS has the last word and may refuse an app that isn't notarized, so read it back. */
+function login() {
+  const { openAtLogin, status } = app.getLoginItemSettings();
+  if (status !== 'requires-approval') {
+    app.setLoginItemSettings({ openAtLogin: !openAtLogin });
+    if (app.getLoginItemSettings().openAtLogin !== openAtLogin) return;
+  }
+  const waiting = app.getLoginItemSettings().status === 'requires-approval';
+  post('notice', { bubble: waiting ? 'switch me on in Login Items' : 'macOS said no: change it here' }).catch(() => {});
+  shell.openExternal('x-apple.systempreferences:com.apple.LoginItems-Settings.extension');
 }
 
 /** Microphone and camera from macOS itself; Accessibility and screen from the server's helper (they belong to it). */
@@ -173,10 +197,13 @@ const ACTIONS = {
   ask: (text) => { talk('openChat'); post('chat', { text }).catch(() => {}); },
   music: (cmd) => post('music', { cmd }).catch(() => {}),
   mic: toggleMic,
+  login,
+  shortcut: (key, k) => { prefs[key] = k; save(); bindShortcuts(); applyPrefs(); },
   focus: (on) => post('pomodoro', { on }).catch(() => {}),
   toggle,
-  brain: (id) => { prefs.provider = id; save(); sendProvider(); },
-  keys: () => { const env = path.join(BOB_HOME, '.env'); fs.mkdirSync(BOB_HOME, { recursive: true }); if (!fs.existsSync(env)) fs.writeFileSync(env, '# Paste your key after the = of the brain you use. Bob reads it on your next message.\nANTHROPIC_API_KEY=\nGEMINI_API_KEY=\n'); shell.openPath(env); },
+  signOut: () => post('signout', {}).catch(() => {}),
+  brain: (id) => { prefs.provider = id; save(); sendProvider(true); },
+  keys: () => { const env = path.join(BOB_HOME, '.env'); fs.mkdirSync(BOB_HOME, { recursive: true, mode: 0o700 }); if (!fs.existsSync(env)) fs.writeFileSync(env, '# Paste your key after the = of the brain you use. Bob reads it on your next message.\nANTHROPIC_API_KEY=\nGEMINI_API_KEY=\n\n# Another AI service, if it speaks the OpenAI chat format:\nAI_URL=\nAI_API_KEY=\nAI_MODEL=\n', { mode: 0o600 }); fs.chmodSync(env, 0o600); shell.openPath(env); },
   allow,
   dance: () => post('event', { hook_event_name: 'BobDance' }).catch(() => {}),
   open: (url) => shell.openExternal(url),
@@ -199,7 +226,7 @@ async function openMenu(show) {
   ]);
   show(Menu.buildFromTemplate(menuItems({
     version: app.getVersion(), update, listening, micMuted: mic === 0, micFixed: Number.isNaN(mic), visible: win.isVisible(),
-    track: now.track ?? null, focusEnds: now.focusEnds ?? 0, prefs, perms: permissions(now.perms),
+    track: now.track ?? null, focusEnds: now.focusEnds ?? 0, prefs, chatgpt: now.chatgpt === true, login: app.isPackaged ? app.getLoginItemSettings() : undefined, perms: permissions(now.perms),
   }, ACTIONS)));
 }
 const trayMenu = () => openMenu((m) => tray.popUpContextMenu(m));
@@ -207,6 +234,7 @@ const trayMenu = () => openMenu((m) => tray.popUpContextMenu(m));
 // Click-through everywhere but the island: the page says when the pointer is over it.
 ipcMain.on('hover', (_e, over) => win.setIgnoreMouseEvents(!over, { forward: true }));
 ipcMain.on('focus', () => { app.focus({ steal: true }); win.focus(); });
+ipcMain.on('brain', (_e, id) => { if (BRAINS.some(([b]) => b === id)) { prefs.provider = id; save(); } });
 ipcMain.on('keys', (_e, on) => {
   for (const k of ['Return', 'Escape']) {
     if (on && !globalShortcut.isRegistered(k)) globalShortcut.register(k, () => win.webContents.send('key', k));
@@ -242,14 +270,11 @@ app.whenReady().then(() => {
   createWindow();
   sendProvider();
   sendSettings();
-  if (!globalShortcut.register('Alt+Shift+M', toggleMic)) console.warn('[bob] ⌥⇧M is taken by another app');
+  bindShortcuts();
   checkUpdate();
   setInterval(checkUpdate, 24 * 60 * 60 * 1000).unref();
   checkNews();
   setInterval(checkNews, 4 * 60 * 60 * 1000).unref();   // a launch lasts a day: daily would miss it
-  // Another app may own ⇧⌘Space already; macOS then refuses it without an error, so say so.
-  if (!globalShortcut.register(TALK, () => talk())) console.warn(`[bob] ${TALK} is taken by another app; use the tray's Talk to me or click the island`);
-  else console.log(`[bob] talk shortcut: ${TALK}`);
 });
 app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => app.quit());

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cleanTranscript } from '../server/voice';
-import { encodeWav, endpointer } from '../web/voice';
+import { encodeWav, endpointer, ownVoice } from '../web/voice';
 
 /** Runs frames of the given RMS through a fresh endpointer; returns how many ms in it ended, or -1. */
 function endsAt(frames: number[]) {
@@ -24,11 +24,33 @@ describe('endpointer', () => {
     expect(at).toBeLessThan(2500 + 1200);
   });
 
+  it('hears a short yes over noise while he asks, and only then', () => {
+    const fan = 0.03, yes = [...ms(1000, fan), ...ms(192, 0.08), ...ms(1500, fan)];
+    const heard = (asking: boolean) => { const end = endpointer(64, () => asking); return yes.some((rms) => { const r = end(rms); return r.spoke && r.done; }); };
+    expect(heard(true)).toBe(true);
+    expect(heard(false)).toBe(false);
+  });
+
+  it('ends when you stop, with music rising and falling behind you', () => {
+    const music = (n: number) => Array.from({ length: Math.round(n / 64) }, (_, i) => 0.02 + 0.018 * Math.sin(i / 2));
+    const at = endsAt([...music(1000), ...ms(1500, 0.2), ...music(8000)]);
+    expect(at).toBeGreaterThan(2500);
+    expect(at).toBeLessThan(2500 + 1300);
+  });
+
   it('gives up when you never say anything, and ignores a cough', () => {
     expect(endsAt(ms(7000, 0.002))).toBeGreaterThanOrEqual(6000);
     const cough = endsAt([...ms(500, 0.002), ...ms(128, 0.2), ...ms(7000, 0.002)]);
     expect(cough).toBeGreaterThanOrEqual(6000);   // too short to count: waits for real speech
   });
+});
+
+it('knows his own voice from yours when you talk over him', () => {
+  const said = 'I am opening Messages now. Say yes when you are ready.';
+  expect(ownVoice('opening messages now', said)).toBe(true);
+  expect(ownVoice('Yes.', said)).toBe(true);   // could be him: never an Allow
+  expect(ownVoice('no wait stop', said)).toBe(false);
+  expect(ownVoice('yes', 'I am opening Messages now.')).toBe(false);
 });
 
 describe('voice', () => {

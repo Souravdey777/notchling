@@ -8,6 +8,7 @@ import { complete, provider } from './llm.ts';
 const CLAIM = `You read a desktop assistant's reply and find the finished action it reports, if any.
 Answer with only a JSON object: {"claim": "<the finished action, in at most 10 words, or none>"}.
 A finished action is anything on the computer the reply says is already done or was checked, however it is worded: "I sent it", "Email sent!", "It has been sent", "The file is saved", "Done! I told her", "I looked in the folder". If the reply mixes plans with a finished action, give the finished action.
+Answer none when the reply is only the answer to a question, which the assistant knew or worked out itself: a fact, a name, a number, a sum, a conversion, a spelling, a translation. Talking is not an action on the computer: "42", "Tokyo", "It means hello" and "No, 9 is not prime" are all none.
 Answer none for plans ("I'll send it"), offers, questions, advice, feelings, general facts, and for saying something was not done, could not be done or can't be verified.
 Answer none when somebody else did it: the user said they did it themselves, or another program did ("your tests passed").
 Answer none when the user asked for a piece of writing and the reply is that writing.`;

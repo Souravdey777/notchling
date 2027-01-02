@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { BuddyEvent } from './events.ts';
 import { TOOLS, useTool } from './hands.ts';
-import { asParts, asTools, complete, LLMError, models, NAME, provider, type Msg } from './llm.ts';
+import { asParts, asTools, complete, LLMError, models, NAME, provider, ready, SetupError, type Msg } from './llm.ts';
 import { anthropic, HOME } from './env.ts';
 import { doubt, unsupported } from './claims.ts';
 
@@ -69,6 +69,15 @@ export function ranLine(name: string, input: unknown, out: Anthropic.ToolResultB
   try { state = plain(String(JSON.parse(String(out.content)).state), 20); } catch { /* not a task */ }
   return `${what}: ${state}. looked at the screen. Steps that ran: ${stepsOf(out).join(', ') || 'none'}`;
 }
+/** How a task ended, for a model that ran it and then said nothing. */
+const ending = (failed: string, steps: string[]) => (failed ? `I couldn't finish that. ${failed}` : steps.length ? `What I did: ${steps.slice(-5).join(', ')}.` : '');
+/** His hands' own closing sentence, when it can stand as the reply: one task, finished, with actions behind it (none: the chat model checks), and you asked for something done,
+ *  not for an answer (the chat model words those, and remembers them). Saves a whole model call at the end. */
+export function closing(asked: string, calls: { name: string }[], results: Anthropic.ToolResultBlockParam[]): string {
+  if (calls.length !== 1 || calls[0].name !== 'use_computer' || results[0].is_error) return '';
+  if (/\?|\b(tell|say what|let me know|explain|summari[sz]e|read|check|find|look|see|list|compare|what|which|who|when|where|how|why)\b/i.test(asked)) return '';
+  try { const r = JSON.parse(String(results[0].content)); return r.state === 'done' && r.actions?.length && typeof r.ending === 'string' ? r.ending : ''; } catch { return ''; }
+}
 /** Remembers a turn as text, with what ran in it: said on its own, "sent!" would look true next time. */
 function remember(user: string, said: string, lines: string[]) {
   history.push({ role: 'user', content: `${user}\n\n<what_ran>\n${lines.join('\n') || 'nothing'}\n</what_ran>` }, { role: 'assistant', content: said || '(done)' });
@@ -91,11 +100,11 @@ const MAX_STEPS = 6;   // tool rounds per message; the last round must answer in
 export async function chat(text: string, now: string, onText: (delta: string) => void, report: (ev: BuddyEvent) => void): Promise<void> {
   busy = true;
   const user = `<now>\n${now}\n</now>\n\n${text}`;
-  const lines: string[] = [];
-  let said = '', ok = false;
+  const lines: string[] = [], steps: string[] = [];
+  let said = '', ok = false, failed = '';
   const hear = (t: string) => { said += t; onText(t); };
   try {
-    if (provider() !== 'claude') { await chatOther(text, now, hear, report, lines); ok = true; return; }
+    if (provider() !== 'claude') { await chatOther(text, now, hear, onText, report, lines); ok = true; return; }
     const client = anthropic();
     const turn: Anthropic.MessageParam[] = [{ role: 'user', content: user }];
     for (let step = 1; ; step++) {
@@ -110,12 +119,22 @@ export async function chat(text: string, now: string, onText: (delta: string) =>
       });
       if (said) hear(' ');
       stream.on('text', hear);
+      const before = said.length;
       const reply = await stream.finalMessage();
       if (reply.stop_reason === 'refusal') return onText("I'd rather not answer that one.");
-      if (reply.stop_reason !== 'tool_use') break;
+      if (reply.stop_reason !== 'tool_use') {
+        if (!said.slice(before).trim()) onText(ending(failed, steps));   // never end a task without a word. Not in `said`: button names from the screen aren't his words
+        break;
+      }
       const calls = reply.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
       const results = await Promise.all(calls.map((c) => useTool(c, report)));
-      calls.forEach((c, i) => lines.push(ranLine(c.name, c.input, results[i])));
+      calls.forEach((c, i) => {
+        lines.push(ranLine(c.name, c.input, results[i]));
+        steps.push(...stepsOf(results[i]));
+        failed = results[i].is_error && typeof results[i].content === 'string' ? String(results[i].content) : '';
+      });
+      const end = closing(text, calls, results);
+      if (end) { onText(`${said ? ' ' : ''}${end}`); break; }   // shown, not remembered: it can quote the screen
       turn.push({ role: 'assistant', content: reply.content }, { role: 'user', content: results });
     }
     // Text only: replaying thinking, tool calls and screenshots would tie the history to this model,
@@ -123,6 +142,7 @@ export async function chat(text: string, now: string, onText: (delta: string) =>
     ok = true;
   } catch (e) {
     onText(explain(e));
+    if (e instanceof SetupError || (provider() === 'claude' && !(e instanceof Anthropic.APIError) && !ready())) report({ pick: 'now' });
   } finally {
     // A turn that broke after his hands acted still counts: forgotten, he'd deny it and do it twice.
     if (ok || lines.length) remember(user, said || (ok ? '' : '(something broke before I could answer)'), lines);
@@ -132,7 +152,7 @@ export async function chat(text: string, now: string, onText: (delta: string) =>
 
 /** The same turn with Gemini or the local model: no streaming, the reply lands whole, and a claim that
  *  something is done is checked against what ran before you see it. */
-async function chatOther(text: string, now: string, onText: (delta: string) => void, report: (ev: BuddyEvent) => void, lines: string[]) {
+async function chatOther(text: string, now: string, onText: (delta: string) => void, show: (t: string) => void, report: (ev: BuddyEvent) => void, lines: string[]) {
   const user = `<now>\n${now}\n</now>\n\n${text}`;
   const past = history.map((m): Msg => (m.role === 'user' ? { role: 'user', content: String(m.content) } : { role: 'assistant', content: String(m.content) }));
   const turn: Msg[] = [{ role: 'user', content: user }];
@@ -150,7 +170,7 @@ async function chatOther(text: string, now: string, onText: (delta: string) => v
       if (!made) say(reply);
       else if (last) say(failed ? `I couldn't finish that. ${failed}` : doubt(reply, steps));
     } else if (reply) unsaid = reply;
-    else if (last && !said) say(failed || (steps.length ? `What I did: ${steps.slice(-5).join(', ')}.` : "I don't have an answer for that one."));
+    else if (last && (!said || failed || steps.length)) show(`${said ? ' ' : ''}${ending(failed, steps) || "I don't have an answer for that one."}`);   // shown, not remembered as his words
     if (last) break;
     turn.push(r.message);
     const shots: Msg[] = [];

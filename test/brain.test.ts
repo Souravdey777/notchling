@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeNow } from '../server/brain';
+import { closing, describeNow } from '../server/brain';
 
 describe('describeNow', () => {
   const at = new Date('2026-10-30T15:00:00');
@@ -24,4 +24,17 @@ describe('describeNow', () => {
     expect(note).toContain('away from the keyboard');
     expect(describeNow([], 'idle', at)).not.toContain('Right now');
   });
+});
+
+it('ends with his hands\' own words only for one finished task that wasn\'t a question', () => {
+  const out = (o: object, is_error = false) => [{ type: 'tool_result' as const, tool_use_id: 'a', content: JSON.stringify(o), is_error }];
+  const hands = [{ name: 'use_computer' }], done = { state: 'done', ending: 'I wrote the note.', actions: ['Typing “hello”'] };
+  expect(closing('write a note saying hello', hands, out(done))).toBe('I wrote the note.');
+  expect(closing('write a note, and what is 2+2?', hands, out(done))).toBe('');
+  expect(closing('open Mail and tell me who wrote', hands, out(done))).toBe('');
+  expect(closing('write a note', hands, out({ ...done, state: 'stopped' }))).toBe('');
+  expect(closing('write a note', hands, out({ ...done, ending: undefined }))).toBe('');
+  expect(closing('write a note', hands, out({ ...done, actions: [] }))).toBe('');   // says so, did nothing
+  expect(closing('write a note', hands, out(done, true))).toBe('');
+  expect(closing('write a note', [{ name: 'look_at_screen' }], out(done))).toBe('');
 });

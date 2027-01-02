@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { answer, ask, doing, gate, HandsError, History, instant, perform, pickApp, plan, riskLine, runTask, table, type Ctx } from '../server/hands';
+import { answer, ask, doing, gate, HandsError, History, instant, paste, perform, pickApp, plan, riskLine, runTask, settle, stop, table, type Ctx } from '../server/hands';
 import { decide } from '../server/risk';
 import type { BuddyEvent } from '../server/events';
 
@@ -14,19 +14,21 @@ vi.mock('../server/risk', async (real) => ({
 
 // No test may touch the real Mac: the native helper is a stand-in that answers and records what it is told
 // (`focus` is what its `inspect` reports), and execFile (open, swiftc, screencapture) only records.
-const mac = vi.hoisted(() => ({ focus: {} as Record<string, unknown>, ops: [] as Record<string, unknown>[], ran: [] as string[][], out: '', clip: '' }));
+const mac = vi.hoisted(() => ({ focus: {} as Record<string, unknown>, look: {} as Record<string, unknown>, typed: undefined as (() => void) | undefined, ops: [] as Record<string, unknown>[], ran: [] as string[][], out: '', clip: '', apps: '', slow: '' }));
 vi.mock('node:child_process', async (real) => {
   const { EventEmitter } = await import('node:events');
   const { PassThrough } = await import('node:stream');
   return {
     ...(await real<typeof import('node:child_process')>()),
-    execFile: (cmd: string, args: string[], done: (e: null, out: { stdout: string }) => void) => { mac.ran.push([cmd, ...args]); done(null, { stdout: cmd === 'mdfind' ? mac.out : cmd === 'pbpaste' ? mac.clip : '' }); },
+    execFile: (cmd: string, args: string[], done: (e: null, out: { stdout: string }) => void) => { mac.ran.push([cmd, ...args]); done(null, { stdout: cmd === 'mdfind' ? mac.out : cmd === 'lsappinfo' ? mac.apps : cmd === 'pbpaste' ? mac.clip : '' }); },
     spawn: () => {
       const stdout = new PassThrough();
       const stdin = { write: (line: string) => {
         const cmd = JSON.parse(line);
         mac.ops.push(cmd);
-        stdout.write(JSON.stringify({ id: cmd.id, ok: true, ...(cmd.op === 'inspect' ? mac.focus : {}) }) + '\n');
+        if (cmd.op === 'type') mac.typed?.();
+        const reply = () => { stdout.write(JSON.stringify({ id: cmd.id, ok: true, ...(cmd.op === 'inspect' ? mac.focus : cmd.op === 'look' ? mac.look : cmd.op === 'info' ? { width: 1024, height: 768, accessibility: true, screen: true } : {}) }) + '\n'); };
+        if (cmd.op === mac.slow) setTimeout(() => { mac.ops.push({ op: `${cmd.op} done` }); reply(); }, 20); else reply();
       } };
       return Object.assign(new EventEmitter(), { stdin, stdout, exitCode: null, kill: () => {} });
     },
@@ -152,6 +154,95 @@ describe('risk gate', () => {
   const asked = call('ask_user', { question: 'Open this page?' });
   const risky = call('press_element', { element: 3 });
 
+  it('waits only until the screen has changed and holds still', async () => {
+    const took = async (look: object) => { mac.look = look as typeof mac.look; const t = Date.now(); await settle(900); return Date.now() - t; };
+    expect(await took({ key: 'a', changed: true, count: 40 })).toBeLessThan(700);
+    expect(await took({ key: 'a', changed: false, count: 40 })).toBeGreaterThan(850);   // still loading, for all he knows
+    mac.look = { key: 'a', changed: true, count: 40, appId: 'old' };
+    const t = Date.now(); await settle(900, 'old'); expect(Date.now() - t).toBeGreaterThan(850);   // the app he opened isn't in front yet
+    expect(await took({ key: 'a', changed: true, count: 2 })).toBeGreaterThan(850);     // a splash screen, or an app that shares nothing
+    mac.look = {};
+  });
+
+  it('sends no keys once you stop him, or when another app has come in front since the check', async () => {
+    const typed = () => mac.ops.filter((o) => o.op === 'type' || o.op === 'key').length;
+    const notes = { app: 'Notes', appId: 'com.apple.Notes', role: 'AXTextArea' }, was = typed();
+    for (const [name, text] of [['type', 'Hello'], ['key', 'a']]) {
+      // The check reads what has focus first; the next look, right before the keys, finds Terminal.
+      let looks = 0;
+      Object.defineProperty(mac, 'focus', { configurable: true, get: () => (looks++ ? { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' } : notes) });
+      expect((await perform([call(name, { text })], { ...ctx([]), granted: { said: '' } }))[0]).toMatchObject({ failed: true, line: expect.stringContaining('Terminal is in front now') });
+      const stopping = new AbortController();
+      looks = 0;
+      Object.defineProperty(mac, 'focus', { configurable: true, get: () => { if (looks++) stopping.abort(); return notes; } });
+      expect((await perform([call(name, { text })], { ...ctx([]), granted: { said: '' }, signal: stopping.signal }))[0].failed).toBe(true);
+    }
+    expect(typed()).toBe(was);
+    Object.defineProperty(mac, 'focus', { configurable: true, writable: true, value: {} });
+  });
+
+  it('sends no keys when the field changed or the front app is unknown, and still counts the line it never sent', async () => {
+    const term = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea', label: 'shell' };
+    for (const later of [{ ...term, label: 'Search' }, { ...term, subrole: 'AXSecureTextField' }, {}]) {
+      let looks = 0;
+      Object.defineProperty(mac, 'focus', { configurable: true, get: () => (looks++ ? later : term) });
+      const c: Ctx = { ...ctx([]), granted: { said: '' }, report: (e) => { if (e.confirm) queueMicrotask(() => answer(e.confirm!, true)); }, typed: new Map([['com.apple.Terminal', 'rm -rf x']]) };
+      const from = mac.ops.length;
+      expect((await perform([call('key', { text: 'Return' })], c))[0].failed).toBe(true);
+      expect(mac.ops.slice(from).some((o) => o.op === 'key')).toBe(false);
+      expect(c.typed.get('com.apple.Terminal')).toBe('rm -rf x');   // so the next Return still asks
+    }
+    Object.defineProperty(mac, 'focus', { configurable: true, writable: true, value: {} });
+  });
+
+  it('never types into a terminal instead of the box he picked, and keeps note of a key that may have gone out', async () => {
+    const code = { app: 'Code', appId: 'com.microsoft.VSCode' };
+    const box = { ...ctx([]), granted: { said: '' }, app: 'Code', appId: code.appId, windows: [{ app: 'Code', title: '', front: true }],
+      elements: [{ id: 1, win: 0, role: 'AXTextField', name: 'Search', x: 0, y: 0, w: 9, h: 9 }] };
+    mac.focus = { ...code, role: 'AXTextArea', label: 'Terminal 1' };
+    expect((await perform([call('type_into', { element: 1, text: 'ls' })], box))[0].failed).toBe(true);
+    // Stopped while the key was on its way: it may have changed the line.
+    const c: Ctx = { ...ctx([]), granted: { said: '' }, typed: new Map([[code.appId, 'rm x']]) };
+    let looks = 0;
+    Object.defineProperty(mac, 'focus', { configurable: true, get: () => (looks++ ? {} : { ...code, role: 'AXTextArea' }) });
+    expect((await perform([call('key', { text: 'Tab' })], c))[0].failed).toBe(true);
+    expect(c.typed.get(code.appId)).toBe('rm x[tab]');
+    // A paste of two lines you allowed, stopped the same way: the line it would have run isn't forgotten.
+    mac.clip = 'one\ntwo';
+    looks = 0;
+    const p: Ctx = { ...c, typed: new Map([[code.appId, 'rm x']]), report: (e) => { if (e.confirm) { queueMicrotask(() => answer(e.confirm!, true)); } } };
+    expect((await perform([call('key', { text: 'cmd+v' })], p))[0].failed).toBe(true);
+    expect(p.typed.get(code.appId)).toBe('rm x[maybe pasted]two');
+    mac.clip = '';
+    Object.defineProperty(mac, 'focus', { configurable: true, writable: true, value: {} });
+  });
+
+  it('gives your app the front back after you click Allow, before any keys', async () => {
+    const messages = { app: 'Terminal', appId: 'com.apple.Terminal', role: 'AXTextArea' };
+    mac.focus = messages;
+    const allow = (e: BuddyEvent) => { if (e.confirm) { mac.focus = { app: 'Bob the Notchling', appId: 'com.notchling.bob' }; queueMicrotask(() => answer(e.confirm!, true)); setTimeout(() => { mac.focus = messages; }, 150); } };
+    const from = mac.ops.length;
+    const did = await perform([call('type', { text: 'rm -rf x\n' })], { ...ctx([]), granted: { said: '' }, report: allow });
+    expect(did[0].failed).toBe(false);
+    const ops = mac.ops.slice(from).map((o) => o.op);
+    expect(ops.indexOf('target')).toBeGreaterThan(-1);
+    expect(ops.indexOf('type')).toBeGreaterThan(ops.indexOf('target'));
+    mac.focus = {};
+  });
+
+  it('types once the field a click opened is ready, and says whether the words landed', async () => {
+    const c = { ...ctx([]), granted: { said: '' } };
+    mac.focus = { app: 'TextEdit', role: 'AXButton' };
+    setTimeout(() => { mac.focus = { app: 'TextEdit', role: 'AXTextArea', empty: true }; }, 200);
+    mac.typed = () => { expect(mac.focus.role).toBe('AXTextArea'); mac.focus = { ...mac.focus, empty: false }; };
+    await perform([call('left_click', { coordinate: [5, 5] })], c);   // one at a time, as Claude streams them
+    expect((await perform([call('type', { text: 'Hello' })], c))[0].line).toMatch(/in the field\)$/);
+    mac.focus = { ...mac.focus, empty: true };
+    mac.typed = undefined;
+    expect((await perform([call('type', { text: 'Hello' })], c))[0].line).toMatch(/still looks empty\)$/);
+    mac.focus = {};
+  });
+
   it.each([
     ['is harmless', call('screenshot', {}), false],
     ['fails', call('fly', {}), true],
@@ -260,7 +351,9 @@ describe('risk gate', () => {
     const seen: BuddyEvent[] = [];
     const c = { ...ctx(seen), granted: { said: '' }, app: 'iTerm2', elements: [{ id: 1, win: 0, role: 'AXTextArea', x: 0, y: 0, w: 9, h: 9 }],
       windows: [{ app: 'iTerm2', title: '', front: true }] };
-    await perform([call('type_into', { element: 1, text: 'ls' }), call('key', { text: 'Return' })], c);   // no focus info: the step's app stands in
+    mac.focus = { app: 'iTerm2' };   // shares no field, only its name
+    await perform([call('type_into', { element: 1, text: 'ls' }), call('key', { text: 'Return' })], c);
+    mac.focus = {};
     expect(seen.find((e) => e.confirm)?.bubble).toBe('Press Return in iTerm2? I typed "ls".');
   });
 
@@ -313,6 +406,49 @@ describe('risk gate', () => {
     expect(context).toMatch(/type_into #1 \(29 characters\): ok/);
     expect(context).toMatch(/asked the user to allow an action: allowed/);
     expect(context).not.toMatch(/pre-approved|SYSTEM|consequential/);
+  });
+});
+
+describe('stopping and tidying up', () => {
+  it('lifts held keys the moment you stop him', async () => {
+    mac.ops.length = 0;
+    mac.slow = 'key';
+    mac.focus = { app: 'Safari', appId: 'com.apple.Safari' };
+    const task = runTask('press cmd+t', () => {});
+    await vi.waitFor(() => expect(mac.ops.some((o) => o.op === 'key')).toBe(true), { interval: 1 });
+    stop();
+    expect(mac.ops.at(-1)?.op).not.toBe('key done');   // still busy with it
+    await vi.waitFor(() => expect(mac.ops.some((o) => o.op === 'release')).toBe(true), { interval: 1 });
+    expect(mac.ops.some((o) => o.op === 'key done')).toBe(false);
+    await task;
+    mac.slow = '';
+    mac.focus = {};
+  });
+
+  it('does nothing more when you stop him while an action is being checked', async () => {
+    mac.ops.length = 0;
+    const ac = new AbortController();
+    const c: Ctx = { scale: 1, report: () => {}, signal: ac.signal, task: '', app: 'Notes', history: new History(), elements: [], windows: [], granted: { said: '' }, typed: new Map(), step: 1 };
+    const did = perform([{ id: '1', name: 'hold_key', input: { text: 'shift', duration: 300 } }], c);
+    ac.abort();   // its check is still waiting for the helper
+    expect((await did)[0]).toMatchObject({ failed: true });
+    expect(mac.ops.some((o) => o.op === 'hold')).toBe(false);
+  });
+
+  it('pastes one dictation at a time, so your clipboard is back before the next', async () => {
+    mac.ops.length = 0;
+    mac.slow = 'paste';
+    await Promise.all([paste('one'), paste('two')]);
+    mac.slow = '';
+    expect(mac.ops.map((o) => o.text ?? o.op)).toEqual(['one', 'paste done', 'two', 'paste done']);
+  });
+
+  it('quits an app whose name has a backslash, as that name', async () => {
+    mac.ran.length = 0;
+    mac.apps = 'ASN:0x0-0x1-"Odd\\":';
+    expect(await runTask('quit odd', () => {})).toMatchObject({ state: 'done' });
+    mac.apps = '';
+    expect(mac.ran.at(-1)).toEqual(['osascript', '-e', 'tell application "Odd\\\\" to quit']);
   });
 });
 

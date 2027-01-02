@@ -16,7 +16,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { promisify } from 'node:util';
 import type { BuddyEvent } from './events.ts';
-import { check, checkPaste, checkPath, coveredBy, decide, openTarget, pastes, POINTER, pressed, typable, typedAfter, type Target } from './risk.ts';
+import { check, checkPaste, checkPath, coveredBy, decide, openTarget, pastes, POINTER, pressed, shell, typable, typedAfter, type Target } from './risk.ts';
 import { doubt, unsupported } from './claims.ts';
 
 const TASK_LIMIT = 5 * 60_000;
@@ -92,6 +92,14 @@ export async function act<T = Record<string, unknown>>(op: string, args: Record<
   });
 }
 
+/** Lifts any key or mouse button he still holds. Never starts a helper just for that. */
+const release = () => { if (proc && proc.exitCode === null) act('release').catch(() => {}); };
+
+let pasting: Promise<unknown> = Promise.resolve();
+/** Pastes text where your caret is. One at a time: the helper borrows your clipboard and gives it back, and a
+ *  second paste in between would take the first one's text for yours. */
+export const paste = (text: string) => (pasting = pasting.catch(() => {}).then(() => act('paste', { text })));
+
 interface Info { width: number; height: number; accessibility: boolean; screen: boolean }
 
 /** The main display, or a region of it in points, as a JPEG at most SHOT px on its long edge. */
@@ -158,6 +166,7 @@ export function ask(question: string, report: Report, signal: AbortSignal): Prom
       asks.delete(id);
       clearTimeout(timer);
       signal.removeEventListener('abort', no);
+      console.log(`[bob] asked you first: ${ok ? 'Allow' : 'Cancel, or no answer'}`);   // not the question: it can quote your clipboard
       resolve(ok);
     };
     const no = () => done(false);
@@ -265,7 +274,7 @@ async function quitApp(name: string): Promise<string> {
   const running = [...String(list).matchAll(/"([^"]+)"/g)].map((m) => m[1].replace(/_/g, ' '));
   const app = running.find((a) => a.toLowerCase() === want) ?? running.find((a) => a.toLowerCase().startsWith(want));
   if (!app) return `${name} isn't open`;
-  await run('osascript', ['-e', `tell application "${app.replace(/"/g, '')}" to quit`]);
+  await run('osascript', ['-e', `tell application "${app.replace(/[\\"]/g, '\\$&')}" to quit`]);   // \ and " are all AppleScript escapes
   return `quit ${app}`;
 }
 
@@ -363,7 +372,7 @@ export function riskLine(name: string, input: Record<string, any>, failed: boole
   return `${tool}${el}${chars}: ${failed ? 'failed' : 'ok'}`;
 }
 
-export interface Outcome { state: 'done' | 'stopped' | 'refused'; notes: string[]; did: string[] }   // did: actions that ran, in Bob's words, not the model's
+export interface Outcome { state: 'done' | 'stopped' | 'refused'; notes: string[]; did: string[]; ending?: string }   // did: actions that ran, in Bob's words, not the model's. ending: his closing sentence
 interface Did { line: string; risk: string; failed: boolean; pixels: boolean; wantShot: boolean; zoom?: string }
 /** What one step's actions need to know. `granted`: his own question you just allowed.
  *  It covers the one action right after it, if that is what it asked about, and is gone after that either way.
@@ -373,6 +382,8 @@ export interface Ctx {
   scale: number; report: Report; signal: AbortSignal; task: string; app: string; appId?: string; history: History;
   elements: Element[]; windows: Win[]; granted: { said: string }; typed: Map<string, string>; step: number;
   acted?: string[];   // actions that ran so far
+  judged?: Pick<Target, 'app' | 'appId' | 'role' | 'subrole' | 'label'> & { listed: boolean };   // what the last checked action goes to; listed: picked from the element list
+  moved?: boolean;    // something was clicked, pressed or opened earlier in this step
   opening?: { url: string } | { path: string };   // where the `open` being checked will go
   hit?: string;       // what the click being checked lands on, for the record
 }
@@ -449,6 +460,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
   const say = (state: BuddyEvent['state'], bubble: string) => report({ session: 'hands', state, bubble });
   const notes: string[] = [], acted: string[] = [];
   onStop = () => ac.abort('esc');
+  ac.signal.addEventListener('abort', release);   // by you or by the clock: a key held for minutes comes up now
   const timer = setTimeout(() => ac.abort('time'), TASK_LIMIT);
   const quick = instant(task);
   stepsTaken = 0;
@@ -457,7 +469,8 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
   try {
     if (quick?.name === 'quit_app') {   // so does quitting: no model, no reopening to check
       const did = await quitApp(String(quick.input.app));
-      return { state: 'done', notes: [`${did[0].toUpperCase()}${did.slice(1)}.`], did: [did] };
+      const ending = `${did[0].toUpperCase()}${did.slice(1)}.`;
+      return { state: 'done', notes: [ending], did: [did], ending };
     }
     const first: Ctx = { scale: 1, report, signal: ac.signal, task, app: 'the front app', history: new History(), elements: [], windows: [],
       granted: { said: '' }, typed: new Map(), step: 1 };
@@ -465,7 +478,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       if (await gate('open', quick.input, first)) return { state: 'stopped', notes: [`I didn't open ${quick.input.target}.`], did: [] };
       await open(first.opening!);
       taskApp = String(quick.input.target);
-      return { state: 'done', notes: [`Opened ${quick.input.target}.`], did: [`opened ${quick.input.target}`] };
+      return { state: 'done', notes: [`Opened ${quick.input.target}.`], did: [`opened ${quick.input.target}`], ending: `Opened ${quick.input.target}.` };
     }
     let info = await act<Info>('info');
     if (!info.accessibility || (!info.screen && !quick)) info = await setup(info, report, ac.signal);
@@ -489,7 +502,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     let model = STRONG, needShot = true, zoom: string | undefined, fails = 0, same = 0, last = '';
     for (let step = 1; step <= MAX_STEPS; step++) {
       stepsTaken = step;
-      const front = await act<{ app: string; id?: string }>('target');
+      const front = await act<{ app: string; appId?: string }>('target');
       taskApp = front.app;
       const { elements, windows = [] } = await act<{ elements: Element[]; windows?: Win[] }>('elements');
       if (elements.length < 5) needShot = true;
@@ -512,7 +525,7 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
         plan = m[1].trim();
         return (m[2] ?? '').trim();
       }
-      const ctx: Ctx = { scale, report, signal: ac.signal, task, app: front.app, appId: front.id, history, elements, windows, granted, typed, step, acted };
+      const ctx: Ctx = { scale, report, signal: ac.signal, task, app: front.app, appId: front.appId, history, elements, windows, granted, typed, step, acted };
       const did: Did[] = [];
       if (!claude) {   // Gemini or the local model: one reply, then its actions in order
         const r = await complete({ model, system: SYSTEM, messages: [{ role: 'user', content: asParts(content) }], tools: PLAIN_TOOLS, maxTokens: 2048, signal: ac.signal });
@@ -541,7 +554,10 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
       const u = reply.usage;
       console.log(`[bob] hands step ${step} ${model}: ${u.input_tokens} in (+${u.cache_read_input_tokens ?? 0} cached), ${u.output_tokens} out, ${needShot ? 'screenshot' : 'no screenshot'}, ${elements.length} elements`);
       if (reply.stop_reason === 'refusal') return { state: 'refused', notes: [...notes, 'I declined that one.'], did: acted };
-      if (!reply.content.some((b) => b.type === 'tool_use')) return await finish(task, notes, acted);
+      if (!reply.content.some((b) => b.type === 'tool_use')) {
+        const spoke = reply.content.some((b) => b.type === 'text' && b.text.trim());
+        return { ...await finish(task, notes, acted), ending: spoke ? notes.at(-1)?.replace(/^Step \d+:\s*/i, '') : undefined };
+      }
       }
 
       for (const d of did) history.did(step, d.line, d.risk);
@@ -575,7 +591,35 @@ export async function runTask(task: string, report: Report): Promise<Outcome> {
     current = undefined;
     report({ session: 'hands', work: null });
     onStop = () => {};
+    release();   // a mouse button pressed and never let go
     holdCursor('hands', false);
+  }
+}
+
+/** Waits for the screen to change and then hold still, at most `ms`: the fixed pause is only the limit. The full time when
+ *  nothing changes or the app shares too little to tell. leaving: the app that was in front, when another should take its place. */
+export async function settle(ms: number, leaving?: string): Promise<void> {
+  const end = Date.now() + ms;
+  for (let last = '', since = 0; ;) {
+    const l = await act<{ key: string; changed: boolean; count: number; appId?: string }>('look').catch(() => undefined);
+    if (!l?.changed || l.count < 5 || (leaving && (!l.appId || l.appId === leaving))) last = '';
+    else if (l.key !== last) { last = l.key; since = Date.now(); }
+    else if (Date.now() - since >= 300) return;
+    const left = end - Date.now();
+    if (left <= 0) return;
+    await sleep(Math.min(100, left));
+  }
+}
+
+const TEXT = /^AX(TextField|TextArea|ComboBox)$/;
+const focus = () => act<Target & { empty?: boolean }>('inspect').catch(() => undefined);
+/** Up to `ms` for what has focus to look right; what it was at the end either way. */
+async function focusUntil(ok: (f?: Target & { empty?: boolean }) => boolean, ms: number) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const f = await focus();
+    if (ok(f) || Date.now() >= end) return f;
+    await sleep(50);
   }
 }
 
@@ -592,11 +636,15 @@ export async function perform(calls: { id: string; name: string; input: unknown 
     if (signal.aborted) throw new Error('stopped');
     const input = c.input as Record<string, any>;
     const did: Did = { line: '', risk: '', failed: false, pixels: false, wantShot: false };
-    const label = `${c.name} ${JSON.stringify(input)}`;
+    const label = `${c.name} ${JSON.stringify(input)}`, lines = new Map(ctx.typed);
     report({ session: 'hands', work: { task: ctx.task, step: ctx.step, doing: doing(c.name, input, elements) } });
     try {
+      // A click just now may still be opening the field: typed too early, the words are lost and get typed again.
+      // Before the check, so what is checked is what gets the keys.
+      if (c.name === 'type' && ctx.moved) await focusUntil((f) => TEXT.test(f?.role ?? ''), 1000);
       const blocked = c.name === 'ask_user' ? undefined : await gate(c.name, input, ctx);
       if (blocked) throw new HandsError(blocked);
+      if (signal.aborted) throw new Error('stopped');   // you stopped him while this was being checked
       switch (c.name) {
         case 'ask_user': {
           const ok = await ask(input.question, report, signal);
@@ -611,7 +659,7 @@ export async function perform(calls: { id: string; name: string; input: unknown 
           break;
         case 'open':
           await open(ctx.opening!);   // set by gate()
-          await sleep(800);   // give the app a moment to come forward
+          await settle(800, ctx.appId);   // give the app a moment to come forward
           did.line = `opened ${input.target}`;
           break;
         case 'press_element':
@@ -622,17 +670,18 @@ export async function perform(calls: { id: string; name: string; input: unknown 
         case 'type_into':
           await show(input.element);
           await act('focus', { element: input.element });
-          await act('type', { text: input.text });
-          did.line = `typed ${JSON.stringify(input.text)} into #${input.element}`;
+          did.line = `typed ${JSON.stringify(input.text)} into #${input.element}${await typeText(input.text, ctx)}`;
           break;
         default: {
           const step = plan(c.name, input, scale);
-          if ('helper' in step) {
+          if (c.name === 'type') did.line = `${label}: ok${await typeText(input.text, ctx)}`;
+          else if ('helper' in step) {
+            if (/^(key|hold_key)$/.test(c.name)) await stillThere(ctx);
             await act(step.helper, step.args);
             did.pixels = 'at' in step.args && step.args.at !== undefined;
           } else if (step.local === 'screenshot') did.wantShot = true;
           else if (step.local === 'zoom') did.zoom = await screenshot(step.region);
-          else if (step.local === 'wait') await sleep(step.ms);
+          else if (step.local === 'wait') await (step.ms <= 3000 ? settle(step.ms) : sleep(step.ms));   // longer is on purpose
           else {
             const p = await act<{ x: number; y: number }>('cursor');
             did.line = `pointer is at ${Math.round(p.x / scale)},${Math.round(p.y / scale)}`;
@@ -642,14 +691,47 @@ export async function perform(calls: { id: string; name: string; input: unknown 
       }
     } catch (e) {
       did.failed = true;
+      // The check already noted this as typed. It may not have gone out, or only partly: what was on the line still counts, and so does this:
+      // the words, or what the check wrote down for a paste, a key or a click. Only a Return leaves nothing, so the old line stays.
+      for (const at of new Set([...lines.keys(), ...ctx.typed.keys()])) if (lines.get(at) !== ctx.typed.get(at)) {
+        const old = lines.get(at) ?? '', now = ctx.typed.get(at) ?? '';
+        ctx.typed.set(at, /^type/.test(c.name) ? old + String(input.text ?? '').replace(/\n+$/, '') : now.startsWith(old) ? now : `${old}${now && `[maybe pasted]${now}`}`);
+      }
       did.line = `${label}: failed (${e instanceof Error ? e.message : e})`;
     }
+    if (!did.failed && !LOOKS.includes(c.name)) ctx.moved = true;
     if (!did.failed && !LOOKS.includes(c.name)) ctx.acted?.push(doing(c.name, input, elements) + (ctx.hit ? ` “${ctx.hit.slice(0, 40)}”` : ''));
     did.risk ||= riskLine(c.name, input, did.failed);
     out.push(did);
     if (did.failed) break;
   }
   return out;
+}
+
+/** Right before keys go out: you haven't stopped him, and they still go to the app and field that were checked.
+ *  When he can't tell which app is in front, no keys. */
+async function stillThere(ctx: Ctx) {
+  const was = ctx.judged;
+  const sameApp = (f?: Target) => !!was && !!f?.app && (was.appId && f.appId ? f.appId === was.appId : f.app === was.app);
+  // A field from the list may hand the caret to a part of itself, and some apps don't name what has focus: only a clear mismatch counts,
+  // and never a box swapped for a terminal, where the same words run.
+  const same = (f?: Target) => sameApp(f) && (was!.listed
+    ? shell(f) === shell(was) && (!f!.role || (f!.role === was!.role ? !f!.label || !was!.label || f!.label === was!.label : TEXT.test(f!.role)))
+    : f!.role === was!.role && f!.subrole === was!.subrole && f!.label === was!.label);
+  const f = await focusUntil(same, 600);   // an app takes a moment to come forward
+  if (ctx.signal.aborted) throw new Error('stopped');
+  if (!sameApp(f)) throw new HandsError(`${f?.app || 'another app'} is in front now, not ${was?.app}; look again first`);
+  if (!same(f)) throw new HandsError('the cursor is in a different place now; look again first');
+  if (f?.subrole === 'AXSecureTextField') throw new HandsError('that is a password field; the user has to type it');
+  return f;
+}
+/** Types, then says whether the words landed when the field can tell: not knowing, he types them again. */
+async function typeText(text: string, ctx: Ctx): Promise<string> {
+  const before = await stillThere(ctx);
+  await act('type', { text });
+  if (!before?.empty || !text.trim() || text.endsWith('\n')) return '';   // only a field that was empty can tell; Return may have sent it
+  const after = await focusUntil((f) => f?.empty === false, 400);
+  return after?.empty === false ? ' (the text is in the field)' : after?.empty ? ' (the field still looks empty)' : '';
 }
 
 const LOOKS = ['ask_user', 'screenshot', 'zoom', 'wait', 'cursor_position', 'mouse_move'];   // these change nothing
@@ -705,6 +787,7 @@ export async function gate(name: string, input: Record<string, any>, ctx: Ctx): 
     if (front?.app && (ctx.appId ? front.appId !== ctx.appId : front.app !== ctx.app)) return `${front.app} is in front now, so that element is out of date; look again first`;
   }
 
+  ctx.judged = { app: target.app, appId: target.appId, role: target.role, subrole: target.subrole, label: el ? el.name : target.label, listed: !!el };
   const at = target.appId || target.app || '';
   const typed = ctx.typed.get(at) ?? '';
   let verdict = name === 'open' && 'path' in ctx.opening! ? checkPath(ctx.opening.path) : check(name, input, target, typed);
@@ -735,6 +818,7 @@ ${ctx.history.forRisk() || '(none)'}`;
     const ok = await ask(verdict.ask, ctx.report, ctx.signal);
     ctx.report({ session: 'hands', state: 'working', bubble: ok ? 'thanks, going ahead' : 'ok, not doing that' });
     if (!ok) return 'the user said no; do not try it another way';
+    await act('target').catch(() => {});   // clicking Allow put Bob in front: your app again, before any keys
     if (clip !== undefined && await clipboard() !== clip) return 'the clipboard changed while the user was deciding; look again';
   }
   ctx.typed.set(at, paste === 'clip' && clip ? typedAfter(typed, 'type', { text: clip.repeat(input.repeat ?? 1) }, target) : typedAfter(typed, name, input, target));
@@ -776,7 +860,7 @@ export async function useTool(block: Anthropic.ToolUseBlock, report: Report): Pr
       const out = await runTask((block.input as { task: string }).task, report);
       report({ session: 'hands', state: out.state === 'done' ? 'done' : 'failed', ended: true, bubble: out.notes.at(-1) ?? out.state, project: taskApp || undefined,
         meta: stepsTaken ? `${stepsTaken} step${stepsTaken > 1 ? 's' : ''}` : undefined });
-      return result(JSON.stringify({ state: out.state, actions: out.did.slice(-10), notes: out.notes.slice(-6) }));
+      return result(JSON.stringify({ state: out.state, actions: out.did.slice(-10), notes: out.notes.slice(-6), ending: out.ending }));
     }
     return result(`Unknown tool ${block.name}`, true);
   } catch (e) {

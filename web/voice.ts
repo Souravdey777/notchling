@@ -14,24 +14,26 @@ const MAX_MS = 60_000;
 /**
  * End-of-speech detection that adapts to the room: measures the background level for the first moment,
  * keeps tracking it while you're quiet, and counts as speech only what stands well above it.
- * Feed one RMS per frame.
+ * Feed one RMS per frame. asking: he waits for a yes or no, so a short word counts, and a shorter pause ends it.
  */
-export function endpointer(frameMs: number) {
-  let noise = 0, talked = 0, quiet = 0, total = 0;
+export function endpointer(frameMs: number, asking = () => false) {
+  let noise = 0, peak = 0, talked = 0, quiet = 0, total = 0;
   return (rms: number) => {
     total += frameMs;
     if (total <= CALIBRATE_MS) {                       // nobody talks within 200 ms of pressing the key
       noise = Math.max(noise, rms);
       return { spoke: false, done: false };
     }
-    const speech = rms > Math.max(MIN_SPEECH, noise * OVER_NOISE);
+    const short = asking();
+    peak = Math.max(peak, rms);   // music or chatter that comes and goes is far below your own voice: it isn't you, still talking
+    const speech = rms > Math.max(MIN_SPEECH, noise * (short ? 2 : OVER_NOISE), peak * 0.25);
     if (speech) { talked += frameMs; quiet = 0; }
     else {
       quiet += frameMs;
       noise += (rms - noise) * (rms < noise ? 0.3 : 0.05);   // settles fast when it gets quieter, slowly when louder
     }
-    const spoke = talked >= SPOKE_MS;
-    return { spoke, done: (spoke && quiet >= SILENCE_MS) || (!spoke && total >= NOTHING_MS) || total >= MAX_MS };
+    const spoke = talked >= (short ? 120 : SPOKE_MS);
+    return { spoke, done: (spoke && quiet >= (short ? 600 : SILENCE_MS)) || (!spoke && total >= NOTHING_MS) || total >= MAX_MS };
   };
 }
 
@@ -49,11 +51,11 @@ export function encodeWav(samples: Float32Array, rate = RATE): ArrayBuffer {
 
 /**
  * A recording in progress: ends by itself when you pause, or when you call stop(). Resolves null if you
- * said nothing. `onLevel` gets 0..1 per frame, for showing that he hears you. `held`: pauses don't end it,
+ * said nothing. `onLevel` gets 0..1 per frame, for showing that he hears you, and whether you've started talking. `held`: pauses don't end it,
  * only stop() (or the 60 s cap) does: hold-Fn dictation, where you stop by letting go.
  */
-export function record(onLevel?: (level: number) => void, held = false) {
-  let stop = () => {};
+export function record(onLevel?: (level: number, spoke: boolean) => void, held = false, asking?: () => boolean) {
+  let stopped = false, stop = () => { stopped = true; };   // let go before the mic opened: it closes again at once
   const done = (async (): Promise<Blob | null> => {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
     const ctx = new AudioContext({ sampleRate: RATE });
@@ -63,17 +65,18 @@ export function record(onLevel?: (level: number) => void, held = false) {
     mute.gain.value = 0;
     src.connect(proc).connect(mute).connect(ctx.destination);
     const chunks: Float32Array[] = [];
-    const end = endpointer((FRAME / RATE) * 1000);
+    const end = endpointer((FRAME / RATE) * 1000, asking);
     let spoke = false;
     await new Promise<void>((resolve) => {
       stop = resolve;
+      if (stopped) return resolve();
       proc.onaudioprocess = (e) => {
         const data = new Float32Array(e.inputBuffer.getChannelData(0));
         chunks.push(data);
         const rms = Math.sqrt(data.reduce((a, s) => a + s * s, 0) / data.length);
-        onLevel?.(Math.min(1, rms * 10));
         const r = end(rms);
         spoke = r.spoke;
+        onLevel?.(Math.min(1, rms * 10), spoke);
         if (r.done && (!held || chunks.length * FRAME >= (MAX_MS / 1000) * RATE)) resolve();
       };
     });
@@ -88,6 +91,13 @@ export function record(onLevel?: (level: number) => void, held = false) {
   return { done, stop: () => stop() };
 }
 
+/** Whether what the mic heard while he was talking is his own voice: nearly all of it is in what he was saying. */
+export function ownVoice(heard: string, said: string): boolean {
+  const words = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const his = new Set(words(said)), w = words(heard);
+  return w.length > 0 && w.filter((x) => his.has(x)).length / w.length >= 0.7;
+}
+
 /**
  * Speaks text as it streams in, a sentence at a time, so he starts talking before the reply is complete.
  * With `clone` (server/tts.py running your cloned voice), each sentence goes to /speak the moment it's
@@ -100,6 +110,7 @@ export class Speaker {
   private queued = 0;              // sentences not yet finished
   private waiting: (() => void)[] = [];
   private audio?: HTMLAudioElement;
+  said = '';                       // the last of what he said out loud, to know his own voice by (ownVoice)
   private epoch = 0;               // bumped by stop(): sentences queued before it stay silent
   private started = false;         // this reply has said something already
 
@@ -154,6 +165,7 @@ export class Speaker {
   private say(raw: string) {
     const text = raw.trim();
     if (!text) return;
+    this.said = `${this.said} ${text}`.slice(-1000);
     this.started = true;
     const epoch = this.epoch;
     const wav = this.clone

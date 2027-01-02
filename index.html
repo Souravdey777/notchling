@@ -106,6 +106,7 @@
     #hint .stop i { width: 6px; height: 6px; margin-right: 4px; border-radius: 50%; background: currentColor; animation: rec 1.4s ease-in-out infinite; }
     @keyframes rec { 50% { opacity: .35; } }
     body.hands-free #hint .talk { display: none; } body.hands-free #hint .stop { display: flex; }
+    body.no-key:not(.hands-free) #hint :is(.talk, .first) { display: none; }
     body.hint-on #hint { opacity: 1; transform: translate(-50%, 0); }
     body.hint-on #tiles { top: calc(var(--below, var(--bar)) + 48px); }
     #work .text { flex: 1; min-width: 0; -webkit-line-clamp: 2; }
@@ -116,6 +117,22 @@
     #work .busy i { display: block; width: 30%; height: 100%; border-radius: 2px; background: #0a84ff; animation: busy 1.4s ease-in-out infinite; }
     @keyframes busy { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
     .actions button:active { filter: brightness(.85); }
+    /* The first-run choice and Claude Code's question (web/cards.ts). */
+    #pick .text, #question .text { display: block; overflow-wrap: anywhere; }
+    #pick .row { display: block; width: 100%; margin-top: 8px; padding: 9px 14px; border: 0; border-radius: 14px; cursor: pointer; text-align: left;
+              font-family: inherit; color: #fff; background: var(--fill); }
+    #pick .row b { display: block; font-size: 14px; font-weight: 600; } #pick .row small { font-size: 11.5px; line-height: 1.3; color: var(--label2); }
+    #pick input { box-sizing: border-box; width: 100%; height: 34px; margin-top: 10px; padding: 0 12px; border: 0; border-radius: 17px;
+              font: 14px inherit; font-family: inherit; color: #fff; background: var(--fill); }
+    #pick .note { margin-top: 8px; font-size: 12px; line-height: 1.35; color: var(--label2); } #pick .note:empty { display: none; }
+    #question .options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    #question .options button { flex: 1 1 40%; min-height: 34px; padding: 6px 12px; border: 0; border-radius: 17px; cursor: pointer; font: 600 14px/1.2 inherit;
+              font-family: inherit; color: #fff; background: var(--fill); overflow-wrap: anywhere; }
+    .quiet { margin-top: 10px; padding: 0; border: 0; cursor: pointer; font: 12px inherit; font-family: inherit; color: var(--label2); background: none; }
+    #pick button:focus-visible, #question button:focus-visible, #pick input:focus-visible { outline: 2px solid #0a84ff; outline-offset: 1px; }
+    #question .timer { height: 2px; margin-top: 10px; border-radius: 1px; background: var(--fill); overflow: hidden; }
+    #question .timer i { display: block; height: 100%; background: var(--label2); animation: runout 120s linear forwards; }
+    #question:not([hidden]) + #work, #work:not([hidden]) + #chat, #question:not([hidden]) ~ #chat { margin-top: 12px; }
     #msg + #chat:not([hidden]), #msg:not([hidden]) + #chat { margin-top: 12px; }
     /* Hover: Claude Code sessions as their own black squares under the island, the one that needs you first. */
     #tiles { position: fixed; top: calc(var(--below, var(--bar)) + 10px); transition: top .45s var(--spring); left: 50%; transform: translateX(-50%); width: 440px;
@@ -202,26 +219,28 @@
     <div class="face"><canvas></canvas></div>
     <div class="bar">
       <div class="ear left"></div><div class="notch"></div>
-      <div class="ear right"><div class="live"></div><button class="micdot" title="Listening hands-free · click or ⇧⌘Space to stop" hidden></button></div>
+      <div class="ear right"><div class="live"></div><button class="micdot" title="Listening hands-free · click to stop" hidden></button></div>
     </div>
     <div class="panel">
       <div id="msg" hidden><div class="title"></div><div class="text"></div><div class="checks"></div><div class="actions"></div><div class="timer"><i></i></div></div>
+      <div id="pick" hidden></div>
+      <div id="question" hidden></div>
       <div id="work" hidden><div class="row"><div class="text"></div><button class="stop">Stop</button></div><div class="title"></div><div class="busy"><i></i></div></div>
       <div id="chat" hidden>
         <button class="tuck" title="Back to the notch" aria-label="Back to the notch"><svg viewBox="0 0 24 24"><path d="M7 14l5-5 5 5" /></svg></button>
         <div class="heard"></div><div class="reply"></div>
         <div class="row">
           <input placeholder="Talk to me…" maxlength="4000" />
-          <button class="mic" title="Talk (⇧⌘Space)" aria-label="Talk"><svg viewBox="0 0 24 24"><path d="M12 4.5a2.5 2.5 0 0 0-2.5 2.5v5a2.5 2.5 0 0 0 5 0V7A2.5 2.5 0 0 0 12 4.5zM6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v2.5" /></svg></button>
+          <button class="mic" title="Talk" aria-label="Talk"><svg viewBox="0 0 24 24"><path d="M12 4.5a2.5 2.5 0 0 0-2.5 2.5v5a2.5 2.5 0 0 0 5 0V7A2.5 2.5 0 0 0 12 4.5zM6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v2.5" /></svg></button>
         </div>
       </div>
     </div>
   </div>
   <div id="hint">
     <span><svg viewBox="0 0 16 16"><path d="M8 2a2 2 0 0 1 2 2v4a2 2 0 0 1-4 0V4a2 2 0 0 1 2-2zM4.5 7.5a3.5 3.5 0 0 0 7 0M8 11v3"/></svg>Click to talk</span>
-    <span class="sep"></span>
-    <span class="talk"><kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd> hands-free</span>
-    <span class="stop"><i></i>Listening · <kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd> to stop</span>
+    <span class="sep first"></span>
+    <span class="talk"><span class="keys"><kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd></span> hands-free</span>
+    <span class="stop"><i></i>Listening · <span class="keys"><kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd></span> to stop</span>
     <span class="sep"></span>
     <span>Hold <kbd>fn</kbd> to dictate</span>
   </div>

@@ -3,35 +3,42 @@
 // the first time a reply is spoken; until then /speak says no and the page uses the macOS voice.
 // config.json "kokoro": { voice, pitch, speed } shapes him. Default: Puck, a little higher and slower, so he
 // sounds small and friendly. pitch plays the audio slightly faster (1 = as made).
-import fs from 'node:fs';
-import { env } from '@huggingface/transformers';
-import { KokoroTTS } from 'kokoro-js';
+// The model runs in kokoro-voice.ts, a process of its own, so Bob keeps answering while a sentence is made.
+import { fork, type ChildProcess } from 'node:child_process';
 
-const MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
-const { kokoro: voice = {} }: { kokoro?: { voice?: string; pitch?: number; speed?: number } } =
-  JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8'));
-const VOICE = voice.voice ?? 'am_puck', PITCH = voice.pitch ?? 1.12, SPEED = voice.speed ?? 0.92;
-let tts: Promise<KokoroTTS> | undefined, ready = false;
+let child: ChildProcess | undefined, ready = false, seq = 0;
+const waiting = new Map<number, { resolve: (wav: Buffer) => void; reject: (e: Error) => void }>();
 
-/** Starts loading the model (once). Offline when the bundled copy is there. */
+/** Starts loading the model (once; again if it stopped). */
 export function startKokoro() {
-  if (fs.existsSync(`${env.cacheDir}/${MODEL}/onnx/model_quantized.onnx`)) env.allowRemoteModels = false;
-  tts ??= KokoroTTS.from_pretrained(MODEL, { dtype: 'q8', device: 'cpu' });
-  tts.then(() => { ready = true; }, (e) => { console.error('[bob] voice failed to load:', e instanceof Error ? e.message : e); tts = undefined; });
+  if (child) return;
+  const c = child = fork(new URL('./kokoro-voice.ts', import.meta.url), { serialization: 'advanced' });
+  c.on('message', (m: { ready?: true; id: number; wav?: Uint8Array; error?: string }) => {
+    if (m.ready) { ready = true; return; }
+    const w = waiting.get(m.id);
+    waiting.delete(m.id);
+    if (m.wav) w?.resolve(Buffer.from(m.wav));
+    else w?.reject(new Error(m.error));
+  });
+  const gone = (why: string) => {
+    if (child !== c) return;
+    child = undefined;
+    ready = false;
+    console.error('[bob] the voice stopped:', why);
+    for (const w of waiting.values()) w.reject(new Error('the voice stopped'));
+    waiting.clear();
+  };
+  c.on('error', (e) => gone(e.message));
+  c.on('exit', (code, signal) => gone(String(signal ?? code)));
 }
 
 export const kokoroReady = () => ready;
 
-let queue: Promise<unknown> = Promise.resolve();
 /** One sentence as WAV bytes, made one at a time in the order asked. */
 export function speakKokoro(text: string): Promise<Buffer> {
-  const job = queue.then(async () => {
-    const audio = await (await tts!).generate(text, { voice: VOICE as 'am_puck', speed: SPEED });
-    const wav = Buffer.from(audio.toWav());   // 32-bit float, mono: header rate and bytes/s at 24 and 28
-    wav.writeUInt32LE(Math.round(audio.sampling_rate * PITCH), 24);
-    wav.writeUInt32LE(Math.round(audio.sampling_rate * PITCH) * 4, 28);
-    return wav;
+  return new Promise((resolve, reject) => {
+    if (!child || !ready) return reject(new Error('the voice is not ready'));
+    waiting.set(++seq, { resolve, reject });
+    child.send({ id: seq, text });
   });
-  queue = job.catch(() => {});
-  return job;
 }

@@ -93,6 +93,13 @@ func type(_ text: String) {
 struct Fail: Error { let message: String; init(_ m: String) { message = m } }
 
 var held = CGEventFlags()
+var endHold: (() -> Void)?   // lifts the keys a `hold` has down, before its time is up
+var buttonDown = false       // `down` without its `up` yet
+/// Lifts whatever he is still holding: keys and the mouse button.
+func release() {
+  if buttonDown { buttonDown = false; mouse(.leftMouseUp, pointer()) }
+  endHold?()   // last: it answers the server, which may be gone
+}
 func pointer() -> CGPoint { CGEvent(source: nil)?.location ?? .zero }
 
 func mouse(_ type: CGEventType, _ at: CGPoint, _ button: CGMouseButton = .left, clicks: Int = 1, flags: CGEventFlags = []) {
@@ -255,14 +262,23 @@ func value(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
   var v: CFTypeRef?
   return AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success ? v : nil
 }
-func text(_ e: AXUIElement, _ name: String) -> String? {
-  guard let s = value(e, name) as? String else { return nil }
+func text(_ e: AXUIElement, _ name: String) -> String? { short(value(e, name)) }
+func short(_ v: Any?) -> String? {
+  guard let s = v as? String else { return nil }
   let t = s.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
   return t.isEmpty ? nil : String(t.prefix(60))
 }
-func frame(_ e: AXUIElement) -> CGRect? {
-  guard let p = value(e, kAXPositionAttribute), let s = value(e, kAXSizeAttribute),
-        CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID() else { return nil }
+func frame(_ e: AXUIElement) -> CGRect? { rect(value(e, kAXPositionAttribute), value(e, kAXSizeAttribute)) }
+/// Several attributes in one question to the app: a big window has thousands of parts, and asking one by one took seconds.
+func values(_ e: AXUIElement, _ names: [String]) -> [String: CFTypeRef] {
+  var out: CFArray?
+  guard AXUIElementCopyMultipleAttributeValues(e, names as CFArray, AXCopyMultipleAttributeOptions(), &out) == .success,
+        let list = out as? [CFTypeRef], list.count == names.count else { return [:] }
+  // What an element doesn't have comes back as an error value in its place.
+  return Dictionary(uniqueKeysWithValues: zip(names, list).filter { CFGetTypeID($1) != AXValueGetTypeID() || AXValueGetType($1 as! AXValue) != .axError })
+}
+func rect(_ p: CFTypeRef?, _ s: CFTypeRef?) -> CGRect? {
+  guard let p, let s, CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID() else { return nil }
   var pt = CGPoint.zero, sz = CGSize.zero
   AXValueGetValue(p as! AXValue, .cgPoint, &pt)
   AXValueGetValue(s as! AXValue, .cgSize, &sz)
@@ -274,6 +290,9 @@ let ACTIONABLE: Set<String> = [
   "AXTextArea", "AXLink", "AXMenuItem", "AXSlider", "AXIncrementor", "AXDisclosureTriangle", "AXTab", "AXSwitch",
 ]
 
+/// A result as the reply to command `id`. That id always wins: the server matches replies by it, and drops one it can't match.
+func answered(_ result: [String: Any], _ id: Any) -> [String: Any] { result.merging(["id": id, "ok": true]) { _, own in own } }
+
 /// The frontmost ordinary window's app (the island floats above them, so it's never picked), brought forward.
 func target() -> [String: Any] {
   let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -283,9 +302,67 @@ func target() -> [String: Any] {
     targetPid = pid
     let app = NSRunningApplication(processIdentifier: pid)
     app?.activate()
-    return ["app": app?.localizedName ?? (w[kCGWindowOwnerName as String] as? String ?? "?"), "id": app?.bundleIdentifier ?? "", "pid": pid]
+    return ["app": app?.localizedName ?? (w[kCGWindowOwnerName as String] as? String ?? "?"), "appId": app?.bundleIdentifier ?? "", "pid": pid]
   }
   return ["app": "none", "pid": 0]
+}
+
+/// For dictation: target(), plus the website's host if the caret is in a page, and whether its field holds one line.
+/// Never the page's address or contents. The end of the window's title (a tab's site: "… - Gmail") is for server/dictate.ts
+/// to recognise a site by when a browser doesn't share its page; it stays on this Mac.
+var woken: Set<pid_t> = []   // apps asked to share their controls: asking again restarts their wait
+var caret: AXUIElement?   // the field caretPlace() found, for apps that don't name the focused one
+func caretPlace() -> [String: Any] {
+  caret = nil
+  var out = target()
+  let owner = NSRunningApplication(processIdentifier: targetPid)
+  guard targetPid != 0, !secretApp(owner) else { return out }
+  let app = AXUIElementCreateApplication(targetPid)
+  AXUIElementSetMessagingTimeout(app, 0.5)
+  if !woken.contains(targetPid), AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success { woken.insert(targetPid) }   // Electron apps
+  if let w = value(app, kAXFocusedWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID(), let t = value(w as! AXUIElement, kAXTitleAttribute) as? String { out["title"] = String(t.suffix(60)) }
+  var focused = value(app, kAXFocusedUIElementAttribute)
+  // Electron apps and some browsers don't name it: look through the front window, for at most 0.4 s.
+  if focused == nil, let w = value(app, kAXFocusedWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID() {
+    var queue = [w as! AXUIElement], next = 0
+    let until = Date().addingTimeInterval(0.4)
+    while next < queue.count, Date() < until {
+      let e = queue[next]; next += 1
+      if out["site"] == nil, text(e, kAXRoleAttribute) == "AXWebArea", let host = (value(e, kAXURLAttribute) as? URL)?.host { out["site"] = host.lowercased() }
+      if next > 1, value(e, kAXFocusedAttribute) as? Bool == true { focused = e; break }
+      queue += (value(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+    }
+  }
+  guard let f = focused, CFGetTypeID(f) == AXUIElementGetTypeID() else { return out }
+  var e = f as! AXUIElement
+  caret = e
+  out["line"] = ["AXTextField", "AXComboBox"].contains(text(e, kAXRoleAttribute) ?? "")
+  for _ in 0..<60 {   // up to the outermost page: an editor often sits in a frame of its own
+    if text(e, kAXRoleAttribute) == "AXWebArea", let host = (value(e, kAXURLAttribute) as? URL)?.host { out["site"] = host.lowercased() }
+    guard let up = value(e, kAXParentAttribute), CFGetTypeID(up) == AXUIElementGetTypeID() else { break }
+    e = up as! AXUIElement
+  }
+  return out
+}
+
+/// The character before the caret: "" at the start of the text, nil when the app doesn't say or it's a password.
+func beforeCaret() -> String? {
+  guard let front = NSWorkspace.shared.frontmostApplication, !secretApp(front) else { return nil }
+  let app = AXUIElementCreateApplication(front.processIdentifier)
+  AXUIElementSetMessagingTimeout(app, 0.5)
+  var e = caret, pid: pid_t = 0
+  if let f = value(app, kAXFocusedUIElementAttribute), CFGetTypeID(f) == AXUIElementGetTypeID() { e = (f as! AXUIElement) }
+  guard let e, AXUIElementGetPid(e, &pid) == .success, pid == front.processIdentifier, text(e, kAXSubroleAttribute) != kAXSecureTextFieldSubrole,
+        let sel = value(e, kAXSelectedTextRangeAttribute), CFGetTypeID(sel) == AXValueGetTypeID() else { return nil }
+  var at = CFRange()
+  guard AXValueGetValue(sel as! AXValue, .cfRange, &at), at.location >= 0 else { return nil }
+  if at.location == 0 { return "" }
+  let n = min(2, at.location)   // two, so half an emoji is never read
+  var last = CFRange(location: at.location - n, length: n), out: CFTypeRef?
+  if let range = AXValueCreate(.cfRange, &last), AXUIElementCopyParameterizedAttributeValue(e, kAXStringForRangeParameterizedAttribute as CFString, range, &out) == .success,
+     let s = out as? String, let c = s.last { return String(c) }
+  guard let all = value(e, kAXValueAttribute) as? NSString, at.location <= all.length else { return nil }
+  return all.substring(with: NSRange(location: at.location - n, length: n)).last.map { String($0) }
 }
 
 /// Password managers and Keychain Access: their lists are never read.
@@ -295,9 +372,11 @@ func secretApp(_ app: NSRunningApplication?) -> Bool {
   return ["password", "keychain", "bitwarden", "lastpass", "dashlane", "keeper", "enpass", "keepass"].contains { id.contains($0) }
 }
 
+let PARTS = [kAXRoleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+             kAXPlaceholderValueAttribute, kAXValueAttribute, kAXChildrenAttribute]
 /// Visible controls and labels of the task app's front window, then of its other windows (side by side,
 /// behind), each tagged with its window. The front window gets most of the room. Secure fields are left out.
-func readElements(limit: Int) -> [String: Any] {
+func readElements(limit: Int, until: Date = .distantFuture) -> [String: Any]? {
   elements = []
   guard targetPid != 0 else { return ["elements": [], "windows": []] }
   let screen = NSScreen.screens.first?.frame ?? .zero
@@ -333,11 +412,12 @@ func readElements(limit: Int) -> [String: Any] {
     var stack: [AXUIElement] = [root]
     while let e = stack.popLast(), count < cap, visited < 4000 {
       visited += 1
-      let role = text(e, kAXRoleAttribute) ?? ""
-      if text(e, kAXSubroleAttribute) == "AXSecureTextField" { continue }   // password fields: not listed, not walked
-      if let f = frame(e), f.width >= 4, f.height >= 4, f.intersects(screen) {
-        let name = text(e, kAXTitleAttribute) ?? text(e, kAXDescriptionAttribute) ?? text(e, kAXPlaceholderValueAttribute)
-        let val = text(e, kAXValueAttribute)
+      if Date() > until { return nil }
+      let has = values(e, PARTS), role = short(has[kAXRoleAttribute]) ?? "", sub = short(has[kAXSubroleAttribute])
+      if sub == "AXSecureTextField" { continue }   // password fields: not listed, not walked
+      if let f = rect(has[kAXPositionAttribute], has[kAXSizeAttribute]), f.width >= 4, f.height >= 4, f.intersects(screen) {
+        let name = short(has[kAXTitleAttribute]) ?? short(has[kAXDescriptionAttribute]) ?? short(has[kAXPlaceholderValueAttribute])
+        let val = short(has[kAXValueAttribute])
         // A label that only repeats the control just before it (a link's own text) adds nothing.
         let echo = (out.last?["name"] as? String) == val
         let keep = ACTIONABLE.contains(role) || (role == "AXStaticText" && val != nil && !echo && labels < labelCap)
@@ -347,15 +427,40 @@ func readElements(limit: Int) -> [String: Any] {
           elements.append(e)
           var item: [String: Any] = ["id": elements.count, "win": i, "role": role, "x": f.minX, "y": f.minY, "w": f.width, "h": f.height]
           if let name { item["name"] = name }
-          if let sub = text(e, kAXSubroleAttribute) { item["subrole"] = sub }   // AXSecureTextField: a password field
+          if let sub { item["subrole"] = sub }   // AXSecureTextField: a password field
           if let val, val != name { item["value"] = val }
           out.append(item)
         }
       }
-      if let kids = value(e, kAXChildrenAttribute) as? [AXUIElement] { stack.append(contentsOf: kids.reversed()) }
+      if let kids = has[kAXChildrenAttribute] as? [AXUIElement] { stack.append(contentsOf: kids.reversed()) }
     }
   }
   return ["elements": out, "windows": windows]
+}
+
+/// Whether the app in front looks different from the last list he read, for waiting only as long as it takes to load.
+/// The numbered list stays as he read it: "#5" must keep meaning the same button. Only a fingerprint leaves here.
+var listed = ""
+func fingerprint(_ r: [String: Any]) -> String {
+  let d = (try? JSONSerialization.data(withJSONObject: r, options: .sortedKeys)) ?? Data()
+  return String(String(decoding: d, as: UTF8.self).hashValue)
+}
+func look() -> [String: Any] {
+  let keep = (elements, targetPid)
+  defer { (elements, targetPid) = keep }
+  let front = NSWorkspace.shared.frontmostApplication, appId = front?.bundleIdentifier ?? ""
+  if let front { targetPid = front.processIdentifier }
+  // An app that is still opening answers nothing, and each question would wait a second or more: ask one short one first.
+  let all = AXUIElementCreateSystemWide(), app = AXUIElementCreateApplication(targetPid)
+  AXUIElementSetMessagingTimeout(all, 0.1)   // for every element
+  defer { AXUIElementSetMessagingTimeout(all, 0) }   // 0: back to the usual
+  AXUIElementSetMessagingTimeout(app, 0.1)
+  var v: CFTypeRef?
+  guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &v) == .success else { return ["key": "", "changed": false, "count": 0] }
+  // A big window read in full would take longer than the pause it saves.
+  guard let r = readElements(limit: 150, until: Date().addingTimeInterval(0.3)) else { return ["key": "", "changed": false, "count": 0] }
+  let key = fingerprint(r)
+  return ["key": key, "changed": key != listed, "count": elements.count, "appId": appId]
 }
 
 /// What a click at `at` would hit, or (without `at`) what has keyboard focus: for the risk check.
@@ -382,6 +487,7 @@ func inspect(_ at: CGPoint?) -> [String: Any] {
     out["app"] = owner.localizedName ?? ""
     out["appId"] = owner.bundleIdentifier ?? ""
   }
+  if at == nil, !secretive, let v = value(e, kAXValueAttribute) as? String { out["empty"] = v.isEmpty }   // never what it holds
   // A click often lands on a label inside a button: walk up a little to the control that owns it.
   var node: AXUIElement? = e
   for _ in 0..<3 {
@@ -465,10 +571,18 @@ func handle(_ cmd: [String: Any], reply: @escaping ([String: Any]) -> Void) thro
     reply([:])
   case "target":
     reply(target())
+  case "place":
+    reply(caretPlace())
+  case "before":
+    reply(beforeCaret().map { ["char": $0] } ?? [:])
   case "inspect":
     reply(inspect(point(cmd)))
   case "elements":
-    reply(readElements(limit: cmd["limit"] as? Int ?? 150))
+    let r = readElements(limit: cmd["limit"] as? Int ?? 150) ?? [:]
+    listed = fingerprint(r)
+    reply(r)
+  case "look":
+    reply(look())
   case "point":   // only the drop moves: shows where an element action lands, the real pointer stays put
     glide(at) { reply([:]) }
   case "press":
@@ -491,6 +605,7 @@ func handle(_ cmd: [String: Any], reply: @escaping ([String: Any]) -> Void) thro
     glide(at) {
       mouse(.mouseMoved, at)
       mouse(op == "down" ? .leftMouseDown : .leftMouseUp, at, flags: flags)
+      buttonDown = op == "down"
       reply([:])
     }
   case "drag":
@@ -546,13 +661,23 @@ func handle(_ cmd: [String: Any], reply: @escaping ([String: Any]) -> Void) thro
     reply([:])
   case "hold":   // holds modifiers (and a key) down for `seconds`, without blocking other commands
     let (mods, key) = try parse(cmd["text"] as? String ?? "")
+    endHold?()
     held = mods
     if let key { let e = CGEvent(keyboardEventSource: src, virtualKey: key, keyDown: true); e?.flags = mods; post(e) }
-    DispatchQueue.main.asyncAfter(deadline: .now() + min(cmd["seconds"] as? Double ?? 1, 300)) {
+    var ended = false
+    let end = {
+      if ended { return }   // released early: the timer below still fires
+      ended = true
+      endHold = nil
       if let key { let e = CGEvent(keyboardEventSource: src, virtualKey: key, keyDown: false); post(e) }
       held = []
       reply([:])
     }
+    endHold = end
+    DispatchQueue.main.asyncAfter(deadline: .now() + min(cmd["seconds"] as? Double ?? 1, 300), execute: end)
+  case "release":   // he was stopped, or the task is over
+    release()
+    reply([:])
   default:
     throw Fail("unknown op \(op)")
   }
@@ -560,13 +685,14 @@ func handle(_ cmd: [String: Any], reply: @escaping ([String: Any]) -> Void) thro
 
 // MARK: main
 
-if CommandLine.arguments.contains("--selftest") {   // run by the test suite: key parsing only
+if CommandLine.arguments.contains("--selftest") {   // run by the test suite: key parsing and replies
   // precondition, not assert: -O strips asserts
   let (f, k) = try parse("ctrl+shift+Tab")
   precondition(f.contains(.maskControl) && f.contains(.maskShift) && k == 48)
   let cmdC = try parse("super+c"), pageDown = try parse("Page_Down")
   precondition(cmdC.0.contains(.maskCommand) && cmdC.1 == 8 && pageDown.1 == 121)
   precondition((try? parse("hyper+q")) == nil)
+  precondition(answered(["id": "com.apple.Notes"], 7)["id"] as? Int == 7)   // a result can't take the reply's id
   print("ok")
   exit(0)
 }
@@ -578,14 +704,15 @@ app.setActivationPolicy(.prohibited)
 var lastEsc = Date.distantPast
 NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { e in
   guard e.keyCode == 53, e.cgEvent?.getIntegerValueField(.eventSourceUserData) != MARK else { return }
-  if Date().timeIntervalSince(lastEsc) < 0.6 { send(["event": "stop"]); lastEsc = .distantPast } else { lastEsc = Date() }
+  if Date().timeIntervalSince(lastEsc) < 0.6 { send(["event": "stop"]); release(); lastEsc = .distantPast } else { lastEsc = Date() }
 }
 
 // Hold Fn (the 🌐 key) to dictate. Fn used with another key (Fn+arrow, Fn+F5...) is a shortcut, not dictation.
 var fnDown = false
 NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { e in
   if e.type == .keyDown {
-    if fnDown { fnDown = false; send(["event": "fn", "cancel": true]) }
+    // Not his own ⌘V: he may still be typing the last thing you said.
+    if fnDown, e.cgEvent?.getIntegerValueField(.eventSourceUserData) != MARK { fnDown = false; send(["event": "fn", "cancel": true]) }
     return
   }
   guard e.keyCode == 63 else { return }
@@ -601,10 +728,10 @@ Thread.detachNewThread {
           let cmd = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
     let id = cmd["id"] ?? NSNull()
     DispatchQueue.main.async {
-      do { try handle(cmd) { send($0.merging(["id": id, "ok": true]) { a, _ in a }) } }
+      do { try handle(cmd) { send(answered($0, id)) } }
       catch { send(["id": id, "error": (error as? Fail)?.message ?? "\(error)"]) }
     }
   }
-  exit(0)   // the server went away
+  DispatchQueue.main.async { release(); exit(0) }   // the server went away
 }
 app.run()

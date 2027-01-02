@@ -22,6 +22,9 @@ export interface BuddyEvent {
   card?: Card;                // a tile that isn't a Claude Code session: a meeting, the focus timer (ambient.ts)
   uncard?: string;            // that tile's id: gone
   mirror?: boolean;          // before a meeting: the page shows your camera for a few seconds
+  pick?: 'launch' | 'now' | null;   // no way to think yet: choose one on the island. now: you just tried; null: sorted
+  claude?: { text: string; quiet?: boolean };   // mcp.ts: a line from Claude Code. quiet: not out loud
+  question?: { id: string; text: string; options: string[] } | null;   // mcp.ts: Claude Code asks you; null: over
   dictate?: 'start' | 'stop' | 'cancel';   // hold-Fn dictation: the page records while it's held
 }
 

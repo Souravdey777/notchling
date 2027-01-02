@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs, no types
-import { menuItems } from '../electron/menu.mjs';
+import { glyphs, menuItems, shortcut } from '../electron/menu.mjs';
 import { diskFreeGb, memoryFree } from '../server/ambient';
 import { QUIET_AFTER, Work } from '../server/awake';
 import { STILL_BUSY } from '../server/agents';
@@ -26,6 +26,14 @@ describe('menu', () => {
     expect(find(items, "Bob's brain: Gemini")).toBeDefined();
     expect(find(items, 'Sound effects')?.checked).toBe(false);   // muted
   });
+  it('offers Sign out only while signed in to ChatGPT', () => {
+    expect(find(menuItems(base, a), 'Sign out')).toBeUndefined();
+    expect(find(menuItems(base, a), 'ChatGPT')?.sublabel).toMatch(/^Continue with ChatGPT/);
+    const items = menuItems({ ...base, chatgpt: true }, a);
+    expect(find(items, 'ChatGPT')?.sublabel).toMatch(/screenshots he takes go to OpenAI/);
+    find(items, 'Sign out')!.click!();
+    expect(calls.at(-1)![0]).toBe('signOut');
+  });
   it("disables mic mute when this mic's level can't be set", () => {
     const row = find(menuItems({ ...base, micFixed: true }, a), 'Mute my mic') as Item & { enabled?: boolean };
     expect(row.enabled).toBe(false);
@@ -42,6 +50,25 @@ describe('menu', () => {
     type Item = { label?: string; submenu?: Item[] };
     const labels = (items: Item[]): string[] => items.flatMap((i) => [i.label ?? '', ...labels(i.submenu ?? [])]);
     expect(labels(menuItems(base, a))).not.toContain('Demo mode');
+  });
+  it('offers a few shortcuts, and never binds one that is not on the list', () => {
+    type Row = Item & { accelerator?: string; type?: string };
+    const items = menuItems({ ...base, prefs: { ...prefs, talkKey: '', muteKey: 'Control+Shift+M' } }, a);
+    expect((find(items, 'Bob is listening') as Row).accelerator).toBeUndefined();
+    expect((find(items, 'Mute my mic') as Row).accelerator).toBe('Control+Shift+M');
+    const rows = find(items, 'Shortcuts')!.submenu! as Row[];
+    expect(rows.filter((r) => r.checked).map((r) => r.label)).toEqual(['Off', '⌃⇧M']);
+    rows.find((r) => r.label === '⌥⇧Space')!.click!();
+    expect(calls.at(-1)).toEqual(['shortcut', 'talkKey', 'Alt+Shift+Space']);
+    expect(glyphs('CommandOrControl+Shift+Space')).toEqual(['⇧', '⌘', 'Space']);
+    expect(shortcut({}, 'talkKey')).toBe('CommandOrControl+Shift+Space');
+    expect(shortcut({ talkKey: 'Q' }, 'talkKey')).toBe('CommandOrControl+Shift+Space');   // would take Q from every app
+  });
+  it('shows Open at login only when installed, and says when macOS still has to allow it', () => {
+    expect(find(menuItems(base, a), 'Open Bob at login')).toBeUndefined();
+    const row = (status: string, openAtLogin: boolean) => find(menuItems({ ...base, login: { status, openAtLogin } }, a), 'Open Bob at login');
+    expect(row('enabled', true)).toMatchObject({ checked: true, sublabel: undefined });
+    expect(row('requires-approval', false)).toMatchObject({ checked: false, sublabel: 'Not allowed yet · click to allow' });
   });
   it('wires clicks to actions', () => {
     find(menuItems(base, a), 'Drink water')!.click!();

@@ -62,3 +62,4 @@ if (before) {
 fs.mkdirSync(path.dirname(file), { recursive: true });
 fs.writeFileSync(file, text, { mode: 0o600 });
 console.log(`${cmd === 'install' ? 'installed into' : 'removed from'} ${file}`);
+if (cmd === 'install') console.log(`Optional, to let Claude Code talk and ask through Bob:\n  claude mcp add --scope user --transport http bob http://127.0.0.1:${port}/mcp`);

@@ -1,5 +1,8 @@
 import http from 'node:http';
-import { provider, setProvider } from './llm.ts';
+import { checkLocal, LLMError, provider, ready, setProvider } from './llm.ts';
+import { signedIn, signIn, signOut } from './chatgpt.ts';
+import { keyName, saveKey } from './env.ts';
+import { answerQuestion, mcp, openQuestion } from './mcp.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,8 +14,8 @@ import { stayAwake, Work } from './awake.ts';
 import { watchAgents } from './agents.ts';
 import { chat, describeNow, isBusy, rememberCommand, type Activity } from './brain.ts';
 import { macCommand, runMac } from './mac.ts';
-import { act, answer, ask, HandsError, holdCursor, instant, openSetup, runTask, sayAtCursor, stop, taskApp, watchFn } from './hands.ts';
-import { tidy } from './dictate.ts';
+import { act, answer, ask, HandsError, holdCursor, instant, openSetup, paste, runTask, sayAtCursor, stop, taskApp, watchFn } from './hands.ts';
+import { spaced, tidy, type Place } from './dictate.ts';
 import { cloneReady, speakClone, startCloneVoice, transcribe, VoiceError } from './voice.ts';
 import { kokoroReady, speakKokoro, startKokoro } from './kokoro.ts';
 
@@ -116,28 +119,39 @@ function handleEvent(req: http.IncomingMessage, res: http.ServerResponse) {
 
 // Hold Fn: the page records while the key is down; on release it sends the audio to /dictate.
 // The app in front when you pressed it is where the text goes. A quick tap (under 0.3 s) is nothing.
-let dictateApp = '', fnAt = 0;
+let typed = { app: '', text: '', at: 0 };   // the last dictation, for apps that don't say what's before the caret
+let dictateTo: Promise<Place> = Promise.resolve({ app: '' }), fnAt = 0, typing = Promise.resolve();   // typing: one dictation at a time, in the order you said them
 watchFn(async (what) => {
   if (what === 'down') {
     fnAt = Date.now();
     broadcast({ dictate: 'start' });
-    dictateApp = (await act<{ app: string }>('target').catch(() => ({ app: '' }))).app;
+    dictateTo = act<Place>('place').catch(() => ({ app: '' }));
   } else broadcast({ dictate: what === 'up' && Date.now() - fnAt > 300 ? 'stop' : 'cancel' });
 });
 
 /** POST /dictate (body: 16 kHz mono WAV): transcribe, tidy for the front app, paste. -> {"text": "..."}. */
 function handleDictate(req: http.IncomingMessage, res: http.ServerResponse) {
+  const pressed = dictateTo, pressedAt = fnAt;   // the next press changes them
   const chunks: Buffer[] = [];
   let size = 0;
   req.on('data', (c: Buffer) => { size += c.length; if (size <= MAX_AUDIO) chunks.push(c); });
-  req.on('end', async () => {
+  req.on('end', () => { typing = typing.then(async () => {
     const reply = (status: number, body: object) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
-    if (size > MAX_AUDIO) return reply(413, { error: 'That was too long for me.' });
+    if (size > MAX_AUDIO) return void reply(413, { error: 'That was too long for me.' });
     try {
       holdCursor('dictate', true);
       sayAtCursor('Writing…', 0);
-      const text = await tidy(await transcribe(Buffer.concat(chunks)), dictateApp);
-      if (text) await act('paste', { text });
+      const heard = await transcribe(Buffer.concat(chunks));
+      // An app asked for the first time takes a second or two to say where the caret is: look again now.
+      let to = await pressed;
+      if (to.line === undefined) to = await act<Place>('place').catch(() => to);
+      const text = await tidy(heard, to);
+      if (text) {
+        // The app says what the caret follows; if not, it's the last dictation when this one began before that was typed.
+        const { char } = await act<{ char?: string }>('before').catch(() => ({ char: undefined }));
+        await paste(spaced(text, char ?? (pressedAt < typed.at && to.app === typed.app ? typed.text.slice(-1) : '')));
+        typed = { app: to.app, text, at: Date.now() };
+      }
       sayAtCursor(text ? '' : "I didn't catch that", text ? 1 : 2000);
       holdCursor('dictate', false, text ? 300 : 2000);
       reply(200, { text });
@@ -148,7 +162,7 @@ function handleDictate(req: http.IncomingMessage, res: http.ServerResponse) {
       holdCursor('dictate', false, 4000);
       reply(500, { error: msg });
     }
-  });
+  }); });
 }
 
 /** POST /listen (body: 16 kHz mono WAV) -> {"text": "..."} or {"error": "..."}. Transcribed locally. */
@@ -307,6 +321,43 @@ async function handleNews(req: http.IncomingMessage, res: http.ServerResponse) {
   sendJson(res, { heard });
 }
 
+/** POST /brain (the island's first-run choice): {"pick": "chatgpt"|"local"} or {"key": "..."} -> {provider} or {error}. The key is never logged. */
+let told = false;   // the shell has said which brain you picked: before that, "no key" may be about the wrong one
+async function handleBrain(req: http.IncomingMessage, res: http.ServerResponse) {
+  const { pick, key } = await readJson(req);
+  try {
+    let to = '';
+    if (typeof key === 'string') {
+      const name = keyName(key.trim());
+      if (!name) throw new LLMError("That doesn't look like a Claude or Gemini API key.");
+      saveKey(name, key.trim());
+      if (process.env[name] !== key.trim()) throw new LLMError(`Another ${name} is set outside ~/.bob/.env, and that one wins.`);
+      to = name === 'GEMINI_API_KEY' ? 'gemini' : 'claude';
+    } else if (pick === 'chatgpt') { if (!signedIn()) await signIn(); to = pick; }
+    else if (pick === 'local') { await checkLocal(); to = pick; }
+    else return res.writeHead(400).end();
+    sendJson(res, { provider: setProvider(to) });
+    broadcast({ pick: null });
+  } catch (e) {
+    if (!(e instanceof LLMError)) console.error('[bob] setting up a brain failed:', e instanceof Error ? e.message : e);
+    sendJson(res, { error: e instanceof LLMError ? e.message : "That didn't work. The log has details." });
+  }
+}
+
+/** POST /mcp: Claude Code's say and ask (mcp.ts). Answers as a stream, so a question can wait for you without timing out. */
+async function handleMcp(req: http.IncomingMessage, res: http.ServerResponse) {
+  const msg = await readJson(req, 20_000);
+  if (msg.id === undefined) return res.writeHead(202).end();   // a notification: nothing to answer
+  const gone = new AbortController();
+  res.on('close', () => gone.abort());
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+  res.write(': ok\n\n');
+  const beat = setInterval(() => res.write(': waiting\n\n'), 10_000);
+  const out = await mcp(msg, { report: broadcast, watching: clients.size > 0, focus: ambient.now().focus, signal: gone.signal });
+  clearInterval(beat);
+  if (!gone.signal.aborted) res.end(`event: message\ndata: ${JSON.stringify(out)}\n\n`);
+}
+
 /** A small JSON body from the tray or the page, or {} when it isn't one. */
 function readJson(req: http.IncomingMessage, max = 2048) {
   return new Promise<Record<string, unknown>>((resolve) => {
@@ -325,7 +376,7 @@ function refreshPerms() {
   permsAt = Date.now();
   act<{ accessibility: boolean; screen: boolean }>('info').then((i) => { perms = { accessibility: i.accessibility, screen: i.screen }; }, () => {});
 }
-const handleNow = (res: http.ServerResponse) => { refreshPerms(); sendJson(res, { ...ambient.now(), perms }); };
+const handleNow = (res: http.ServerResponse) => { refreshPerms(); sendJson(res, { ...ambient.now(), perms, chatgpt: signedIn() }); };
 
 /** POST /settings (tray): {awake, meetings, music, water, bed, health}, any subset. */
 async function handleSettings(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -357,6 +408,9 @@ function handleStream(req: http.IncomingMessage, res: http.ServerResponse) {
   res.write('retry: 1000\n\n');
   if (updateTile) res.write(`data: ${JSON.stringify({ card: updateTile })}\n\n`);
   if (newsTile) res.write(`data: ${JSON.stringify({ card: newsTile })}\n\n`);
+  if (told && !ready()) res.write(`data: ${JSON.stringify({ pick: 'launch' })}\n\n`);
+  const question = openQuestion();
+  if (question) res.write(`data: ${JSON.stringify({ question })}\n\n`);
   const song = ambient.song();
   if (song) res.write(`data: ${JSON.stringify({ card: song })}\n\n`);   // and with the song that's on
   clients.add(res);
@@ -394,13 +448,25 @@ server.on('request', (req, res) => {
     readJson(req, 512).then(({ bubble }) => { if (typeof bubble === 'string' && bubble) broadcast({ session: 'ambient', bubble: bubble.slice(0, 40) }); res.writeHead(204).end(); });
     return;
   }
+  if (req.method === 'POST' && path === '/brain') return void handleBrain(req, res);
+  if (req.method === 'POST' && path === '/signout') {   // tray: Sign out of ChatGPT
+    signOut().then(() => { if (!ready()) broadcast({ pick: 'now' }); res.writeHead(204).end(); });
+    return;
+  }
+  if (path === '/mcp') return req.method === 'POST' ? void handleMcp(req, res) : void res.writeHead(405, { Allow: 'POST' }).end();
+  if (req.method === 'POST' && path === '/answer') {   // the island: what you picked for Claude Code's question
+    readJson(req, 512).then(({ id, choice }) => res.writeHead(answerQuestion(id, choice) ? 204 : 410).end());
+    return;
+  }
   if (req.method === 'POST' && path === '/confirm') return handleConfirm(req, res);
-  if (req.method === 'POST' && path === '/model') {   // tray › Thinks with: {"provider": "claude"|"gemini"|"local"}
+  if (req.method === 'POST' && path === '/model') {   // tray › Thinks with: {"provider": "claude"|"chatgpt"|"gemini"|"local"|"other"}
     let body = '';
     req.on('data', (c: Buffer) => { if (body.length < 1024) body += c; });
     req.on('end', () => {
-      let p = provider();
-      try { p = setProvider(JSON.parse(body).provider); } catch { /* keep it */ }
+      let p = provider(), now = false;
+      try { const b = JSON.parse(body); p = setProvider(b.provider); now = b.now === true; } catch { /* keep it */ }
+      told = true;
+      broadcast({ pick: ready() ? null : now ? 'now' : 'launch' });   // now: you just picked it in the menu
       console.log(`[bob] thinking with ${p}`);
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ provider: p }));
     });

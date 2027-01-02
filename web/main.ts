@@ -10,7 +10,8 @@ import type { BuddyEvent, State } from '../server/events';
 import { Presence } from './presence';
 import { fillBubble, scrollIfLong } from './bubble';
 import { chime } from './sound';
-import { Speaker, record } from './voice';
+import { ownVoice, Speaker, record } from './voice';
+import { BrainCard, QuestionCard } from './cards';
 
 const params = new URLSearchParams(location.search);
 if (params.has('lab')) document.body.classList.add('lab'); // before the stage sizes the canvas
@@ -148,7 +149,7 @@ function say(text: string, session?: string, sticky = false, state?: State, meta
 // Waiting on you: the card stays open with the question and, when his hands can take the answer, Allow / Cancel.
 let attn: { text: string; session?: string; confirm?: string; read?: boolean } | undefined;   // read: see layout()
 /** Set while his hands ask Allow / Cancel: a spoken yes or no answers it (listenLoop). */
-let voiceAnswer: ((approved: boolean) => void) | undefined;
+let voiceAnswer: ((approved: boolean) => void) | undefined, askedAt = 0;
 const YES = /^\W*(yes|yeah|yep|yup|sure|ok(ay)?|allow( it)?|go ahead|do it|confirm|approved?)\b/i;
 const NO = /^\W*(no|nope|nah|cancel|stop|don'?t|deny|never ?mind)\b/i;
 function showAttn(ev: BuddyEvent) {
@@ -171,8 +172,9 @@ function showAttn(ev: BuddyEvent) {
     return;
   }
   if (attn.confirm) {
-    const id = attn.confirm, question = attn;
+    const id = attn.confirm, question = attn, asked = performance.now();
     const answer = (approved: boolean) => {
+      if (approved && performance.now() - asked < 500) return;   // it just slid under a click meant for another card
       if (approved && !question.read) return text.scrollBy({ top: text.clientHeight - 40 });
       voiceAnswer = undefined;
       actions.replaceChildren();
@@ -187,8 +189,12 @@ function showAttn(ev: BuddyEvent) {
     timer.replaceChildren(document.createElement('i'));   // restart the 2-minute run-out
     msgBox.classList.add('asking');
     onKey = (k) => answer(k === 'Return');
-    voiceAnswer = answer;   // hands-free: "yes" / "no" out loud works too
+    voiceAnswer = answer;   // "yes" / "no" out loud works too (heard)
+    askedAt = asked;
+    speaker.stop();   // quiet, and a fresh recording, so the yes he hears can only be yours and to this
+    if (handsRec && !handsRec.talking) handsRec.stop();   // mid-sentence it runs on: what you began before can't allow this
     holdKeys(true);
+    if (conversing && !handsFree && !recording) talkByVoice();   // you asked by voice: answer by voice
     return;
   } else if (ev.session === 'hands') actions.replaceChildren();   // answered on screen, by the hands' own prompt
   else actions.replaceChildren(button('Open', true, () => presence.open(ev.session)));
@@ -200,6 +206,8 @@ function layout() {
   if (!attn?.confirm && keysOn) { holdKeys(false); onKey = undefined; voiceAnswer = undefined; }
   msgBox.hidden = !attn;
   workBox.hidden = !work || !!attn;
+  questionCard.visible = questionCard.open && !attn;   // his own Allow / Cancel always comes first
+  pickBox.hidden = !brainCard.open || !!attn || questionCard.open || !workBox.hidden;
   if (attn?.confirm) {
     // Until the end of a long question has been on screen, Allow says "Read on" and scrolls instead of allowing.
     const t = msgBox.querySelector('.text')!, allow = msgBox.querySelector('.actions .primary')?.firstChild;
@@ -208,7 +216,7 @@ function layout() {
     msgBox.classList.toggle('more', more);
     if (allow && allow.textContent !== (more ? 'Read on' : 'Allow')) allow.textContent = more ? 'Read on' : 'Allow';
   } else msgBox.classList.remove('more');
-  const tall = !!attn || !workBox.hidden || !chatBox.hidden;
+  const tall = !!attn || !workBox.hidden || !chatBox.hidden || questionCard.open || !pickBox.hidden;
   // The status line (done, opened Safari...) always shows in the island; his hands' also shows by the cursor.
   // Between messages the right ear keeps what lasts: a meeting about to start, the focus timer, the song playing.
   // Holding fn to dictate comes first: it's what you're doing right now. The mic dot beside it moves with your voice.
@@ -312,8 +320,11 @@ const presence = new Presence(msgBox.querySelector<HTMLElement>('.text')!, islan
 
 // Desktop: the window is click-through except over the island (electron/preload.cjs).
 const desktop = (window as unknown as {
-  bobDesktop?: { hover(over: boolean): void; focus(): void; keys(on: boolean): void; onKey(cb: (k: string) => void): void };
+  bobDesktop?: { hover(over: boolean): void; focus(): void; brain(id: string): void; keys(on: boolean): void; onKey(cb: (k: string) => void): void };
 }).bobDesktop;
+const pickBox = document.getElementById('pick')!;
+const brainCard = new BrainCard(pickBox, desktop, () => { say('Ready. Try me'); if (!forced) play('done'); });
+const questionCard = new QuestionCard(document.getElementById('question')!);
 let onKey: ((k: string) => void) | undefined;
 desktop?.onKey((k) => onKey?.(k));
 if (desktop) {
@@ -349,7 +360,7 @@ const chatInput = chatBox.querySelector('input')!;
 const CHAT_LINGER = 30_000;
 const speaker = new Speaker(config.voice, true);   // server voice first (bundled Kokoro or your clone), macOS voice as fallback
 let chatTimer = 0, spokenTurn = false, conversing = false;
-type Recording = ReturnType<typeof record> & { cancelled?: boolean };
+type Recording = ReturnType<typeof record> & { cancelled?: boolean; talking?: boolean };
 let recording: Recording | undefined;
 /** Voice first: the text box only shows when you chose to type (tray › Type to me). */
 function openChat(typing = false) {
@@ -396,7 +407,8 @@ async function talkByVoice() {
   chatBox.classList.add('rec');
   chatInput.placeholder = 'Listening… (or type)';
   if (!forced) play('listening');
-  const rec: Recording = record((level) => chatBox.style.setProperty('--level', level.toFixed(2)));
+  const began = performance.now();
+  const rec: Recording = record((level) => chatBox.style.setProperty('--level', level.toFixed(2)), false, asking);
   recording = rec;
   try {
     const wav = await rec.done;
@@ -404,7 +416,7 @@ async function talkByVoice() {
     if (!wav) { conversing = false; return rest('listening'); }   // you stayed quiet: conversation over
     chatInput.placeholder = 'Got it…';
     const heard: { text?: string; error?: string } = await (await fetch('/listen', { method: 'POST', body: wav })).json();
-    if (heard.text) return send(heard.text, true);
+    if (heard.text) return hear(heard.text, began);
     chatReply.textContent = heard.error ?? "I didn't catch that.";
     conversing = false;
     rest('listening');
@@ -420,10 +432,10 @@ async function talkByVoice() {
   }
 }
 
-// Hands-free: once on, he keeps listening. Each time you finish a sentence it goes to him, he answers,
-// and he listens again; silence just starts a fresh listen. ⇧⌘Space, the orange dot or the tray turns it off.
+// Hands-free: once on, he keeps listening, also while he works or talks: a "yes" to his question, "stop", or
+// talking over him all reach him (hear). Silence just starts a fresh listen. ⇧⌘Space, the orange dot or the tray turns it off.
 const micDot = island.querySelector<HTMLButtonElement>('.micdot')!;
-let handsFree = false, handsRec: Recording | undefined, replied: (() => void) | undefined;
+let handsFree = false, handsRec: Recording | undefined;
 
 // Hold Fn anywhere: what you say is typed where your caret is (server/dictate.ts tidies it for that app).
 // The orange dot shows while it records.
@@ -431,6 +443,7 @@ let dictation: Recording | undefined, dictatedAt = 0, dictatingSince = 0;
 function dictate(what: 'start' | 'stop' | 'cancel') {
   if (what === 'start') {
     if (dictation) return;
+    speaker.stop();   // the mic would hear him
     presence.show();
     const rec: Recording = record((l) => micDot.style.setProperty('--level', l.toFixed(2)), true);
     dictation = rec;
@@ -439,25 +452,56 @@ function dictate(what: 'start' | 'stop' | 'cancel') {
     rec.done.then(async (wav) => {
       if (wav && !rec.cancelled) await fetch('/dictate', { method: 'POST', body: wav }).catch(() => {});
     }, () => fetch('/say', { method: 'POST', body: JSON.stringify({ text: 'Allow the microphone for Bob the Notchling to dictate', ms: 4000 }) }).catch(() => {}))
-      .finally(() => {
-        if (dictation === rec) dictation = undefined;
-        dictatedAt = performance.now();
-        micDot.hidden = !handsFree;
-        micDot.style.setProperty('--level', '0');
-      });
+      .finally(() => { dictatedAt = performance.now(); if (dictation === rec) endDictation(); });   // it can end itself: the 60 s cap, no mic
     return;
   }
   if (!dictation) return;
   if (what === 'cancel') dictation.cancelled = true;
   dictation.stop();
+  endDictation();   // now, not once it's typed: you may hold fn again right away
+}
+function endDictation() {
+  dictation = undefined;
+  dictatedAt = performance.now();
+  micDot.hidden = !handsFree;
+  micDot.style.setProperty('--level', '0');
 }
 // Whisper's usual guesses at silence or room noise: not worth a turn.
 const NOISE = /^\W*$|^\W*(\[.*\]|\(.*\)|thank you\.?|thanks for watching!?|you|bye\.?)\W*$/i;
+const STOP = /^\W*(bob\W+)?(stop|cancel|never ?mind|wait|quiet|enough)\b/i;
+const asking = () => !!voiceAnswer;
+let queued = '';   // said while he was still busy with the last thing: next
+/** What you said out loud. began: when that recording did. over: he was talking during it, so it may be his own voice: never an Allow. */
+function hear(text: string, began: number, over = false) {
+  if (over && ownVoice(text, speaker.said)) return;
+  const short = text.split(/\s+/).length <= 5;
+  if (voiceAnswer) {   // a yes counts only from a recording that began after the question came up
+    if (short && NO.test(text)) { speaker.stop(); return voiceAnswer(false); }
+    if (short && !over && YES.test(text) && began > askedAt) { speaker.stop(); return voiceAnswer(true); }
+    console.warn(`[bob] heard ${text.split(/\s+/).length} words, not a yes or no to this question`);   // never the words
+    return say('Say yes or no');
+  }
+  speaker.stop();
+  if (replying) {
+    if (short && STOP.test(text)) { queued = ''; fetch('/stop', { method: 'POST' }).catch(() => {}); return; }
+    queued = text;
+    return say('Heard you. That comes next');
+  }
+  if (short && over && STOP.test(text)) return;   // just be quiet
+  openChat();
+  chatReply.textContent = '';
+  send(text, true);
+}
 let loopRun = 0;
 async function listenLoop() {
   const run = ++loopRun;                                  // turning it off and on again must not leave two loops
   while (handsFree && run === loopRun) {
-    const rec: Recording = record((l) => micDot.style.setProperty('--level', l.toFixed(2)));
+    let over = false;
+    const rec: Recording = record((l, spoke) => {
+      micDot.style.setProperty('--level', l.toFixed(2));
+      rec.talking = spoke;
+      over ||= speaker.speaking;
+    }, false, asking);
     handsRec = rec;
     const began = performance.now();
     let wav: Blob | null;
@@ -469,21 +513,15 @@ async function listenLoop() {
     const heard: { text?: string } = await (await fetch('/listen', { method: 'POST', body: wav })).json().catch(() => ({}));
     const text = heard.text?.trim();
     if (!handsFree || !text || NOISE.test(text) || dictation || dictatedAt > began) continue;   // dictation, not for him
-    if (voiceAnswer && text.split(/\s+/).length <= 5 && (YES.test(text) || NO.test(text))) { voiceAnswer(YES.test(text)); continue; }   // answering his question
-    openChat();
-    chatReply.textContent = '';
-    const done = new Promise<void>((r) => { replied = r; setTimeout(r, 60_000); });   // don't talk over his answer
-    await send(text, true);
-    await done;
-    await speaker.drained();                              // never listen while he talks: the mic would hear him
-    while (speaker.speaking) await new Promise((r) => setTimeout(r, 200));
+    hear(text, began, over);
   }
 }
 function setHandsFree(on: boolean) {
   handsFree = on;
+  queued = '';
   micDot.hidden = !on;
   document.body.classList.toggle('hands-free', on);   // the hint says how to stop
-  if (on) { cancelListening(); listenLoop(); }
+  if (on) { speaker.stop(); cancelListening(); listenLoop(); }   // quiet first: the mic would hear him
   else if (handsRec) { handsRec.cancelled = true; handsRec.stop(); }
   fetch('/say', { method: 'POST', body: JSON.stringify({ text: on ? 'Listening' : 'Stopped listening', ms: 1500 }) }).catch(() => {});
 }
@@ -553,11 +591,12 @@ function onReply(ev: BuddyEvent) {
   }
   if (reply.done) {
     replying = false;
-    if (handsTurn && chatReply.textContent) {   // the answer stays beside his cursor long enough to read
+    if (handsTurn && chatReply.textContent) {   // how it ended: in the island too, and beside his cursor long enough to read
+      document.body.classList.remove('replies-at-cursor');
       replyAtCursor(chatReply.textContent, true);
       cursorLinger = Math.min(40_000, Math.max(5000, chatReply.textContent.length * 65));
+      cursorUntil = performance.now() + cursorLinger;
     }
-    replied?.();
     rest('working');
     if (spokenTurn) {
       speaker.flush();
@@ -565,13 +604,29 @@ function onReply(ev: BuddyEvent) {
       speaker.drained().then(() => { if (conversing && !chatBox.hidden && !recording) talkByVoice(); });
     }
     lingerThenClose(CHAT_LINGER);
+    const next = queued;
+    queued = '';
+    if (next) speaker.drained().then(() => { openChat(); chatReply.textContent = ''; send(next, true); });
   }
 }
 
+/** A line from Claude Code. Never out loud while a mic is or may come on: heard, it would be a request to him, or a "yes". */
+function claudeSays({ text, quiet }: NonNullable<BuddyEvent['claude']>) {
+  presence.show();
+  questionCard.say(text);
+  if (prefs.speak && !quiet && !handsFree && !conversing && !recording && !dictation && !voiceAnswer && !replying && !speaker.busy) { speaker.feed(text); speaker.flush(); }
+}
 function handle(ev: BuddyEvent) {
   const now = time.now;
   recent.unshift(`${new Date().toLocaleTimeString()}  ${ev.state ?? '-'}  ${ev.bubble ?? ''}`);
   recent.length = Math.min(recent.length, 10);
+  if (ev.pick !== undefined) { if (ev.pick) closeChat(); return brainCard.show(ev.pick); }
+  if (ev.claude) return claudeSays(ev.claude);
+  if (ev.question !== undefined) {
+    questionCard.show(ev.question);
+    if (ev.question && !presence.isWaiting) { if (!forced) play('needs_attention'); if (!prefs.muted) chime('needs_attention'); }
+    return;
+  }
   if (ev.session === 'bob') return onReply(ev);   // his own chat, not a Claude Code session
   if (ev.work !== undefined) showWork(ev.work);
   if (ev.work !== undefined && !ev.state && !ev.bubble) return;   // a progress line only
@@ -605,13 +660,18 @@ async function cameraCheck() {
 }
 new EventSource('/stream').onmessage = (m) => { if (listen) handle(JSON.parse(m.data)); };
 // Desktop shell (electron/main.mjs) sets window.bobShell from the tray and calls shell().
-type ShellPrefs = { muted: boolean; speak: boolean; sessions: boolean };
+type ShellPrefs = { muted: boolean; speak: boolean; sessions: boolean; talk?: string[] };
 const prefs: ShellPrefs = { muted: true, speak: config.speak === true, sessions: true };
 function shell() {
   const next = (window as unknown as { bobShell?: ShellPrefs }).bobShell;
   if (!next) return;
   Object.assign(prefs, next);
   presence.sessionsOn = prefs.sessions;
+  if (next.talk) {   // the shortcut picked in the menu; none when it's off
+    const keys = next.talk.length ? next.talk : ['●'];   // off: the orange dot stops him
+    document.body.classList.toggle('no-key', !next.talk.length);
+    document.querySelectorAll('#hint .keys').forEach((s) => s.replaceChildren(...keys.map((k) => Object.assign(document.createElement('kbd'), { textContent: k }))));
+  }
   // Spoken replies on: get his voice loading now (~8 s), so the first answer isn't in the fallback voice.
   if (prefs.speak) fetch('/speak', { method: 'POST', body: JSON.stringify({ text: 'Hi.' }) }).catch(() => {});
 }
