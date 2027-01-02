@@ -107,16 +107,16 @@ This is the second film, so it leads with what is new, and still makes sense if 
 | 0:20.3 | Dictation in Notes, Notion, Obsidian, Gmail and GitHub |
 | 0:40.6 | "Dark mode", "Play the music!" (the music drops here) |
 | 0:46.2 | The dinner place; you talk over him and he stops |
-| 0:55.4 | He copies the address, asks, hears "Yes!", sends it |
+| 0:55.4 | He copies the address, asks, hears "Yes!", Allow presses, the typed message sends |
 | 1:08.3 | Any AI, all the same size. ChatGPT plan as a small "New" line |
 | 1:12.0 | White: thank you, 12 names turning |
 | 1:20.5 | Downloads, stars, views, one at a time |
-| 1:28.6 | The board: 26 tiles, 11 move, "New" on what 2.0 added |
-| 1:39.7 | End card |
+| 1:28.6 | The board: 26 tiles, 11 move, the Bob in the centre stays still, "New" on what 2.0 added |
+| 1:39.7 | End card, with "Windows version coming soon, in the next release" |
 
 ## 5. Music and voices
 
-"Beating Break" by A. Magaña (Mixkit). Muffled while Bob's head is stuck, back when he pops in, softer for the names, building under the counters. Voices are made on this Mac with Chatterbox. Sounds only for things seen: three clicks and Maya's reply.
+"Beating Break" by A. Magaña (Mixkit). Muffled while Bob's head is stuck, back when he pops in, softer for the names, building under the counters. Voices are made on this Mac with Chatterbox. Sounds only for things seen: the clicks, Allow, and the message going out. The notch and the camera hold still while the music comes in.
 
 ## 6. Compared with 0.0.1
 
@@ -155,8 +155,9 @@ By eye, on one still per second of the changed shots:
 
 ## 8. Before the final render
 
-- **Numbers.** Look up downloads, stars and views again on the day, and use what is true. On 3 January the launch video had 124,274 views, but the counter says 130K and the opening badge 131K+. The badge also says 60+ PRs; the real count is about 55.
+- **Numbers.** Look up downloads, stars and views again on the day, and use what is true. On 3 January the launch video had 124,274 views, but the counter and the opening badge say 130K. The badge also says 60+ PRs; the real count is about 55.
 - **ChatGPT go or no-go.** On a no-go: the AI scene loses ChatGPT and its "New" line, and the board loses its ChatGPT tile and logo.
 - **Faster, on ChatGPT.** The times above are on Claude. Time the same task on ChatGPT before launch.
 - **By voice, on the installed app:** talking over Bob, hearing you over music, and the spoken yes.
 - **Names.** Check the 12 names against the changelog once more.
+- **Windows.** The end card promises Windows in the next release, but the plan only calls it the best candidate, and PR #53 still opens programs without asking and conflicts in 10 files. Settle that, or soften the line.
