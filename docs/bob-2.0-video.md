@@ -1,6 +1,6 @@
 # Bob 2.0 film: features, script, storyboard and build loop
 
-Updated 3 January 2027. **Status: picture approved (`videos/bob-2.0/bob-2.0-final.mp4`, old voice). Bob's new voice ("A, soft", made by `voice-bob.py`) is in `bob-2.0-draft.mp4` and waiting for approval.**
+Updated 3 January 2027. **Status: approved. The film is `videos/bob-2.0/bob-2.0-final.mp4`, with Bob's original voice. A softer, cuter voice was tried on 3 January and turned down.**
 
 15 scenes, 1:45, 1920 x 1080, one continuous take, cut to fast music. The files are in `videos/bob-2.0/` (kept out of git, like the first film).
 
