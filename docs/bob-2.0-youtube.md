@@ -46,7 +46,7 @@ What he already did
 
 Chapters
 00:00 Bob 2.0 is here
-00:11 Coding agents in your notch
+00:10 Coding agents in your notch
 00:20 Talk instead of typing
 00:40 Music, and talking over Bob
 00:55 He texts Maya, but asks first
